@@ -1,7 +1,11 @@
 //! Terminal lifecycle and the Phase 01 presentation shell live here.
 
+mod book_browser;
+#[path = "import_commands/reading.rs"]
+pub mod book_reading;
 mod diagnostics;
 mod error;
+pub mod image_actions;
 mod import_commands;
 mod input;
 mod navigation;
@@ -23,5 +27,6 @@ pub use import_commands::{
     BookVersion, BookView, BookWorkspace, ClassificationTarget, VolumeCommands,
 };
 pub use terminal::run_shell;
+pub use terminal::run_shell_with_images;
 pub use terminal::{run_shell_with_volumes, run_shell_with_workspace};
 pub use workspace::{FolderPickerError, WorkspaceCommands};

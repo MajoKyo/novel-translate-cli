@@ -28,6 +28,15 @@ use frame::FrameRenderer;
 const INPUT_POLL_INTERVAL: Duration = Duration::from_millis(100);
 
 trait TerminalDriver {
+    fn draw_book_browser(
+        &mut self,
+        area: Rect,
+        state: &AppState,
+        workspace: &WorkspaceFormSnapshot,
+        _frame: &crate::book_browser::BrowserFrame,
+    ) -> io::Result<()> {
+        self.draw_shell_with_workspace(area, state, workspace)
+    }
     fn terminal_area(&self) -> io::Result<Rect>;
     fn enable_raw_mode(&mut self) -> io::Result<()>;
     fn enter_alternate_screen(&mut self) -> io::Result<()>;
@@ -80,7 +89,7 @@ pub fn run_shell() -> Result<(), TuiError> {
 pub fn run_shell_with_workspace(commands: Arc<dyn WorkspaceCommands>) -> Result<(), TuiError> {
     let driver =
         CrosstermTerminal::new(true).map_err(|_| TuiError::new(TuiErrorKind::EventRead))?;
-    run_shell_with_driver_and_workspace(driver, Some(commands), None)
+    run_shell_with_driver_and_workspace(driver, Some(commands), None, None)
 }
 
 pub fn run_shell_with_volumes(
@@ -89,22 +98,33 @@ pub fn run_shell_with_volumes(
 ) -> Result<(), TuiError> {
     let driver =
         CrosstermTerminal::new(true).map_err(|_| TuiError::new(TuiErrorKind::EventRead))?;
-    run_shell_with_driver_and_workspace(driver, Some(commands), Some(volumes))
+    run_shell_with_driver_and_workspace(driver, Some(commands), Some(volumes), None)
+}
+
+pub fn run_shell_with_images(
+    commands: Arc<dyn WorkspaceCommands>,
+    volumes: Arc<dyn VolumeCommands>,
+    images: Arc<dyn crate::image_actions::ImageCommands>,
+) -> Result<(), TuiError> {
+    let driver =
+        CrosstermTerminal::new(true).map_err(|_| TuiError::new(TuiErrorKind::EventRead))?;
+    run_shell_with_driver_and_workspace(driver, Some(commands), Some(volumes), Some(images))
 }
 
 fn run_shell_with_driver<D: TerminalDriver>(driver: D) -> Result<(), TuiError> {
-    run_shell_with_driver_and_workspace(driver, None, None)
+    run_shell_with_driver_and_workspace(driver, None, None, None)
 }
 
 fn run_shell_with_driver_and_workspace<D: TerminalDriver>(
     driver: D,
     commands: Option<Arc<dyn WorkspaceCommands>>,
     volumes: Option<Arc<dyn VolumeCommands>>,
+    images: Option<Arc<dyn crate::image_actions::ImageCommands>>,
 ) -> Result<(), TuiError> {
     run_with_driver(driver, |driver| {
         let mut state = AppState::default();
         let mut workspace_form = WorkspaceForm::new(commands);
-        let mut imports = ImportScreen::new(volumes);
+        let mut imports = ImportScreen::new(volumes).with_images(images);
         let mut rendered_area = None;
         let mut redraw_needed = true;
         loop {
@@ -153,18 +173,34 @@ fn run_shell_with_driver_and_workspace<D: TerminalDriver>(
             });
             let body = volume_body.as_deref().or(workspace_body.as_deref());
             let area = driver.terminal_area().map_err(|_| TuiErrorKind::Render)?;
+            let browser_frame =
+                if imports_visible && state.focus_region() != FocusRegion::Navigation {
+                    imports.browser_frame(area)
+                } else {
+                    None
+                };
             if redraw_needed
                 || rendered_area != Some(area)
                 || workspace_changed
                 || import_state_changed
             {
                 refresh_scroll_layout(&mut state, area, body);
-                let result = match &volume_body {
-                    Some(body) => {
-                        let form = controls_focused.then(|| imports.input_form()).flatten();
-                        driver.draw_shell_with_input(area, &state, &workspace, body, form.as_ref())
+                let result = if let Some(frame) = &browser_frame {
+                    driver.draw_book_browser(area, &state, &workspace, frame)
+                } else {
+                    match &volume_body {
+                        Some(body) => {
+                            let form = controls_focused.then(|| imports.input_form()).flatten();
+                            driver.draw_shell_with_input(
+                                area,
+                                &state,
+                                &workspace,
+                                body,
+                                form.as_ref(),
+                            )
+                        }
+                        None => driver.draw_shell_with_workspace(area, &state, &workspace),
                     }
-                    None => driver.draw_shell_with_workspace(area, &state, &workspace),
                 };
                 result.map_err(|_| TuiErrorKind::Render)?;
                 rendered_area = Some(area);
@@ -193,6 +229,19 @@ fn run_shell_with_driver_and_workspace<D: TerminalDriver>(
             if let Event::Mouse(mouse) = &event
                 && mouse.kind == MouseEventKind::Down(MouseButton::Left)
             {
+                if imports_visible
+                    && controls_focused
+                    && !state.help_open()
+                    && state.terminal_size_supported()
+                    && imports.click_browser(area, mouse.column, mouse.row)
+                {
+                    if imports.take_browser_quit() {
+                        return Ok(());
+                    }
+                    state.focus_workspace();
+                    redraw_needed = true;
+                    continue;
+                }
                 if imports_visible
                     && controls_focused
                     && let Some(form) = imports.input_form()
@@ -252,6 +301,12 @@ fn run_shell_with_driver_and_workspace<D: TerminalDriver>(
             match dispatch_event(&mut state, &event, None, Some(&mut controls)) {
                 UiAction::Shutdown => return Ok(()),
                 UiAction::None | UiAction::RouteOpened(_) => {}
+            }
+            if imports.take_browser_leave() {
+                state.cycle_focus(true);
+            }
+            if imports.take_browser_quit() {
+                return Ok(());
             }
             if state.focus_region() == FocusRegion::Workspace
                 && focus_before_dispatch != FocusRegion::Workspace
@@ -454,6 +509,18 @@ impl CrosstermTerminal {
 }
 
 impl TerminalDriver for CrosstermTerminal {
+    fn draw_book_browser(
+        &mut self,
+        area: Rect,
+        state: &AppState,
+        _workspace: &WorkspaceFormSnapshot,
+        frame: &crate::book_browser::BrowserFrame,
+    ) -> io::Result<()> {
+        let mut buffer = Buffer::empty(area);
+        frame.render(&mut buffer, area, state);
+        self.frame
+            .draw_with_cursor(&mut io::stdout(), &buffer, None)
+    }
     fn terminal_area(&self) -> io::Result<Rect> {
         let (width, height) = terminal::size()?;
         Ok(Rect::new(0, 0, width, height))
@@ -463,7 +530,7 @@ impl TerminalDriver for CrosstermTerminal {
         terminal::enable_raw_mode()?;
         #[cfg(windows)]
         if self.capture_volume_clicks {
-            // Crossterm restores the original input mode at terminal cleanup.
+            // The native input reader restores the full mode during cleanup.
             let _ = self.windows_input.enable_mouse_input();
         }
         Ok(())
@@ -492,7 +559,16 @@ impl TerminalDriver for CrosstermTerminal {
     }
 
     fn disable_raw_mode(&mut self) -> io::Result<()> {
-        terminal::disable_raw_mode()
+        let result = terminal::disable_raw_mode();
+        #[cfg(windows)]
+        {
+            let restored = self.windows_input.restore_input_mode();
+            result.and(restored)
+        }
+        #[cfg(not(windows))]
+        {
+            result
+        }
     }
 
     fn draw_shell(&mut self, area: Rect, state: &AppState) -> io::Result<()> {

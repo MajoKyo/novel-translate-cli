@@ -1,0 +1,611 @@
+//! Version-bound book navigation. Projection and UI actions never write data.
+mod content;
+mod render;
+#[cfg(test)]
+pub(crate) mod tests;
+
+use crate::book_reading::*;
+use crate::image_actions::{ImageAction, ImageSelection};
+use crate::{BookError, BookView, BookWorkspace};
+use nt_application::volume_import::VolumeId;
+use std::collections::HashSet;
+use std::sync::Arc;
+
+pub(crate) use render::BrowserFrame;
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Request {
+    pub serial: u64,
+    pub kind: RequestKind,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum RequestKind {
+    Outline(VolumeId),
+    Content(BookReadContext, BookEntryId, u64),
+    Issues(BookReadContext, usize),
+    Edit(
+        BookReadContext,
+        BookEntryId,
+        Option<BookSourceLocation>,
+        Option<char>,
+    ),
+}
+
+pub(crate) enum Reply {
+    Outline(Result<Arc<BookOutline>, BookError>),
+    Content(Result<BookReadPage, BookError>),
+    Issues(Result<BookIssuePage, BookError>),
+    Edit(Result<BookView, BookError>),
+}
+
+pub(crate) enum Effect {
+    None,
+    Read(Request),
+    BeginEdit(BookView, char),
+    Import,
+    ReloadCatalog,
+    LeaveFocus,
+    Shutdown,
+    Image(ImageSelection, ImageAction),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Mode {
+    Tree,
+    Entry(BookEntryId),
+    Read(BookEntryId),
+    Images(Option<BookEntryId>),
+    Image(BookImageId),
+    Uses(BookImageId),
+    Issues,
+    Issue(usize),
+    More,
+}
+
+#[derive(Clone, Debug)]
+struct Place {
+    mode: Mode,
+    cursor: usize,
+    scroll: usize,
+    tree_scroll: usize,
+    page: u64,
+    anchor: u64,
+    issue_page: usize,
+    tree: Option<BookEntryId>,
+    tree_focus: bool,
+    source: Option<BookSourceLocation>,
+    image_use: Option<BookImageUseId>,
+}
+
+impl Default for Place {
+    fn default() -> Self {
+        Self {
+            mode: Mode::Tree,
+            cursor: 0,
+            scroll: 0,
+            tree_scroll: 0,
+            page: 0,
+            anchor: 0,
+            issue_page: 0,
+            tree: None,
+            tree_focus: true,
+            source: None,
+            image_use: None,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum Action {
+    Entry(BookEntryId),
+    Read(BookEntryId, u64),
+    Images(Option<BookEntryId>),
+    Image(BookImageId),
+    ImageUse(BookImageUseId),
+    Uses(BookImageId),
+    Occurrence(BookImageUseId),
+    Issues,
+    Issue(usize),
+    More,
+    Edit(char),
+    Back,
+    Retry,
+    Next,
+    Previous,
+    Import,
+    Exit,
+    Select(usize),
+    Activate(usize),
+    ImageAction(ImageAction),
+}
+
+#[derive(Default)]
+pub(crate) struct Browser {
+    workspace: Option<BookWorkspace>,
+    volume: Option<VolumeId>,
+    pub outline: Option<Arc<BookOutline>>,
+    page: Option<BookReadPage>,
+    issues: Option<BookIssuePage>,
+    place: Place,
+    back: Vec<Place>,
+    remembered: Vec<(BookReadContext, Place, Vec<Place>)>,
+    expanded: HashSet<BookEntryId>,
+    pending: Option<Request>,
+    error: Option<BookError>,
+    serial: u64,
+    catalog_ready: bool,
+    width: u16,
+    pub title: String,
+    pub notice: String,
+    pub status: String,
+    pub just_imported: bool,
+    menu: Option<BookView>,
+}
+
+impl Browser {
+    pub fn image_selection(&self) -> Option<ImageSelection> {
+        let Mode::Image(image) = self.place.mode else {
+            return None;
+        };
+        let context = self.context()?.clone();
+        self.outline.as_ref()?.images.get(image.0)?;
+        Some(ImageSelection {
+            context,
+            image,
+            occurrence: self.place.image_use,
+        })
+    }
+
+    fn remember(&mut self) {
+        if let Some(context) = self.context().cloned() {
+            self.remembered.retain(|(key, _, _)| key != &context);
+            if self.remembered.len() == 128 {
+                self.remembered.remove(0);
+            }
+            self.remembered
+                .push((context, self.place.clone(), self.back.clone()));
+        }
+    }
+
+    pub fn workspace(&mut self, workspace: BookWorkspace) {
+        self.remember();
+        self.workspace = Some(workspace);
+        self.volume = None;
+        self.outline = None;
+        self.page = None;
+        self.issues = None;
+        self.menu = None;
+        self.place = Place::default();
+        self.back.clear();
+        self.expanded.clear();
+        self.pending = None;
+        self.error = None;
+        self.catalog_ready = false;
+        self.notice.clear();
+        self.status.clear();
+        self.just_imported = false;
+        self.title.clear();
+    }
+
+    pub fn catalog_ready(&mut self) {
+        self.catalog_ready = true;
+    }
+    pub fn catalog_loaded(&self) -> bool {
+        self.catalog_ready
+    }
+    pub fn catalog_error(&mut self, error: BookError) {
+        self.error = Some(error);
+    }
+
+    pub fn select(
+        &mut self,
+        workspace: &BookWorkspace,
+        volume: VolumeId,
+        title: String,
+        imported: bool,
+    ) -> Effect {
+        self.remember();
+        self.workspace = Some(workspace.clone());
+        self.volume = Some(volume.clone());
+        self.title = title;
+        self.notice.clear();
+        self.just_imported = imported;
+        self.place = Place::default();
+        self.back.clear();
+        self.expanded.clear();
+        self.outline = None;
+        self.page = None;
+        self.issues = None;
+        self.menu = None;
+        self.request(RequestKind::Outline(volume))
+    }
+
+    fn context(&self) -> Option<&BookReadContext> {
+        self.outline.as_ref()?.context.as_ref()
+    }
+
+    fn request(&mut self, kind: RequestKind) -> Effect {
+        self.serial = self.serial.wrapping_add(1);
+        let request = Request {
+            serial: self.serial,
+            kind: kind.clone(),
+        };
+        self.pending = Some(request.clone());
+        self.error = None;
+        Effect::Read(request)
+    }
+
+    pub fn accept(&mut self, request: &Request, reply: Reply) -> Effect {
+        if self.pending.as_ref() != Some(request) {
+            return Effect::None;
+        }
+        self.pending = None;
+        let result = match (request.kind.clone(), reply) {
+            (RequestKind::Outline(volume), Reply::Outline(result))
+                if self.volume.as_ref() == Some(&volume) =>
+            {
+                result.and_then(|outline| {
+                    if let Some(context) = &outline.context
+                        && (context.volume != volume
+                            || self.workspace.as_ref() != Some(&context.workspace))
+                    {
+                        return Err(BookError::Stale);
+                    }
+                    self.place.tree = outline.entries.first().map(|entry| entry.id);
+                    if let Some(context) = &outline.context
+                        && let Some((_, place, back)) = self
+                            .remembered
+                            .iter()
+                            .rev()
+                            .find(|(key, _, _)| key == context)
+                    {
+                        self.place = place.clone();
+                        self.back = back.clone();
+                    }
+                    self.outline = Some(outline);
+                    self.reveal_tree();
+                    Ok(())
+                })
+            }
+            (RequestKind::Content(context, entry, start), Reply::Content(result)) => result
+                .and_then(|page| {
+                    if self.context() != Some(&context)
+                        || page.context != context
+                        || page.entry != entry
+                        || page.start != start
+                    {
+                        return Err(BookError::Stale);
+                    }
+                    self.page = Some(page);
+                    self.width = 0;
+                    Ok(())
+                }),
+            (RequestKind::Issues(context, start), Reply::Issues(result)) => {
+                result.and_then(|page| {
+                    if self.context() != Some(&context)
+                        || page.context != context
+                        || page.start != start
+                    {
+                        return Err(BookError::Stale);
+                    }
+                    self.issues = Some(page);
+                    Ok(())
+                })
+            }
+            (RequestKind::Edit(context, _, _, key), Reply::Edit(result)) => {
+                return match result {
+                    Ok(view)
+                        if self.context() == Some(&context)
+                            && view.version.as_ref() == Some(&context.version) =>
+                    {
+                        if let Some(key) = key {
+                            if content::edit_allowed(&view, key) {
+                                Effect::BeginEdit(view, key)
+                            } else {
+                                Effect::None
+                            }
+                        } else {
+                            self.menu = Some(view);
+                            Effect::None
+                        }
+                    }
+                    Ok(_) => {
+                        self.error = Some(BookError::Stale);
+                        Effect::None
+                    }
+                    Err(error) => {
+                        self.error = Some(error);
+                        Effect::None
+                    }
+                };
+            }
+            _ => Err(BookError::Stale),
+        };
+        if let Err(error) = result {
+            self.error = Some(error);
+            return Effect::None;
+        }
+        self.ensure_data()
+    }
+
+    fn ensure_data(&mut self) -> Effect {
+        let Some(context) = self.context().cloned() else {
+            return Effect::None;
+        };
+        match self.place.mode {
+            Mode::More if self.menu.is_none() => {
+                if let Some(entry) = self.entry() {
+                    self.request(RequestKind::Edit(
+                        context,
+                        entry,
+                        self.place.source.clone(),
+                        None,
+                    ))
+                } else {
+                    Effect::None
+                }
+            }
+            Mode::Read(entry)
+                if self.page.as_ref().is_none_or(|page| {
+                    page.context != context || page.entry != entry || page.start != self.place.page
+                }) =>
+            {
+                self.request(RequestKind::Content(context, entry, self.place.page))
+            }
+            Mode::Issues | Mode::Issue(_)
+                if self.issues.as_ref().is_none_or(|page| {
+                    page.context != context || page.start != self.place.issue_page
+                }) =>
+            {
+                self.request(RequestKind::Issues(context, self.place.issue_page))
+            }
+            _ => Effect::None,
+        }
+    }
+
+    fn push(&mut self, mode: Mode) {
+        if self.back.len() == 64 {
+            self.back.remove(0);
+        }
+        self.back.push(self.place.clone());
+        self.pending = None;
+        self.error = None;
+        self.place.mode = mode;
+        self.place.cursor = 0;
+        self.place.scroll = 0;
+        self.place.tree_focus = mode == Mode::Tree;
+    }
+
+    fn reveal_tree(&mut self) {
+        let Some(outline) = &self.outline else {
+            return;
+        };
+        let mut selected = self.place.tree;
+        for _ in 0..outline.entries.len() {
+            let Some(parent) = selected
+                .and_then(|id| outline.entries.get(id.0))
+                .and_then(|entry| entry.parent)
+            else {
+                break;
+            };
+            self.expanded.insert(parent);
+            selected = Some(parent);
+        }
+    }
+
+    fn entry(&self) -> Option<BookEntryId> {
+        if self.place.tree_focus {
+            return self.place.tree;
+        }
+        match self.place.mode {
+            Mode::Entry(entry) | Mode::Read(entry) | Mode::Images(Some(entry)) => Some(entry),
+            _ => self.place.tree,
+        }
+    }
+
+    pub fn action(&mut self, action: Action) -> Effect {
+        if self.context().is_none()
+            && !matches!(
+                action,
+                Action::Import
+                    | Action::Exit
+                    | Action::Retry
+                    | Action::Back
+                    | Action::Select(_)
+                    | Action::Activate(_)
+            )
+        {
+            return Effect::None;
+        }
+        match action {
+            Action::ImageAction(action) => {
+                return self
+                    .image_selection()
+                    .map_or(Effect::None, |selection| Effect::Image(selection, action));
+            }
+            Action::Import => return Effect::Import,
+            Action::Exit => return Effect::Shutdown,
+            Action::Retry => {
+                self.remember();
+                self.pending = None;
+                self.error = None;
+                self.outline = None;
+                self.page = None;
+                self.issues = None;
+                self.catalog_ready = false;
+                return Effect::ReloadCatalog;
+            }
+            Action::Entry(entry) => {
+                self.place.tree = Some(entry);
+                self.expanded.insert(entry);
+                self.push(Mode::Entry(entry));
+            }
+            Action::Read(entry, offset) => {
+                self.push(Mode::Read(entry));
+                self.place.tree = Some(entry);
+                self.place.page = offset;
+                self.place.anchor = offset;
+            }
+            Action::Images(entry) => self.push(Mode::Images(entry)),
+            Action::Image(image) => {
+                self.push(Mode::Image(image));
+                self.place.image_use = None;
+            }
+            Action::ImageUse(id) => {
+                if let Some(image) = self
+                    .outline
+                    .as_ref()
+                    .and_then(|outline| outline.occurrences.get(id.0))
+                    .and_then(|usage| usage.image)
+                {
+                    self.push(Mode::Image(image));
+                    self.place.image_use = Some(id);
+                }
+            }
+            Action::Uses(image) => self.push(Mode::Uses(image)),
+            Action::Occurrence(id) => {
+                if let Some(usage) = self
+                    .outline
+                    .as_ref()
+                    .and_then(|outline| outline.occurrences.get(id.0))
+                    && let (Some(entry), Some(offset)) = (usage.entry, usage.entry_offset)
+                {
+                    return self.action(Action::Read(entry, offset));
+                }
+                self.notice =
+                    "Vị trí này chưa gắn được vào một chương; xem thông tin nguồn của ảnh.".into();
+            }
+            Action::Issues => {
+                self.push(Mode::Issues);
+                self.place.issue_page = 0;
+            }
+            Action::Issue(index) => self.push(Mode::Issue(index)),
+            Action::More => {
+                self.place.source = self.selected_source();
+                self.menu = None;
+                self.push(Mode::More);
+                if let (Some(context), Some(entry)) = (self.context().cloned(), self.entry()) {
+                    return self.request(RequestKind::Edit(
+                        context,
+                        entry,
+                        self.place.source.clone(),
+                        None,
+                    ));
+                }
+            }
+            Action::Edit(key) => {
+                if self.place.mode == Mode::More
+                    && let Some(view) = &self.menu
+                {
+                    return if content::edit_allowed(view, key) {
+                        Effect::BeginEdit(view.clone(), key)
+                    } else {
+                        Effect::None
+                    };
+                }
+                if let (Some(context), Some(entry)) = (self.context().cloned(), self.entry()) {
+                    let source = self.selected_source();
+                    return self.request(RequestKind::Edit(context, entry, source, Some(key)));
+                }
+            }
+            Action::Back => {
+                self.pending = None;
+                self.error = None;
+                self.notice.clear();
+                self.place = self.back.pop().unwrap_or_default();
+            }
+            Action::Next => match self.place.mode {
+                Mode::Read(_) => {
+                    if let Some(next) = self.page.as_ref().and_then(|page| page.next) {
+                        self.push(self.place.mode);
+                        self.place.page = next;
+                        self.place.anchor = next;
+                    }
+                }
+                Mode::Issues => {
+                    if let Some(next) = self.issues.as_ref().and_then(|page| page.next) {
+                        self.place.issue_page = next;
+                        self.place.cursor = 0;
+                        self.place.scroll = 0;
+                    }
+                }
+                _ => {}
+            },
+            Action::Previous => match self.place.mode {
+                Mode::Read(entry) if self.place.page > 0 => {
+                    self.pending = None;
+                    self.error = None;
+                    if self.back.last().is_some_and(|previous| {
+                        previous.mode == Mode::Read(entry) && previous.page < self.place.page
+                    }) {
+                        self.place = self.back.pop().expect("the previous source page exists");
+                    } else {
+                        self.place.page = 0;
+                        self.place.anchor = 0;
+                        self.place.cursor = 0;
+                        self.place.scroll = 0;
+                    }
+                }
+                Mode::Issues => {
+                    self.place.issue_page = self.place.issue_page.saturating_sub(100);
+                    self.place.cursor = 0;
+                    self.place.scroll = 0;
+                }
+                _ => {}
+            },
+            Action::Select(index) | Action::Activate(index) => {
+                let rows = content::rows(self, self.width.max(1), self.place.mode);
+                let Some(row) = rows.get(index) else {
+                    return Effect::None;
+                };
+                self.place.cursor = index;
+                if matches!(self.place.mode, Mode::Read(_)) {
+                    self.place.anchor = row.unit;
+                }
+                if matches!(action, Action::Activate(_))
+                    && let Some(action) = row.action.clone()
+                {
+                    return self.action(action);
+                }
+            }
+        }
+        self.reveal_tree();
+        self.ensure_data()
+    }
+
+    fn selected_source(&self) -> Option<BookSourceLocation> {
+        if self.place.mode == Mode::More {
+            return self.place.source.clone();
+        }
+        if matches!(self.place.mode, Mode::Read(_)) && !self.place.tree_focus {
+            return content::source_at_anchor(self).or_else(|| {
+                content::rows(self, self.width.max(1), self.place.mode)
+                    .get(self.place.cursor)
+                    .and_then(|row| row.source.clone())
+            });
+        }
+        None
+    }
+
+    pub fn fallback_body(&self) -> String {
+        let mut text = format!("{}\n{}", self.title, self.notice);
+        if let Some(outline) = &self.outline {
+            text.push_str(&format!(
+                "\n{} chương chính · {} ảnh · {} ghi nhận cần xem lại",
+                outline.main_chapters,
+                outline.images.len(),
+                outline.issue_records
+            ));
+            for entry in outline
+                .entries
+                .iter()
+                .filter(|entry| entry.parent.is_none())
+                .take(12)
+            {
+                text.push_str(&format!("\n{}", entry.title));
+            }
+        }
+        text
+    }
+}

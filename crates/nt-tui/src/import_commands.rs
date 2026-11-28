@@ -1,4 +1,7 @@
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use crate::book_reading::{BookEntryId, BookIssuePage, BookOutline, BookReadContext, BookReadPage};
 
 use nt_application::volume_import::{
     GenerationId, SeriesId, VolumeId,
@@ -99,6 +102,7 @@ pub enum BookError {
     NotSaved,
     Unknown(String),
     SavedButUnreadable,
+    ReadLimit,
 }
 
 impl BookError {
@@ -126,12 +130,54 @@ impl BookError {
             Self::SavedButUnreadable => {
                 "Đã lưu nhưng chưa đọc lại được. Mở lại workspace để kiểm tra.".to_owned()
             }
+            Self::ReadLimit => {
+                "Một đơn vị nguồn quá lớn để hiển thị. Trở về mục lục và xem vị trí cần kiểm tra."
+                    .to_owned()
+            }
         }
     }
 }
 
 /// Both front ends use the same app-owned import and write operations.
 pub trait VolumeCommands: Send + Sync + 'static {
+    /// Legacy consumers keep their existing view until they implement this port.
+    fn has_book_browser(&self) -> bool {
+        false
+    }
+
+    fn edit_view(
+        &self,
+        _context: &BookReadContext,
+        _entry: BookEntryId,
+        _source: Option<&crate::book_reading::BookSourceLocation>,
+    ) -> Result<BookView, BookError> {
+        Err(BookError::InvalidEdit)
+    }
+
+    fn outline(
+        &self,
+        _workspace: &BookWorkspace,
+        _volume: &VolumeId,
+    ) -> Result<Arc<BookOutline>, BookError> {
+        Err(BookError::InvalidEdit)
+    }
+    fn read_content(
+        &self,
+        _context: &BookReadContext,
+        _entry: BookEntryId,
+        _start: u64,
+        _limit: usize,
+    ) -> Result<BookReadPage, BookError> {
+        Err(BookError::InvalidEdit)
+    }
+    fn review_issues(
+        &self,
+        _context: &BookReadContext,
+        _start: usize,
+        _limit: usize,
+    ) -> Result<BookIssuePage, BookError> {
+        Err(BookError::InvalidEdit)
+    }
     fn choose_epub(&self) -> Result<Option<PathBuf>, BookError>;
     fn import_epub(&self, workspace: &BookWorkspace, epub: &Path) -> Result<BookChange, BookError>;
     fn catalog(&self, workspace: &BookWorkspace) -> Result<BookCatalog, BookError>;

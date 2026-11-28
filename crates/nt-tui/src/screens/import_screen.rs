@@ -5,6 +5,8 @@ use std::thread::{self, JoinHandle};
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use nt_application::volume_import::{VolumeId, source_scope::ScopeMode};
 
+use crate::book_browser::{Browser, BrowserFrame, Effect, Reply, Request, RequestKind};
+use crate::image_actions::{ImageCommands, ImageController, ImageSelection};
 use crate::import_commands::{
     BookCatalog, BookChange, BookError, BookPosition, BookSummary, BookView, BookWorkspace,
     VolumeCommands,
@@ -12,11 +14,15 @@ use crate::import_commands::{
 use crate::input::EventLayer;
 use crate::navigation::Screen;
 use crate::rendering::input_form::{InputControl, InputForm};
+use ratatui::layout::Rect;
 
 #[path = "import_draft.rs"]
 mod draft;
 use draft::{Draft, DraftAction};
 
+#[cfg(test)]
+#[path = "book_browser_tests.rs"]
+mod browser_tests;
 #[cfg(test)]
 #[path = "import_screen_tests.rs"]
 mod tests;
@@ -42,14 +48,23 @@ pub(crate) struct ImportScreen {
     read_job: Option<Job<ReadResult>>,
     change_job: Option<Job<ChangeResult>>,
     writer_active: bool,
+    browser: Browser,
+    browser_enabled: bool,
+    browser_area: Rect,
+    leave_browser_focus: bool,
+    browser_quit: bool,
+    recent_import: Option<VolumeId>,
+    image_actions: ImageController,
 }
 
 enum ReadRequest {
+    Browser(Box<Request>),
     Catalog,
     View(VolumeId, BookPosition),
 }
 
 enum ReadResult {
+    Browser(Box<Request>, Box<Reply>),
     Catalog(Result<BookCatalog, BookError>),
     View {
         volume: VolumeId,
@@ -105,7 +120,88 @@ impl<T: Send + 'static> Job<T> {
 }
 
 impl ImportScreen {
+    pub(crate) fn with_images(mut self, commands: Option<Arc<dyn ImageCommands>>) -> Self {
+        self.image_actions.set_commands(commands);
+        self
+    }
+
+    fn active_image_selection(&self) -> Option<ImageSelection> {
+        if self.screen != Screen::VolumesAndChapters || self.editing {
+            return None;
+        }
+        let selection = self.browser.image_selection()?;
+        let (_, workspace) = self.workspace.as_ref()?;
+        (workspace == &selection.context.workspace
+            && self.selected.as_ref() == Some(&selection.context.volume))
+        .then_some(selection)
+    }
+
+    fn browser_effect(&mut self, effect: Effect) {
+        let selection = self.active_image_selection();
+        self.image_actions.sync(selection.as_ref());
+        match effect {
+            Effect::Image(selection, action) => {
+                if self.active_image_selection().as_ref() == Some(&selection) {
+                    self.notice = self.image_actions.start(selection, action);
+                } else {
+                    self.notice = crate::image_actions::ImageActionError::Stale
+                        .message()
+                        .into();
+                }
+            }
+            Effect::None => {}
+            Effect::Read(request) => {
+                self.queued_read = Some(ReadRequest::Browser(Box::new(request)))
+            }
+            Effect::BeginEdit(view, key) => {
+                self.position = view.position;
+                self.view = Some(view);
+                self.start_draft(key);
+            }
+            Effect::Import => self.open_picker(),
+            Effect::ReloadCatalog => {
+                self.queued_read = Some(ReadRequest::Catalog);
+                self.read_error = None;
+                self.notice = "Đang đọc lại nguồn đã lưu…".into();
+            }
+            Effect::LeaveFocus => self.leave_browser_focus = true,
+            Effect::Shutdown => self.browser_quit = true,
+        }
+    }
+
+    pub(crate) fn browser_frame(&mut self, area: Rect) -> Option<BrowserFrame> {
+        self.browser_area = area;
+        if !self.browser_enabled || self.screen != Screen::VolumesAndChapters || self.editing {
+            return None;
+        }
+        self.browser.status = self.notice.clone();
+        Some(self.browser.frame(area))
+    }
+
+    pub(crate) fn click_browser(&mut self, area: Rect, x: u16, y: u16) -> bool {
+        let Some(frame) = self.browser_frame(area) else {
+            return false;
+        };
+        let Some(action) = frame.hit(area, x, y) else {
+            return false;
+        };
+        self.notice.clear();
+        let effect = self.browser.action(action);
+        self.browser_effect(effect);
+        true
+    }
+
+    pub(crate) fn take_browser_leave(&mut self) -> bool {
+        std::mem::take(&mut self.leave_browser_focus)
+    }
+    pub(crate) fn take_browser_quit(&mut self) -> bool {
+        std::mem::take(&mut self.browser_quit)
+    }
+
     pub(crate) fn new(commands: Option<Arc<dyn VolumeCommands>>) -> Self {
+        let browser_enabled = commands
+            .as_ref()
+            .is_some_and(|commands| commands.has_book_browser());
         Self {
             commands,
             workspace: None,
@@ -125,6 +221,13 @@ impl ImportScreen {
             read_job: None,
             change_job: None,
             writer_active: false,
+            browser: Browser::default(),
+            browser_enabled,
+            browser_area: Rect::new(0, 0, 80, 24),
+            leave_browser_focus: false,
+            browser_quit: false,
+            recent_import: None,
+            image_actions: ImageController::default(),
         }
     }
 
@@ -133,6 +236,9 @@ impl ImportScreen {
     }
 
     pub(crate) fn set_screen(&mut self, screen: Screen) {
+        if self.screen != screen {
+            self.image_actions.cancel();
+        }
         self.screen = screen;
     }
 
@@ -154,6 +260,11 @@ impl ImportScreen {
         {
             return;
         }
+        self.image_actions.cancel();
+        if self.browser_enabled {
+            self.browser.workspace(workspace.clone());
+        }
+        self.recent_import = None;
         self.workspace = Some((epoch, workspace));
         self.catalog.clear();
         self.read_error = None;
@@ -169,6 +280,11 @@ impl ImportScreen {
     /// Returns whether to redraw and whether a new import needs keyboard focus.
     pub(crate) fn poll(&mut self) -> (bool, bool) {
         let mut redraw = self.poll_read();
+        let selection = self.active_image_selection();
+        if let Some(notice) = self.image_actions.poll(selection.as_ref()) {
+            self.notice = notice;
+            redraw = true;
+        }
         let mut imported = false;
         if let Some(result) = self.change_job.as_ref().and_then(Job::result) {
             let job = self.change_job.take().expect("a result has a job");
@@ -193,6 +309,7 @@ impl ImportScreen {
                     }
                     Ok(ChangeResult::Chosen(Ok(None))) => self.notice = "Đã hủy chọn EPUB.".into(),
                     Ok(ChangeResult::Imported(Ok(change))) => {
+                        self.recent_import = Some(change.volume.clone());
                         self.select_volume(change.volume.clone());
                         self.picker_focused = false;
                         self.editing = false;
@@ -200,6 +317,7 @@ impl ImportScreen {
                         imported = true;
                     }
                     Ok(ChangeResult::Saved(draft_id, volume, Ok(change))) => {
+                        self.recent_import = None;
                         self.drafts.retain(|draft| draft.id != draft_id);
                         if self.selected.as_ref() == Some(&volume) {
                             self.editing = false;
@@ -242,11 +360,18 @@ impl ImportScreen {
             return false;
         }
         match result {
+            Ok(ReadResult::Browser(request, reply)) => {
+                let effect = self.browser.accept(&request, *reply);
+                self.browser_effect(effect);
+            }
             Ok(ReadResult::Catalog(Ok(catalog))) => {
                 if let Some((_, workspace)) = &mut self.workspace {
                     workspace.generation = catalog.generation;
                 }
                 self.catalog = catalog.volumes;
+                if self.browser_enabled {
+                    self.browser.catalog_ready();
+                }
                 if !self
                     .catalog
                     .iter()
@@ -256,6 +381,9 @@ impl ImportScreen {
                     self.position = BookPosition::default();
                 }
                 self.queue_view();
+                if self.browser_enabled {
+                    self.notice.clear();
+                }
                 if self.notice == "Đang đọc danh sách tập…" {
                     self.notice.clear();
                 }
@@ -276,6 +404,9 @@ impl ImportScreen {
                 }
             }
             Ok(ReadResult::Catalog(Err(error))) | Err(error) => {
+                if self.browser_enabled {
+                    self.browser.catalog_error(error.clone());
+                }
                 if self.notice == "Đang đọc danh sách tập…" {
                     self.notice.clear();
                 }
@@ -287,6 +418,22 @@ impl ImportScreen {
 
     fn queue_view(&mut self) {
         self.view = None;
+        if self.browser_enabled {
+            if let (Some(volume), Some((_, workspace))) =
+                (self.selected.clone(), self.workspace.as_ref())
+            {
+                let title = self
+                    .catalog
+                    .iter()
+                    .find(|book| book.id == volume)
+                    .map(|book| book.title.clone())
+                    .unwrap_or_else(|| "Tập vừa nhập".into());
+                let imported = self.recent_import.as_ref() == Some(&volume);
+                let effect = self.browser.select(workspace, volume, title, imported);
+                self.browser_effect(effect);
+            }
+            return;
+        }
         if let Some(volume) = &self.selected {
             self.queued_read = Some(ReadRequest::View(volume.clone(), self.position));
         }
@@ -310,6 +457,23 @@ impl ImportScreen {
             "nt-volume-view",
             move |workspace| match request {
                 ReadRequest::Catalog => ReadResult::Catalog(commands.catalog(workspace)),
+                ReadRequest::Browser(request) => {
+                    let reply = match &request.kind {
+                        RequestKind::Outline(volume) => {
+                            Reply::Outline(commands.outline(workspace, volume))
+                        }
+                        RequestKind::Content(context, entry, start) => {
+                            Reply::Content(commands.read_content(context, *entry, *start, 512))
+                        }
+                        RequestKind::Issues(context, start) => {
+                            Reply::Issues(commands.review_issues(context, *start, 100))
+                        }
+                        RequestKind::Edit(context, entry, source, _) => {
+                            Reply::Edit(commands.edit_view(context, *entry, source.as_ref()))
+                        }
+                    };
+                    ReadResult::Browser(request, Box::new(reply))
+                }
                 ReadRequest::View(volume, position) => {
                     let result = commands.view(workspace, &volume, position).map(Box::new);
                     ReadResult::View {
@@ -360,14 +524,29 @@ impl ImportScreen {
     }
 
     fn start_import(&mut self, epub: PathBuf) {
-        self.start_change(true, "Đang nhập EPUB…", move |commands, workspace| {
+        let message = if self.browser_enabled {
+            format!(
+                "Đang nhập {}…",
+                epub.file_name()
+                    .map(|name| name.to_string_lossy())
+                    .unwrap_or_default()
+            )
+        } else {
+            "Đang nhập EPUB…".into()
+        };
+        self.start_change(true, &message, move |commands, workspace| {
             ChangeResult::Imported(commands.import_epub(workspace, &epub))
         });
     }
 
     fn finish_write(&mut self, change: BookChange) {
+        self.image_actions.cancel();
         if let Some((_, workspace)) = &mut self.workspace {
             workspace.generation = change.generation;
+            if self.browser_enabled {
+                self.browser.workspace(workspace.clone());
+                self.browser.just_imported = self.recent_import.as_ref() == Some(&change.volume);
+            }
         }
         self.view = None;
         self.notice = "Đã lưu tập.".into();
@@ -394,6 +573,7 @@ impl ImportScreen {
         if Some(&volume) == self.selected.as_ref() {
             return;
         }
+        self.image_actions.cancel();
         if let Some(previous) = self.selected.replace(volume.clone()) {
             if let Some((_, position)) = self
                 .previous_positions
@@ -629,6 +809,11 @@ impl ImportScreen {
             body.push('\n');
             body.push_str(actions);
         }
+        if self.browser_enabled && self.screen == Screen::VolumesAndChapters && !self.editing {
+            body.push('\n');
+            body.push_str(&self.browser.fallback_body());
+            return body;
+        }
         if !self.notice.is_empty() {
             body.push_str(&format!("\n{}", self.notice));
         }
@@ -637,7 +822,11 @@ impl ImportScreen {
         }
         if self.screen == Screen::Overview {
             if self.catalog.is_empty() {
-                body.push_str("\nWorkspace chưa có tập.");
+                if !self.browser_enabled
+                    || self.browser.catalog_loaded() && self.read_error.is_none()
+                {
+                    body.push_str("\nWorkspace chưa có tập.");
+                }
             } else {
                 body.push_str(&format!(
                     "\n{} tập · Mở Tập và chương để xem.",
@@ -733,6 +922,14 @@ impl EventLayer for ImportScreen {
                 return true;
             }
             return self.edit_event(*key);
+        }
+        if self.browser_enabled
+            && self.screen == Screen::VolumesAndChapters
+            && let Some(effect) = self.browser.key(*key, self.browser_area)
+        {
+            self.notice.clear();
+            self.browser_effect(effect);
+            return true;
         }
         if key.kind != KeyEventKind::Press || matches!(key.code, KeyCode::Tab | KeyCode::BackTab) {
             return false;
