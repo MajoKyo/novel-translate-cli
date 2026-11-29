@@ -74,8 +74,16 @@ struct Place {
     issue_page: usize,
     tree: Option<BookEntryId>,
     tree_focus: bool,
+    more_entry: Option<BookEntryId>,
     source: Option<BookSourceLocation>,
     image_use: Option<BookImageUseId>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct MenuTarget {
+    context: BookReadContext,
+    entry: BookEntryId,
+    source: Option<BookSourceLocation>,
 }
 
 impl Default for Place {
@@ -90,6 +98,7 @@ impl Default for Place {
             issue_page: 0,
             tree: None,
             tree_focus: true,
+            more_entry: None,
             source: None,
             image_use: None,
         }
@@ -141,6 +150,7 @@ pub(crate) struct Browser {
     pub status: String,
     pub just_imported: bool,
     menu: Option<BookView>,
+    menu_target: Option<MenuTarget>,
 }
 
 impl Browser {
@@ -176,6 +186,7 @@ impl Browser {
         self.page = None;
         self.issues = None;
         self.menu = None;
+        self.menu_target = None;
         self.place = Place::default();
         self.back.clear();
         self.expanded.clear();
@@ -218,6 +229,7 @@ impl Browser {
         self.page = None;
         self.issues = None;
         self.menu = None;
+        self.menu_target = None;
         self.request(RequestKind::Outline(volume))
     }
 
@@ -293,7 +305,7 @@ impl Browser {
                     Ok(())
                 })
             }
-            (RequestKind::Edit(context, _, _, key), Reply::Edit(result)) => {
+            (RequestKind::Edit(context, entry, source, key), Reply::Edit(result)) => {
                 return match result {
                     Ok(view)
                         if self.context() == Some(&context)
@@ -306,8 +318,21 @@ impl Browser {
                                 Effect::None
                             }
                         } else {
-                            self.menu = Some(view);
-                            Effect::None
+                            let target = MenuTarget {
+                                context: context.clone(),
+                                entry,
+                                source: source.clone(),
+                            };
+                            if self.place.mode != Mode::More
+                                || self.current_menu_target().as_ref() != Some(&target)
+                            {
+                                self.error = Some(BookError::Stale);
+                                Effect::None
+                            } else {
+                                self.menu = Some(view);
+                                self.menu_target = Some(target);
+                                Effect::None
+                            }
                         }
                     }
                     Ok(_) => {
@@ -334,16 +359,21 @@ impl Browser {
             return Effect::None;
         };
         match self.place.mode {
-            Mode::More if self.menu.is_none() => {
-                if let Some(entry) = self.entry() {
-                    self.request(RequestKind::Edit(
-                        context,
-                        entry,
-                        self.place.source.clone(),
-                        None,
-                    ))
-                } else {
+            Mode::More if !self.menu_matches_target() => {
+                self.menu = None;
+                self.menu_target = None;
+                let Some(target) = self.current_menu_target() else {
+                    return Effect::None;
+                };
+                let kind = RequestKind::Edit(target.context, target.entry, target.source, None);
+                if self
+                    .pending
+                    .as_ref()
+                    .is_some_and(|pending| pending.kind == kind)
+                {
                     Effect::None
+                } else {
+                    self.request(kind)
                 }
             }
             Mode::Read(entry)
@@ -375,6 +405,7 @@ impl Browser {
         self.place.cursor = 0;
         self.place.scroll = 0;
         self.place.tree_focus = mode == Mode::Tree;
+        self.place.more_entry = None;
     }
 
     fn reveal_tree(&mut self) {
@@ -394,7 +425,22 @@ impl Browser {
         }
     }
 
+    fn current_menu_target(&self) -> Option<MenuTarget> {
+        Some(MenuTarget {
+            context: self.context()?.clone(),
+            entry: self.place.more_entry?,
+            source: self.place.source.clone(),
+        })
+    }
+
+    fn menu_matches_target(&self) -> bool {
+        self.menu.is_some() && self.menu_target.as_ref() == self.current_menu_target().as_ref()
+    }
+
     fn entry(&self) -> Option<BookEntryId> {
+        if self.place.mode == Mode::More {
+            return self.place.more_entry;
+        }
         if self.place.tree_focus {
             return self.place.tree;
         }
@@ -482,27 +528,29 @@ impl Browser {
             }
             Action::Issue(index) => self.push(Mode::Issue(index)),
             Action::More => {
-                self.place.source = self.selected_source();
+                let context = self.context().cloned();
+                let entry = self.entry();
+                let source = self.selected_source();
                 self.menu = None;
+                self.menu_target = None;
                 self.push(Mode::More);
-                if let (Some(context), Some(entry)) = (self.context().cloned(), self.entry()) {
-                    return self.request(RequestKind::Edit(
-                        context,
-                        entry,
-                        self.place.source.clone(),
-                        None,
-                    ));
+                self.place.more_entry = entry;
+                self.place.source = source.clone();
+                if let (Some(context), Some(entry)) = (context, entry) {
+                    return self.request(RequestKind::Edit(context, entry, source, None));
                 }
             }
             Action::Edit(key) => {
-                if self.place.mode == Mode::More
-                    && let Some(view) = &self.menu
-                {
-                    return if content::edit_allowed(view, key) {
-                        Effect::BeginEdit(view.clone(), key)
-                    } else {
-                        Effect::None
-                    };
+                if self.place.mode == Mode::More {
+                    if self.menu_matches_target() {
+                        let view = self.menu.as_ref().expect("matching target has a menu");
+                        return if content::edit_allowed(view, key) {
+                            Effect::BeginEdit(view.clone(), key)
+                        } else {
+                            Effect::None
+                        };
+                    }
+                    return self.ensure_data();
                 }
                 if let (Some(context), Some(entry)) = (self.context().cloned(), self.entry()) {
                     let source = self.selected_source();

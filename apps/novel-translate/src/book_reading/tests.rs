@@ -852,3 +852,161 @@ fn review_records_keep_categories_source_or_explicit_unlocated_reason() {
         total
     );
 }
+
+#[test]
+fn reparented_parts_use_final_siblings_for_text_and_image_ranges() {
+    let bytes = edit_book(&fixtures::book(3, false, false), |entries| {
+        let body = &mut entries
+            .iter_mut()
+            .find(|(name, _)| name == "OEBPS/Text/book.xhtml")
+            .unwrap()
+            .1;
+        *body = String::from_utf8(body.clone())
+            .unwrap()
+            .replace(
+                "<p>朝の二段目。</p>",
+                "<h2 id=\"p10\">Part10</h2><p>Text10</p><h2 id=\"p30\">Part30</h2><p>Text30</p><h3 id=\"p40\">Part40</h3><p>Text40</p><img src=\"../Images/A/same.png\"/><h3 id=\"p50\">Part50</h3><p>Text50</p><h2 id=\"p60\">Part60</h2><p>Text60</p>",
+            )
+            .into_bytes();
+        let nav = &mut entries
+            .iter_mut()
+            .find(|(name, _)| name == "OEBPS/nav.xhtml")
+            .unwrap()
+            .1;
+        *nav = String::from_utf8(nav.clone())
+            .unwrap()
+            .replace(
+                "<a href=\"Text/book.xhtml#c1\">第一章　朝</a></li>",
+                "<a href=\"Text/book.xhtml#c1\">第一章　朝</a><ol><li><a href=\"Text/book.xhtml#p10\">Part10</a><ol><li><a href=\"Text/book.xhtml#p40\">Part40</a></li><li><a href=\"Text/book.xhtml#p50\">Part50</a></li></ol></li><li><a href=\"Text/book.xhtml#p30\">Part30</a></li><li><a href=\"Text/book.xhtml#p60\">Part60</a></li></ol></li>",
+            )
+            .into_bytes();
+    });
+    let temp = Temp::new();
+    let (workspace, volume) = imported_bytes(&temp, &bytes);
+    let before = current_generation(&workspace);
+    let reader = BookReader::default();
+    let outline = reader.outline(&workspace, &volume).unwrap();
+    let get = |name: &str| {
+        outline
+            .entries
+            .iter()
+            .find(|entry| entry.title == name)
+            .unwrap()
+    };
+    let root = get("第一章　朝");
+    let ten = get("Part10");
+    let thirty = get("Part30");
+    let forty = get("Part40");
+    let fifty = get("Part50");
+    let sixty = get("Part60");
+
+    for part in [ten, thirty, forty, fifty, sixty] {
+        assert_eq!(part.parent, Some(root.id));
+    }
+    assert_eq!(forty.boundary_status, BookEvidenceStatus::NeedsReview);
+    assert!(ten.unit_count > 0);
+    assert_eq!(forty.image_uses.len(), 1);
+    assert_eq!(thirty.image_uses.len(), 0);
+    assert_eq!(fifty.image_uses.len(), 0);
+
+    let got10 = events(&reader, &outline, ten.id, 512);
+    let got30 = events(&reader, &outline, thirty.id, 512);
+    let got40 = events(&reader, &outline, forty.id, 512);
+    let got50 = events(&reader, &outline, fifty.id, 512);
+    assert!(got10.iter().any(|item| item == "text:Text10"));
+    assert!(!got10.iter().any(|item| item.contains("Text30")));
+    assert!(got30.iter().any(|item| item == "text:Text30"));
+    assert!(
+        !got30
+            .iter()
+            .any(|item| item.contains("Part40") || item.contains("Part50"))
+    );
+    assert!(!got30.iter().any(|item| item.starts_with("image:")));
+    assert!(got40.iter().any(|item| item == "text:Text40"));
+    assert!(
+        got40
+            .iter()
+            .any(|item| item == "image:OEBPS/Images/A/same.png")
+    );
+    assert!(
+        !got40
+            .iter()
+            .any(|item| item.contains("Part50") || item.contains("Text50"))
+    );
+    assert!(got50.iter().any(|item| item == "text:Text50"));
+    assert!(!got50.iter().any(|item| item.starts_with("image:")));
+    assert_eq!(current_generation(&workspace), before);
+}
+
+#[test]
+fn reparenting_a_part_rechecks_nested_descendant_bounds() {
+    let bytes = edit_book(&fixtures::book(3, false, false), |entries| {
+        let body = &mut entries
+            .iter_mut()
+            .find(|(name, _)| name == "OEBPS/Text/book.xhtml")
+            .unwrap()
+            .1;
+        *body = String::from_utf8(body.clone())
+            .unwrap()
+            .replace(
+                "<p>朝の二段目。</p>",
+                "<h2 id=\"p10\">Part10</h2><p>Text10</p><h2 id=\"p30\">Part30</h2><p>Text30</p><h3 id=\"p40\">Part40</h3><p>Text40</p><h3 id=\"p50\">Part50</h3><p>Text50</p><h3 id=\"p45\">Part45</h3><p>Text45</p><h2 id=\"p60\">Part60</h2><p>Text60</p>",
+            )
+            .into_bytes();
+        let nav = &mut entries
+            .iter_mut()
+            .find(|(name, _)| name == "OEBPS/nav.xhtml")
+            .unwrap()
+            .1;
+        *nav = String::from_utf8(nav.clone())
+            .unwrap()
+            .replace(
+                "<a href=\"Text/book.xhtml#c1\">第一章　朝</a></li>",
+                "<a href=\"Text/book.xhtml#c1\">第一章　朝</a><ol><li><a href=\"Text/book.xhtml#p10\">Part10</a><ol><li><a href=\"Text/book.xhtml#p40\">Part40</a><ol><li><a href=\"Text/book.xhtml#p45\">Part45</a></li></ol></li><li><a href=\"Text/book.xhtml#p50\">Part50</a></li></ol></li><li><a href=\"Text/book.xhtml#p30\">Part30</a></li><li><a href=\"Text/book.xhtml#p60\">Part60</a></li></ol></li>",
+            )
+            .into_bytes();
+    });
+    let temp = Temp::new();
+    let (workspace, volume) = imported_bytes(&temp, &bytes);
+    let reader = BookReader::default();
+    let outline = reader.outline(&workspace, &volume).unwrap();
+    let get = |name: &str| {
+        outline
+            .entries
+            .iter()
+            .find(|entry| entry.title == name)
+            .unwrap()
+    };
+    let root = get("第一章　朝");
+    let thirty = get("Part30");
+    let forty = get("Part40");
+    let fifty = get("Part50");
+    let forty_five = get("Part45");
+    let sixty = get("Part60");
+
+    for part in [thirty, forty, fifty, forty_five, sixty] {
+        assert_eq!(part.parent, Some(root.id));
+    }
+    assert_eq!(forty.boundary_status, BookEvidenceStatus::NeedsReview);
+    assert_eq!(forty_five.boundary_status, BookEvidenceStatus::NeedsReview);
+    assert!(forty.unit_count > 0);
+    assert!(fifty.unit_count > 0);
+    assert!(forty_five.unit_count > 0);
+    let got30 = events(&reader, &outline, thirty.id, 512);
+    let got40 = events(&reader, &outline, forty.id, 512);
+    let got50 = events(&reader, &outline, fifty.id, 512);
+    let got45 = events(&reader, &outline, forty_five.id, 512);
+    assert!(
+        !got30
+            .iter()
+            .any(|item| item.contains("Part40") || item.contains("Part45"))
+    );
+    assert!(
+        !got40
+            .iter()
+            .any(|item| item.contains("Part50") || item.contains("Part45"))
+    );
+    assert!(!got50.iter().any(|item| item.contains("Part45")));
+    assert!(got45.iter().any(|item| item == "text:Text45"));
+    assert!(!got45.iter().any(|item| item.contains("Part60")));
+}

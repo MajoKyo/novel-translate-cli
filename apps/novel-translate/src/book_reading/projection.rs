@@ -477,6 +477,7 @@ fn append_parts(book: &mut CachedBook, outline: &mut BookOutline) -> Result<(), 
             )
         })
         .collect();
+    let first_part = outline.entries.len();
     let mut seen = HashMap::new();
     for tree in &record.mapping.navigation {
         let mut nodes = vec![None; tree.items.len()];
@@ -547,42 +548,87 @@ fn append_parts(book: &mut CachedBook, outline: &mut BookOutline) -> Result<(), 
             });
         }
     }
-    let mut children: HashMap<BookEntryId, Vec<(u64, usize)>> = HashMap::new();
-    for entry in &outline.entries {
-        if let Some(parent) = entry.parent {
-            children
-                .entry(parent)
-                .or_default()
-                .push((book.spans[entry.id.0].start, entry.id.0));
+    let part_count = outline.entries.len().saturating_sub(first_part);
+    let mut stable_bounds = book.spans.clone();
+    let mut stable = false;
+    for _ in 0..=part_count {
+        let mut children: HashMap<BookEntryId, Vec<usize>> = HashMap::new();
+        for index in first_part..outline.entries.len() {
+            let parent = outline.entries[index]
+                .parent
+                .ok_or(BookError::InvalidSource)?;
+            children.entry(parent).or_default().push(index);
         }
-    }
-    for items in children.values_mut() {
-        items.sort_by_key(|item| item.0);
-    }
-    for index in 0..outline.entries.len() {
-        let Some(mut parent) = outline.entries[index].parent else {
-            continue;
-        };
-        let span = book.spans[index];
-        if span.start >= book.spans[parent.0].end {
-            // A partial or conflicting navigation tree cannot move content
-            // outside its actual logical chapter or make a negative span.
-            parent = BookEntryId(span.row);
-            outline.entries[index].parent = Some(parent);
+        for siblings in children.values_mut() {
+            siblings.sort_by_key(|&index| (book.spans[index].start, index));
+        }
+        let mut next_start = HashMap::new();
+        for siblings in children.values() {
+            for pair in siblings.windows(2) {
+                next_start.insert(pair[0], book.spans[pair[1]].start);
+            }
+        }
+
+        let mut bounds = book.spans.clone();
+        let mut outside_parent = Vec::new();
+        for index in first_part..outline.entries.len() {
+            let parent = outline.entries[index]
+                .parent
+                .ok_or(BookError::InvalidSource)?;
+            if parent.0 >= index {
+                return Err(BookError::InvalidSource);
+            }
+            let span = book.spans[index];
+            let parent_end = bounds.get(parent.0).ok_or(BookError::InvalidSource)?.end;
+            if span.start >= parent_end {
+                outside_parent.push(index);
+                continue;
+            }
+            let end = next_start
+                .get(&index)
+                .copied()
+                .unwrap_or(parent_end)
+                .min(parent_end);
+            if end < span.start {
+                return Err(BookError::InvalidSource);
+            }
+            bounds[index] = EntrySpan { end, ..span };
+        }
+
+        if outside_parent.is_empty() {
+            stable_bounds = bounds;
+            stable = true;
+            break;
+        }
+
+        let mut promoted = false;
+        for index in outside_parent {
+            let root = BookEntryId(book.spans[index].row);
+            if outline.entries[index].parent == Some(root) {
+                return Err(BookError::InvalidSource);
+            }
+            outline.entries[index].parent = Some(root);
             outline.entries[index].boundary_status = BookEvidenceStatus::NeedsReview;
             outline.entries[index].evidence =
                 "Vị trí mục con không nằm trong khoảng nguồn của mục cha; cần đối chiếu mục lục."
                     .into();
+            promoted = true;
         }
-        let siblings = children.get(&parent).map(Vec::as_slice).unwrap_or_default();
-        let next = siblings.partition_point(|item| item.0 <= span.start);
-        let end = siblings
-            .get(next)
-            .map(|item| item.0)
-            .unwrap_or(book.spans[parent.0].end)
-            .min(book.spans[parent.0].end);
-        book.spans[index].end = end;
-        outline.entries[index].unit_count = end - span.start;
+        if !promoted {
+            return Err(BookError::InvalidSource);
+        }
+    }
+    if !stable {
+        return Err(BookError::InvalidSource);
+    }
+
+    for (index, span) in stable_bounds.iter().copied().enumerate().skip(first_part) {
+        let unit_count = span
+            .end
+            .checked_sub(span.start)
+            .ok_or(BookError::InvalidSource)?;
+        book.spans[index] = span;
+        outline.entries[index].unit_count = unit_count;
         let ids = &outline.entries[span.row].image_uses;
         let left = ids.as_slice().partition_point(|id| {
             outline.occurrences[id.0]
@@ -592,7 +638,7 @@ fn append_parts(book: &mut CachedBook, outline: &mut BookOutline) -> Result<(), 
         let right = ids.as_slice().partition_point(|id| {
             outline.occurrences[id.0]
                 .entry_offset
-                .is_some_and(|offset| offset < end)
+                .is_some_and(|offset| offset < span.end)
         });
         outline.entries[index].image_uses =
             ids.subrange(left, right).ok_or(BookError::InvalidSource)?;

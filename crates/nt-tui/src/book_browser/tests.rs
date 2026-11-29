@@ -909,3 +909,86 @@ fn resizing_a_scrolled_image_list_preserves_its_visible_resource_and_selection()
         assert_eq!(model.place.mode, Mode::Images(None));
     }
 }
+
+fn cp09_chapter_view(entry: usize) -> BookView {
+    let mut value = view();
+    value.position.row = entry;
+    value.chapter = Some(entry as u32 + 1);
+    value.caption = format!("Chapter {}", entry + 1);
+    value
+}
+
+#[test]
+fn cp09_f01_more_uses_the_reading_chapter_when_tree_focus_moved() {
+    let area = Rect::new(0, 0, 120, 24);
+    let mut model = ready();
+    let request = read(model.action(Action::Read(BookEntryId(0), 0)));
+    model.accept(&request, Reply::Content(Ok(page(0, 0))));
+    model.place.anchor = 4;
+    model.frame(area);
+    model.key(key(KeyCode::BackTab), area);
+    model.key(key(KeyCode::Down), area);
+    assert_eq!(model.place.tree, Some(BookEntryId(1)));
+    assert_eq!(model.place.mode, Mode::Read(BookEntryId(0)));
+    model.key(key(KeyCode::Tab), area);
+    assert!(!model.place.tree_focus);
+
+    let request = read(model.key(key(KeyCode::F(2)), area).unwrap());
+    let RequestKind::Edit(_, entry, requested_source, None) = request.kind else {
+        panic!("F2 should request the actions for the reading target")
+    };
+    assert_eq!(requested_source, Some(source(0, 4, 5)));
+    assert_eq!(entry, BookEntryId(0));
+}
+
+#[test]
+fn cp09_f02_back_restores_the_original_more_target_before_starting_a_draft() {
+    let area = Rect::new(0, 0, 120, 24);
+    let mut model = ready();
+    model.action(Action::Entry(BookEntryId(0)));
+    let request = read(model.action(Action::More));
+    model.accept(&request, Reply::Edit(Ok(cp09_chapter_view(0))));
+
+    let action = model.frame(area).hit(area, 8, 8).unwrap();
+    model.action(action);
+    assert_eq!(model.place.mode, Mode::Entry(BookEntryId(1)));
+    let request = read(model.action(Action::More));
+    model.accept(&request, Reply::Edit(Ok(cp09_chapter_view(1))));
+
+    model.key(key(KeyCode::Esc), area);
+    let restored = model.key(key(KeyCode::Esc), area).unwrap();
+    assert_eq!(model.place.mode, Mode::More);
+    if let Effect::Read(request) = restored {
+        let RequestKind::Edit(_, entry, _, None) = request.kind else {
+            panic!("Back must reload the menu for its saved target")
+        };
+        assert_eq!(entry, BookEntryId(0));
+        model.accept(&request, Reply::Edit(Ok(cp09_chapter_view(0))));
+    }
+
+    let Effect::BeginEdit(draft, 'n') = model.key(key(KeyCode::Char('n')), area).unwrap() else {
+        panic!("the restored Rename action should start from chapter A")
+    };
+    assert_eq!(draft.chapter, Some(1));
+    assert_eq!(draft.position.row, 0);
+    assert_eq!(draft.caption, "Chapter 1");
+}
+
+#[test]
+fn cp09_f03_unavailable_shortcut_keeps_the_pending_menu_request() {
+    let area = Rect::new(0, 0, 80, 24);
+    let mut model = ready();
+    let menu = read(model.action(Action::More));
+
+    let effect = model.key(key(KeyCode::Char('k')), area).unwrap();
+    assert!(matches!(effect, Effect::None));
+    assert_eq!(model.pending.as_ref(), Some(&menu));
+
+    model.accept(&menu, Reply::Edit(Ok(cp09_chapter_view(0))));
+    assert!(model.menu.is_some());
+    assert!(
+        !content::rows(&model, 76, Mode::More)
+            .iter()
+            .any(|row| row.text.contains("Đang đọc các thao tác"))
+    );
+}
