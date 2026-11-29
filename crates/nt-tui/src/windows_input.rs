@@ -225,18 +225,25 @@ pub(crate) struct WindowsInputReader {
     key_state: WindowsKeyState,
     surrogate_buffer: WindowsSurrogateBuffer,
     mouse_left_down: bool,
+    original_mode: u32,
 }
 
 impl WindowsInputReader {
     pub(crate) fn new() -> io::Result<Self> {
         let input = Handle::current_in_handle()?;
+        let original_mode = ConsoleMode::from(input.clone()).mode()?;
         Ok(Self {
             console: Console::from(input.clone()),
             input_handle: input,
             key_state: WindowsKeyState::default(),
             surrogate_buffer: WindowsSurrogateBuffer::default(),
             mouse_left_down: false,
+            original_mode,
         })
+    }
+
+    pub(crate) fn restore_input_mode(&self) -> io::Result<()> {
+        ConsoleMode::from(self.input_handle.clone()).set_mode(self.original_mode)
     }
 
     pub(crate) fn enable_mouse_input(&self) -> io::Result<()> {

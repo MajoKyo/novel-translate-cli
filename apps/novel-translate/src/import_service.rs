@@ -23,9 +23,71 @@ use nt_tui::{
 
 use crate::{epub_dialog, import_commands};
 
-pub(crate) struct ImportService;
+#[derive(Default)]
+pub(crate) struct ImportService {
+    reader: novel_translate::book_reading::BookReader,
+}
+
+impl nt_tui::image_actions::ImageCommands for ImportService {
+    fn execute(
+        &self,
+        request: &nt_tui::image_actions::ImageRequest,
+    ) -> Result<nt_tui::image_actions::ImageOutcome, nt_tui::image_actions::ImageActionError> {
+        novel_translate::image_actions::execute(
+            &self.reader,
+            &novel_translate::image_actions::WindowsImages,
+            request,
+        )
+    }
+}
 
 impl VolumeCommands for ImportService {
+    fn has_book_browser(&self) -> bool {
+        true
+    }
+
+    fn edit_view(
+        &self,
+        context: &nt_tui::book_reading::BookReadContext,
+        entry: nt_tui::book_reading::BookEntryId,
+        source: Option<&nt_tui::book_reading::BookSourceLocation>,
+    ) -> Result<BookView, BookError> {
+        let position = self.reader.edit_position(context, entry, source)?;
+        let view = self.view(&context.workspace, &context.volume, position)?;
+        self.reader.edit_position(context, entry, source)?;
+        if view.version.as_ref() != Some(&context.version) {
+            return Err(BookError::Stale);
+        }
+        Ok(view)
+    }
+
+    fn outline(
+        &self,
+        workspace: &BookWorkspace,
+        volume: &VolumeId,
+    ) -> Result<std::sync::Arc<nt_tui::book_reading::BookOutline>, BookError> {
+        self.reader.outline(workspace, volume)
+    }
+
+    fn read_content(
+        &self,
+        context: &nt_tui::book_reading::BookReadContext,
+        entry: nt_tui::book_reading::BookEntryId,
+        start: u64,
+        limit: usize,
+    ) -> Result<nt_tui::book_reading::BookReadPage, BookError> {
+        self.reader.read_content(context, entry, start, limit)
+    }
+
+    fn review_issues(
+        &self,
+        context: &nt_tui::book_reading::BookReadContext,
+        start: usize,
+        limit: usize,
+    ) -> Result<nt_tui::book_reading::BookIssuePage, BookError> {
+        self.reader.review_issues(context, start, limit)
+    }
+
     fn choose_epub(&self) -> Result<Option<PathBuf>, BookError> {
         epub_dialog::choose_epub().map_err(|_| BookError::ChooserUnavailable)
     }

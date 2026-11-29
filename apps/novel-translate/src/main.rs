@@ -39,5 +39,6 @@ fn launch_tui(
     _diagnostics: DiagnosticStore,
     workspace: Arc<dyn nt_tui::WorkspaceCommands>,
 ) -> Result<(), TuiError> {
-    nt_tui::run_shell_with_volumes(workspace, Arc::new(import_service::ImportService))
+    let volumes = Arc::new(import_service::ImportService::default());
+    nt_tui::run_shell_with_images(workspace, volumes.clone(), volumes)
 }
