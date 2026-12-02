@@ -1,13 +1,31 @@
 //! A user copy is published once; the selected destination is never truncated.
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(not(target_os = "linux"))]
 mod transaction;
-use nt_tui::image_actions::{ImageActionError as Error, OperationLease};
+#[cfg(target_os = "linux")]
+pub use linux::FileStamp;
+#[cfg(target_os = "linux")]
+pub(crate) use linux::save_copy;
+
+use nt_tui::image_actions::ImageActionError as Error;
+#[cfg(not(target_os = "linux"))]
+use nt_tui::image_actions::OperationLease;
+#[cfg(not(target_os = "linux"))]
 use std::fs::{self, File, Metadata, OpenOptions};
-use std::io::{self, Read, Write};
-use std::path::{Component, Path, PathBuf};
+use std::io;
+#[cfg(not(target_os = "linux"))]
+use std::io::{Read, Write};
+#[cfg(not(target_os = "linux"))]
+use std::path::Component;
+use std::path::{Path, PathBuf};
+#[cfg(not(target_os = "linux"))]
 use std::sync::atomic::{AtomicU64, Ordering};
 
+#[cfg(not(target_os = "linux"))]
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 
+#[cfg(not(target_os = "linux"))]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FileStamp {
     identity: [u32; 3],
@@ -41,6 +59,14 @@ impl SaveDestination {
             observed: Some(observed),
         })
     }
+
+    #[cfg(target_os = "linux")]
+    pub fn confirm_linux_replacement(
+        path: PathBuf,
+        confirm: impl FnOnce(&Path) -> Result<bool, Error>,
+    ) -> Result<Option<Self>, Error> {
+        linux::confirm_replacement(path, confirm)
+    }
 }
 
 pub(crate) fn io_error(error: io::Error) -> Error {
@@ -56,7 +82,7 @@ fn reparse(metadata: &Metadata) -> bool {
     use std::os::windows::fs::MetadataExt;
     metadata.file_attributes() & 0x400 != 0
 }
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 fn reparse(metadata: &Metadata) -> bool {
     metadata.file_type().is_symlink()
 }
@@ -96,11 +122,15 @@ fn stamp(file: &File) -> Result<FileStamp, Error> {
         links: info.links,
     })
 }
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 fn stamp(_file: &File) -> Result<FileStamp, Error> {
     Err(Error::Unavailable)
 }
 
+#[cfg(target_os = "linux")]
+use linux::observe;
+
+#[cfg(not(target_os = "linux"))]
 pub(crate) fn observe(path: &Path) -> Result<Option<FileStamp>, Error> {
     match fs::symlink_metadata(path) {
         Ok(metadata) => {
@@ -129,7 +159,7 @@ fn pin_directory(path: &Path) -> Result<File, Error> {
     }
     Ok(file)
 }
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 fn pin_directory(_path: &Path) -> Result<File, Error> {
     Err(Error::Unavailable)
 }
@@ -145,6 +175,7 @@ fn managed(path: &Path, workspace: &Path) -> bool {
     first == "objects" || first == "volumes" || first.starts_with("series.sqlite3")
 }
 
+#[cfg(not(target_os = "linux"))]
 struct Destination {
     path: PathBuf,
     observed: Option<FileStamp>,
@@ -152,6 +183,7 @@ struct Destination {
     _pins: Vec<File>,
 }
 
+#[cfg(not(target_os = "linux"))]
 impl Destination {
     fn validate(choice: &SaveDestination, source: &Path, workspace: &Path) -> Result<Self, Error> {
         if !choice.path.is_absolute()
@@ -207,10 +239,12 @@ impl Destination {
     }
 }
 
+#[cfg(not(target_os = "linux"))]
 struct Temporary {
     path: PathBuf,
     file: Option<File>,
 }
+#[cfg(not(target_os = "linux"))]
 impl Temporary {
     fn create(parent: &Path) -> Result<Self, Error> {
         for _ in 0..128 {
@@ -230,6 +264,7 @@ impl Temporary {
         Err(Error::Io)
     }
 }
+#[cfg(not(target_os = "linux"))]
 impl Drop for Temporary {
     fn drop(&mut self) {
         self.file.take();
@@ -253,11 +288,12 @@ fn publish(from: &Path, to: &Path) -> Result<(), Error> {
     }
     Ok(())
 }
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 fn publish(_from: &Path, _to: &Path) -> Result<(), Error> {
     Err(Error::Unavailable)
 }
 
+#[cfg(not(target_os = "linux"))]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Step {
     Write,
@@ -268,6 +304,7 @@ enum Step {
     Staged,
 }
 
+#[cfg(not(target_os = "linux"))]
 pub(crate) fn save_copy(
     source: &Path,
     workspace: &Path,
@@ -289,6 +326,7 @@ pub(crate) fn save_copy(
     )
 }
 
+#[cfg(not(target_os = "linux"))]
 #[allow(clippy::too_many_arguments)]
 fn copy_with_hook(
     source: &Path,

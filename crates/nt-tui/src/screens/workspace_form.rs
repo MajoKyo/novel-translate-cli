@@ -604,6 +604,11 @@ fn active_workspace_message(workspace: Option<&WorkspaceMetadata>) -> String {
 fn picker_error_message(error: FolderPickerError) -> &'static str {
     match error {
         FolderPickerError::Busy => "Hãy đóng hộp chọn đang mở rồi thử lại.",
+        #[cfg(target_os = "linux")]
+        FolderPickerError::Unavailable => {
+            "Cần phiên desktop để chọn thư mục. Qua SSH, dùng lệnh workspace create hoặc workspace open."
+        }
+        #[cfg(not(target_os = "linux"))]
         FolderPickerError::Unavailable => {
             "Không mở được hộp chọn thư mục. Enter để thử lại hoặc Esc để trở về."
         }

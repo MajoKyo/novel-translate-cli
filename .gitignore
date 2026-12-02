@@ -44,6 +44,7 @@ dist/
 release-notes.md
 /novel-translate-cli
 /bin/
+/target/
 
 /tasks
 /refer/

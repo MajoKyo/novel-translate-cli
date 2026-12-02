@@ -14,5 +14,8 @@ nt-domain = { path = "../nt-domain" }
 rusqlite = { version = "=0.40.2", features = ["bundled", "blob"] }
 sha2 = { version = "=0.11.1", default-features = false }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "=0.2.191"
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "=0.61.2", features = ["Win32_Storage_FileSystem"] }

@@ -25,6 +25,8 @@ pub enum ImageActionError {
     InvalidSource,
     UnsafeDestination,
     DestinationChanged,
+    #[cfg(target_os = "linux")]
+    PublishedPathChanged,
     UnsupportedDestination,
     PermissionDenied,
     Unavailable,
@@ -45,12 +47,21 @@ impl ImageActionError {
             Self::DestinationChanged => {
                 "Tệp đích đã đổi hoặc chưa được phép thay thế. Chọn tên khác rồi thử lại."
             }
+            #[cfg(target_os = "linux")]
+            Self::PublishedPathChanged => {
+                "Đã ghi bản sao nhưng đường dẫn đã thay đổi. Kiểm tra lại thư mục trước khi thử tiếp."
+            }
             Self::UnsupportedDestination => {
                 "Nơi lưu này chưa hỗ trợ thay thế tệp an toàn. Chọn tên mới hoặc thư mục khác."
             }
             Self::PermissionDenied => {
                 "Không có quyền mở hoặc lưu tại đây. Chọn thư mục khác rồi thử lại."
             }
+            #[cfg(target_os = "linux")]
+            Self::Unavailable => {
+                "Không mở được hộp thoại hoặc trình quản lý tệp. Kiểm tra phiên desktop rồi thử lại."
+            }
+            #[cfg(not(target_os = "linux"))]
             Self::Unavailable => "Không mở được hộp thoại hoặc Explorer. Thử lại trên Windows.",
             Self::Io => {
                 "Không thể hoàn tất thao tác ảnh. Tệp đích cũ được giữ; chọn nơi khác rồi thử lại."

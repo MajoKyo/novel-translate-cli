@@ -223,7 +223,7 @@ fn commit_with_hook(
         ImportOperation::SetSeriesDefault { mode } => (None, None, &[][..], Some(*mode)),
     };
 
-    let mut pins = Vec::new();
+    let mut pins = import::ActivePins::default();
     let mut source_pins = Vec::new();
     for object in request.objects() {
         budget.add(512)?;
@@ -232,9 +232,7 @@ fn commit_with_hook(
         if length != object.byte_len {
             return Err(ImportWriteError::PayloadMismatch);
         }
-        pins.try_reserve_exact(1)
-            .map_err(|_| ImportWriteError::ResourceLimit)?;
-        pins.push(reader);
+        pins.retain_verified_object(reader)?;
     }
     let mut payload = None;
     if let Some(VolumeState::Imported(state)) = &state {
@@ -284,9 +282,8 @@ fn commit_with_hook(
             }
         }
     }
-    // All source and object reads are prepared under a consistent read view.
-    // Hold their verified handles through publication, then acquire the sole
-    // write transaction and recheck the immutable parent and replay ledger.
+    // Keep the verification evidence from the read view through publication.
+    // Recheck the immutable parent and replay ledger in the write transaction.
     preflight.commit().map_err(sql)?;
     hook(CommitStage::BeforeTransaction)?;
     let transaction = connection
@@ -366,7 +363,7 @@ fn commit_with_hook(
                     return Err(ImportWriteError::PayloadMismatch);
                 }
                 blob.close().map_err(sql)?;
-                pins.push(source);
+                pins.retain_verified_object(source)?;
             }
         }
         for resource in resources {
@@ -416,6 +413,8 @@ fn commit_with_hook(
         return Err(GenerationCommitError::StaleGeneration.into());
     }
     hook(CommitStage::BeforeCommit)?;
+    #[cfg(target_os = "linux")]
+    _active_pins.require_sources_current(&transaction, &source_pins)?;
     let result = transaction.commit();
     if result.is_ok() {
         return Ok(GenerationCommitResult {

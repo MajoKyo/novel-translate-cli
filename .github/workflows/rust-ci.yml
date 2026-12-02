@@ -21,6 +21,49 @@ env:
   RUST_BACKTRACE: "1"
 
 jobs:
+  linux:
+    name: build and test (Linux x86_64 GNU)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Cache Cargo dependencies
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: linux-x64-cargo-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+
+      - name: Show pinned toolchain and verify the Linux target
+        shell: bash
+        run: |
+          rustup show active-toolchain
+          rustc -vV
+          rustc -vV | grep -Fx 'host: x86_64-unknown-linux-gnu'
+          cargo --version
+
+      - name: Prepare locked dependencies
+        run: cargo fetch --locked
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Lint all targets and features
+        run: cargo clippy --workspace --all-targets --all-features --locked --offline -- -D warnings
+
+      - name: Test workspace
+        run: cargo test --workspace --all-features --locked --offline
+
+      - name: Build and run the release binary
+        shell: bash
+        run: |
+          cargo build --workspace --release --locked --offline
+          target/release/novel-translate-cli --version
+          target/release/novel-translate-cli --help
+
   fmt:
     name: fmt (Windows)
     runs-on: windows-latest

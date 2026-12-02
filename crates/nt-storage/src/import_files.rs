@@ -1,9 +1,9 @@
-//! Snapshot-scoped image copies. Each open source and parent directory remains
-//! pinned while the returned handle is retained by the publication caller.
+//! Snapshot-scoped copies of verified import images.
 
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io::{self, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+#[cfg(not(target_os = "linux"))]
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use nt_application::object_store::{ImmutableObjectStore, ObjectStoreError};
@@ -12,22 +12,55 @@ use nt_domain::volume_import::{MAX_IMPORT_PAYLOAD_BYTES, StagedPayload};
 use nt_domain::workspace::VolumeId;
 use sha2::{Digest, Sha256};
 
+#[cfg(not(target_os = "linux"))]
+use super::map_read_error;
 use super::{
     FileObjectStore, canonical_workspace_root, hash_reader, is_reparse_point, map_io_error,
-    map_read_error,
 };
+#[cfg(windows)]
+use std::fs::OpenOptions;
 
+#[cfg(target_os = "linux")]
+#[path = "import_files/linux.rs"]
+mod linux;
+
+#[cfg(not(target_os = "linux"))]
 static NEXT_SOURCE_TEMP: AtomicU64 = AtomicU64::new(0);
 
 pub struct FileImportSourceStore {
     root: PathBuf,
 }
 
-/// Keeping this value alive pins the verified file and its parent directories.
+/// Evidence for the verified source and the path through the workspace.
 pub struct PinnedImportSource {
     pub relative_path: String,
+    #[cfg(not(target_os = "linux"))]
     _file: File,
+    #[cfg(not(target_os = "linux"))]
     _directories: Vec<File>,
+    #[cfg(target_os = "linux")]
+    stamp: linux::FileStamp,
+    #[cfg(target_os = "linux")]
+    directories: Vec<linux::DirectoryIdentity>,
+}
+
+#[cfg(not(target_os = "linux"))]
+type SourceDirectories = Vec<File>;
+
+#[cfg(target_os = "linux")]
+struct SourceDirectories {
+    parent: File,
+    identities: Vec<linux::DirectoryIdentity>,
+}
+
+#[cfg(target_os = "linux")]
+impl PinnedImportSource {
+    pub(crate) fn require_current(&self, root: &Path) -> Result<(), ObjectStoreError> {
+        let (parent, _) = split_relative(&self.relative_path)?;
+        linux::require_bound_directories(root, parent, &self.directories)?;
+        let target = fs::symlink_metadata(root.join(&self.relative_path)).map_err(map_io_error)?;
+        self.stamp.require(&target)
+    }
 }
 
 struct PinnedImportObject {
@@ -56,7 +89,10 @@ impl FileObjectStore {
     ) -> Result<impl Read + Seek + Send + use<>, ObjectStoreError> {
         let (directory, pins) = self.pin_import_directory(false)?;
         let path = self.object_path(&directory, expected.hash);
+        #[cfg(not(target_os = "linux"))]
         let mut file = self.files.open_read(&path).map_err(map_read_error)?;
+        #[cfg(target_os = "linux")]
+        let mut file = open_source(&path)?;
         let metadata = file.metadata().map_err(map_io_error)?;
         if is_reparse_point(&metadata) || !metadata.is_file() || metadata.len() != expected.byte_len
         {
@@ -66,6 +102,8 @@ impl FileObjectStore {
         if hash != expected.hash || length != expected.byte_len {
             return Err(ObjectStoreError::CorruptObject);
         }
+        #[cfg(target_os = "linux")]
+        linux::require_same_file(&metadata, &file.metadata().map_err(map_io_error)?)?;
         file.rewind().map_err(map_io_error)?;
         Ok(PinnedImportObject {
             file,
@@ -108,6 +146,7 @@ impl FileObjectStore {
         Ok(StagedPayload { object })
     }
 
+    #[cfg(not(target_os = "linux"))]
     fn pin_import_directory(&self, create: bool) -> Result<(PathBuf, [File; 2]), ObjectStoreError> {
         self.validate_workspace_root()?;
         let root = open_directory(&self.workspace_root)?;
@@ -120,6 +159,23 @@ impl FileObjectStore {
         let objects = open_directory(&directory)?;
         self.validate_object_directory(&directory)?;
         Ok((directory, [root, objects]))
+    }
+
+    #[cfg(target_os = "linux")]
+    fn pin_import_directory(&self, create: bool) -> Result<(PathBuf, [File; 2]), ObjectStoreError> {
+        self.validate_workspace_root()?;
+        let root = open_directory(&self.workspace_root)?;
+        let objects_path = linux::descriptor_path(&root).join(super::OBJECT_DIRECTORY);
+        if create {
+            linux::create_directory(&objects_path)?;
+        }
+        let objects = open_directory(&objects_path)?;
+        linux::require_bound_directory(&self.workspace_root, &root)?;
+        linux::require_bound_directory(
+            &self.workspace_root.join(super::OBJECT_DIRECTORY),
+            &objects,
+        )?;
+        Ok((linux::descriptor_path(&objects), [root, objects]))
     }
 }
 
@@ -190,10 +246,13 @@ impl FileImportSourceStore {
         ensure_exact_case(&directory, name)?;
         let destination = directory.join(name);
         if destination.exists() {
-            return verify_destination(destination, relative, expected, pins);
+            return self.verify_source(destination, relative, expected, pins, true);
         }
 
+        #[cfg(not(target_os = "linux"))]
         let (temporary, mut file) = create_temp(&directory)?;
+        #[cfg(target_os = "linux")]
+        let mut file = linux::create_anonymous(&directory)?;
         let result = (|| {
             let mut hash = Sha256::new();
             let mut total = 0_u64;
@@ -217,7 +276,14 @@ impl FileImportSourceStore {
             if digest != *expected.hash.as_bytes() || total != expected.byte_len {
                 return Err(ObjectStoreError::ObjectConflict);
             }
-            match fs::hard_link(&temporary, &destination) {
+            #[cfg(not(target_os = "linux"))]
+            let publication = fs::hard_link(&temporary, &destination);
+            #[cfg(target_os = "linux")]
+            let publication = {
+                linux::require_bound_directories(&self.root, parent, &pins.identities)?;
+                linux::publish(&file, &destination)
+            };
+            match publication {
                 Ok(()) => {}
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
                 Err(error) => return Err(map_io_error(error)),
@@ -225,10 +291,11 @@ impl FileImportSourceStore {
             Ok(())
         })();
         drop(file);
+        #[cfg(not(target_os = "linux"))]
         let _ = fs::remove_file(&temporary);
         result?;
         ensure_exact_case(&directory, name)?;
-        verify_destination(destination, relative, expected, pins)
+        self.verify_source(destination, relative, expected, pins, true)
     }
 
     pub fn open_verified(
@@ -242,9 +309,61 @@ impl FileImportSourceStore {
         let (parent, name) = split_relative(&relative)?;
         let (directory, pins) = self.pin_parent(parent, false)?;
         ensure_exact_case(&directory, name)?;
-        verify_destination(directory.join(name), relative, expected, pins)
+        self.verify_source(directory.join(name), relative, expected, pins, false)
     }
 
+    fn verify_source(
+        &self,
+        destination: PathBuf,
+        relative: String,
+        expected: ObjectReference,
+        directories: SourceDirectories,
+        durable: bool,
+    ) -> Result<PinnedImportSource, ObjectStoreError> {
+        let metadata = fs::symlink_metadata(&destination).map_err(map_io_error)?;
+        if is_reparse_point(&metadata) || !metadata.is_file() {
+            return Err(ObjectStoreError::UnsupportedFilesystem);
+        }
+        let mut file = open_source(&destination)?;
+        let metadata = file.metadata().map_err(map_io_error)?;
+        if is_reparse_point(&metadata) || !metadata.is_file() {
+            return Err(ObjectStoreError::UnsupportedFilesystem);
+        }
+        let (hash, byte_len) = hash_reader(&mut file)?;
+        if hash != expected.hash || byte_len != expected.byte_len {
+            return Err(ObjectStoreError::ObjectConflict);
+        }
+        #[cfg(target_os = "linux")]
+        {
+            if durable {
+                // A retry may adopt a file linked before an earlier sync
+                // failed. Sync its data and name before allowing publication.
+                file.sync_all().map_err(map_io_error)?;
+                directories.parent.sync_all().map_err(map_io_error)?;
+            }
+            let stamp = linux::FileStamp::from_metadata(&metadata);
+            stamp.require(&file.metadata().map_err(map_io_error)?)?;
+            let verified = PinnedImportSource {
+                relative_path: relative,
+                stamp,
+                directories: directories.identities,
+            };
+            verified.require_current(&self.root)?;
+            Ok(verified)
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = durable;
+            file.rewind().map_err(map_io_error)?;
+            Ok(PinnedImportSource {
+                relative_path: relative,
+                _file: file,
+                _directories: directories,
+            })
+        }
+    }
+
+    #[cfg(not(target_os = "linux"))]
     fn pin_parent(
         &self,
         parent: &str,
@@ -270,6 +389,41 @@ impl FileImportSourceStore {
             pins.push(pin);
         }
         Ok((path, pins))
+    }
+
+    #[cfg(target_os = "linux")]
+    fn pin_parent(
+        &self,
+        parent: &str,
+        create: bool,
+    ) -> Result<(PathBuf, SourceDirectories), ObjectStoreError> {
+        let mut directory = open_directory(&self.root)?;
+        let mut identities = vec![linux::directory_identity(&directory)?];
+        for component in parent.split('/') {
+            let anchored = linux::descriptor_path(&directory);
+            ensure_exact_case(&anchored, component)?;
+            let path = anchored.join(component);
+            if create {
+                linux::create_directory(&path)?;
+            }
+            let child = open_directory(&path)?;
+            if create {
+                // Persist each path component even when a prior attempt
+                // created the directory and failed before syncing it.
+                directory.sync_all().map_err(map_io_error)?;
+            }
+            identities.push(linux::directory_identity(&child)?);
+            directory = child;
+        }
+        let anchored = linux::descriptor_path(&directory);
+        linux::require_bound_directories(&self.root, parent, &identities)?;
+        Ok((
+            anchored,
+            SourceDirectories {
+                parent: directory,
+                identities,
+            },
+        ))
     }
 }
 
@@ -332,33 +486,7 @@ fn ensure_exact_case(parent: &Path, desired: &str) -> Result<(), ObjectStoreErro
     Ok(())
 }
 
-fn verify_destination(
-    path: PathBuf,
-    relative_path: String,
-    expected: ObjectReference,
-    directories: Vec<File>,
-) -> Result<PinnedImportSource, ObjectStoreError> {
-    let metadata = fs::symlink_metadata(&path).map_err(map_io_error)?;
-    if is_reparse_point(&metadata) || !metadata.is_file() {
-        return Err(ObjectStoreError::UnsupportedFilesystem);
-    }
-    let mut file = open_source(&path)?;
-    let metadata = file.metadata().map_err(map_io_error)?;
-    if is_reparse_point(&metadata) || !metadata.is_file() {
-        return Err(ObjectStoreError::UnsupportedFilesystem);
-    }
-    let (hash, byte_len) = hash_reader(&mut file)?;
-    if hash != expected.hash || byte_len != expected.byte_len {
-        return Err(ObjectStoreError::ObjectConflict);
-    }
-    file.seek(SeekFrom::Start(0)).map_err(map_io_error)?;
-    Ok(PinnedImportSource {
-        relative_path,
-        _file: file,
-        _directories: directories,
-    })
-}
-
+#[cfg(not(target_os = "linux"))]
 fn create_temp(directory: &Path) -> Result<(PathBuf, File), ObjectStoreError> {
     for _ in 0..128 {
         let sequence = NEXT_SOURCE_TEMP.fetch_add(1, Ordering::Relaxed);
@@ -387,7 +515,10 @@ fn open_directory(path: &Path) -> Result<File, ObjectStoreError> {
     }
     Ok(file)
 }
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+use linux::{open_directory, open_source};
+
+#[cfg(not(any(windows, target_os = "linux")))]
 fn open_directory(_path: &Path) -> Result<File, ObjectStoreError> {
     Err(ObjectStoreError::UnsupportedFilesystem)
 }
@@ -402,7 +533,7 @@ fn open_source(path: &Path) -> Result<File, ObjectStoreError> {
         .open(path)
         .map_err(map_io_error)
 }
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 fn open_source(_path: &Path) -> Result<File, ObjectStoreError> {
     Err(ObjectStoreError::UnsupportedFilesystem)
 }
@@ -418,7 +549,7 @@ fn open_temp(path: &Path) -> std::io::Result<File> {
         .custom_flags(0x0020_0000)
         .open(path)
 }
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 fn open_temp(_path: &Path) -> std::io::Result<File> {
     Err(std::io::Error::new(
         std::io::ErrorKind::Unsupported,
