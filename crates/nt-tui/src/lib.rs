@@ -3,6 +3,7 @@
 mod book_browser;
 #[path = "import_commands/reading.rs"]
 pub mod book_reading;
+mod cover_images;
 mod diagnostics;
 mod error;
 pub mod image_actions;
@@ -23,8 +24,9 @@ pub use diagnostics::{
 };
 pub use error::{TuiError, TuiErrorKind};
 pub use import_commands::{
-    BookCatalog, BookChange, BookEdit, BookError, BookPosition, BookSource, BookSummary,
-    BookVersion, BookView, BookWorkspace, ClassificationTarget, VolumeCommands,
+    BookCatalog, BookChange, BookCoverData, BookCoverDeclaration, BookCoverFailure,
+    BookCoverResolution, BookEdit, BookError, BookPosition, BookSource, BookSummary, BookVersion,
+    BookView, BookWorkspace, ClassificationTarget, VolumeCommands,
 };
 pub use terminal::run_shell;
 pub use terminal::run_shell_with_images;

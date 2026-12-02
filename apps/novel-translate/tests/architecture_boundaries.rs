@@ -232,9 +232,14 @@ fn allowed_external_dependency(
             matches!(
                 dependency,
                 "ratatui" | "crossterm" | "thiserror" | "unicode-segmentation"
-            ) || (dependency == "crossterm_winapi"
-                && target == Some("cfg(windows)")
+            ) || (matches!(
+                dependency,
+                "zune-jpeg" | "png" | "gif" | "image-webp" | "resvg" | "usvg" | "roxmltree"
+            ) && target.is_none()
                 && kind == DependencyKind::Normal)
+                || (dependency == "crossterm_winapi"
+                    && target == Some("cfg(windows)")
+                    && kind == DependencyKind::Normal)
         }
         "novel-translate" => {
             matches!(

@@ -777,6 +777,7 @@ fn a_nested_reference_reason_keeps_its_known_file_line_and_column() {
         &volume,
         saved.record,
         vec![ReviewIssue::ResourceReference(index)],
+        saved.malformed_cover_marker_count,
     )
     .unwrap();
     let page = issues::page(&book, book.outline.context.as_ref().unwrap(), 0, 100).unwrap();

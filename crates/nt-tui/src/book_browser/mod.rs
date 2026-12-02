@@ -11,7 +11,7 @@ use nt_application::volume_import::VolumeId;
 use std::collections::HashSet;
 use std::sync::Arc;
 
-pub(crate) use render::BrowserFrame;
+pub(crate) use render::{BrowserFrame, cover_viewport};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Request {
@@ -148,6 +148,7 @@ pub(crate) struct Browser {
     pub title: String,
     pub notice: String,
     pub status: String,
+    pub cover_status: String,
     pub just_imported: bool,
     menu: Option<BookView>,
     menu_target: Option<MenuTarget>,
@@ -233,8 +234,16 @@ impl Browser {
         self.request(RequestKind::Outline(volume))
     }
 
-    fn context(&self) -> Option<&BookReadContext> {
+    pub(crate) fn context(&self) -> Option<&BookReadContext> {
         self.outline.as_ref()?.context.as_ref()
+    }
+
+    pub(crate) fn effective_mode(&self, area_width: u16) -> Mode {
+        if area_width >= 120 && self.place.mode == Mode::Tree {
+            self.place.tree.map_or(Mode::Tree, Mode::Entry)
+        } else {
+            self.place.mode
+        }
     }
 
     fn request(&mut self, kind: RequestKind) -> Effect {

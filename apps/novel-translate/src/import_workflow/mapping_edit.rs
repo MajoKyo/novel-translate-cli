@@ -124,6 +124,7 @@ pub fn preview_mapping_edit(
         generation,
         record,
         version,
+        malformed_cover_marker_count: _,
     } = read_saved_volume(workspace, series, volume, Some(displayed_generation))?;
     drop(version);
     let record = record.ok_or(MappingEditError::MissingImport)?;

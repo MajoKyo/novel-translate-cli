@@ -9,11 +9,13 @@ pub(super) fn build(
     volume: &VolumeId,
     record: Option<VolumeRecord>,
     issues: Vec<ReviewIssue>,
+    malformed_cover_marker_count: usize,
 ) -> Result<CachedBook, BookError> {
     let mut book = CachedBook {
         workspace: workspace.clone(),
         volume: volume.clone(),
         record,
+        malformed_cover_marker_count,
         outline: Arc::new(BookOutline {
             context: None,
             entries: Vec::new(),

@@ -6,10 +6,11 @@ use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use nt_application::volume_import::{VolumeId, source_scope::ScopeMode};
 
 use crate::book_browser::{Browser, BrowserFrame, Effect, Reply, Request, RequestKind};
+use crate::cover_images::CoverController;
 use crate::image_actions::{ImageCommands, ImageController, ImageSelection};
 use crate::import_commands::{
-    BookCatalog, BookChange, BookError, BookPosition, BookSummary, BookView, BookWorkspace,
-    VolumeCommands,
+    BookCatalog, BookChange, BookCoverResolution, BookError, BookPosition, BookSummary, BookView,
+    BookWorkspace, VolumeCommands,
 };
 use crate::input::EventLayer;
 use crate::navigation::Screen;
@@ -55,6 +56,7 @@ pub(crate) struct ImportScreen {
     browser_quit: bool,
     recent_import: Option<VolumeId>,
     image_actions: ImageController,
+    cover_controller: CoverController,
 }
 
 enum ReadRequest {
@@ -64,7 +66,11 @@ enum ReadRequest {
 }
 
 enum ReadResult {
-    Browser(Box<Request>, Box<Reply>),
+    Browser(
+        Box<Request>,
+        Box<Reply>,
+        Option<Box<(crate::book_reading::BookReadContext, BookCoverResolution)>>,
+    ),
     Catalog(Result<BookCatalog, BookError>),
     View {
         volume: VolumeId,
@@ -175,7 +181,75 @@ impl ImportScreen {
             return None;
         }
         self.browser.status = self.notice.clone();
+        self.browser.cover_status = self.cover_controller.status_line();
         Some(self.browser.frame(area))
+    }
+
+    pub(crate) fn should_probe_cover(&mut self) -> bool {
+        self.browser_enabled
+            && self.screen == Screen::VolumesAndChapters
+            && self.cover_controller.should_send_probe()
+    }
+
+    pub(crate) fn begin_cover_probe(&mut self, started: std::time::Instant) {
+        self.cover_controller.begin_probe(started);
+    }
+
+    pub(crate) fn mark_cover_probe_unsupported(&mut self) {
+        self.cover_controller.mark_probe_unsupported();
+    }
+
+    pub(crate) fn mark_cover_probe_error(&mut self) {
+        self.cover_controller.mark_probe_error();
+    }
+
+    pub(crate) fn cover_controller_mut(&mut self) -> &mut CoverController {
+        &mut self.cover_controller
+    }
+
+    pub(crate) fn sync_cover(
+        &mut self,
+        area: Rect,
+        help_open: bool,
+        now: std::time::Instant,
+    ) -> bool {
+        let active = if self.browser_enabled
+            && self.screen == Screen::VolumesAndChapters
+            && !self.editing
+            && !help_open
+        {
+            self.browser
+                .context()
+                .cloned()
+                .zip(crate::book_browser::cover_viewport(
+                    area,
+                    true,
+                    self.browser.effective_mode(area.width),
+                ))
+        } else {
+            None
+        };
+        self.cover_controller.sync_ui(active, now)
+    }
+
+    pub(crate) fn active_sixel(
+        &self,
+        area: Rect,
+        help_open: bool,
+    ) -> Option<crate::terminal::SixelOverlay<'_>> {
+        if !self.browser_enabled
+            || self.screen != Screen::VolumesAndChapters
+            || self.editing
+            || help_open
+        {
+            return None;
+        }
+        let vp = crate::book_browser::cover_viewport(
+            area,
+            self.browser.context().is_some(),
+            self.browser.effective_mode(area.width),
+        )?;
+        self.cover_controller.active_sixel(vp)
     }
 
     pub(crate) fn click_browser(&mut self, area: Rect, x: u16, y: u16) -> bool {
@@ -202,6 +276,7 @@ impl ImportScreen {
         let browser_enabled = commands
             .as_ref()
             .is_some_and(|commands| commands.has_book_browser());
+        let cover_controller = CoverController::new(commands.as_ref().map(Arc::clone));
         Self {
             commands,
             workspace: None,
@@ -228,6 +303,7 @@ impl ImportScreen {
             browser_quit: false,
             recent_import: None,
             image_actions: ImageController::default(),
+            cover_controller,
         }
     }
 
@@ -238,6 +314,10 @@ impl ImportScreen {
     pub(crate) fn set_screen(&mut self, screen: Screen) {
         if self.screen != screen {
             self.image_actions.cancel();
+            if screen != Screen::VolumesAndChapters {
+                self.cover_controller
+                    .sync_ui(None, std::time::Instant::now());
+            }
         }
         self.screen = screen;
     }
@@ -261,6 +341,7 @@ impl ImportScreen {
             return;
         }
         self.image_actions.cancel();
+        self.cover_controller.clear_all();
         if self.browser_enabled {
             self.browser.workspace(workspace.clone());
         }
@@ -280,6 +361,9 @@ impl ImportScreen {
     /// Returns whether to redraw and whether a new import needs keyboard focus.
     pub(crate) fn poll(&mut self) -> (bool, bool) {
         let mut redraw = self.poll_read();
+        if self.cover_controller.poll() {
+            redraw = true;
+        }
         let selection = self.active_image_selection();
         if let Some(notice) = self.image_actions.poll(selection.as_ref()) {
             self.notice = notice;
@@ -360,7 +444,12 @@ impl ImportScreen {
             return false;
         }
         match result {
-            Ok(ReadResult::Browser(request, reply)) => {
+            Ok(ReadResult::Browser(request, reply, cover_resolution)) => {
+                if let Some((ctx, res)) = cover_resolution.map(|item| *item) {
+                    self.cover_controller.set_resolution(ctx, res);
+                } else if matches!(request.kind, RequestKind::Outline(_)) {
+                    self.cover_controller.clear_resolution_for_pending(None);
+                }
                 let effect = self.browser.accept(&request, *reply);
                 self.browser_effect(effect);
             }
@@ -458,9 +547,17 @@ impl ImportScreen {
             move |workspace| match request {
                 ReadRequest::Catalog => ReadResult::Catalog(commands.catalog(workspace)),
                 ReadRequest::Browser(request) => {
+                    let mut cover_resolution = None;
                     let reply = match &request.kind {
                         RequestKind::Outline(volume) => {
-                            Reply::Outline(commands.outline(workspace, volume))
+                            let outline = commands.outline(workspace, volume);
+                            if let Ok(ref book_outline) = outline
+                                && let Some(ctx) = book_outline.context.as_ref()
+                                && let Ok(res) = commands.resolve_declared_cover(ctx)
+                            {
+                                cover_resolution = Some(Box::new((ctx.clone(), res)));
+                            }
+                            Reply::Outline(outline)
                         }
                         RequestKind::Content(context, entry, start) => {
                             Reply::Content(commands.read_content(context, *entry, *start, 512))
@@ -472,7 +569,7 @@ impl ImportScreen {
                             Reply::Edit(commands.edit_view(context, *entry, source.as_ref()))
                         }
                     };
-                    ReadResult::Browser(request, Box::new(reply))
+                    ReadResult::Browser(request, Box::new(reply), cover_resolution)
                 }
                 ReadRequest::View(volume, position) => {
                     let result = commands.view(workspace, &volume, position).map(Box::new);
@@ -978,6 +1075,7 @@ impl EventLayer for ImportScreen {
 
 impl Drop for ImportScreen {
     fn drop(&mut self) {
+        self.cover_controller.clear_all();
         // A dialog and read jobs never write. An accepted write drains its
         // transaction before main exits, even if the terminal has closed.
         if self.writer_active

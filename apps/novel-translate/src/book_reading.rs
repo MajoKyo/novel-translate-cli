@@ -1,10 +1,15 @@
 //! Read-only, version-bound projections over a verified saved import.
 mod content;
 mod edit_location;
+mod image_catalog;
 mod image_source;
 mod issues;
 mod projection;
 
+pub use image_catalog::{
+    BookImageCatalog, BookImageCatalogEntry, CatalogImageId, CoverFailure, CoverResolution,
+    ImageUnavailableReason, MAX_SOURCE_IMAGE_BYTES, VersionedImageBytes,
+};
 pub use image_source::VerifiedBookImage;
 
 use crate::import_codec::{StoredBlockRange, VolumeRecord};
@@ -44,6 +49,7 @@ struct CachedBook {
     workspace: BookWorkspace,
     volume: VolumeId,
     record: Option<VolumeRecord>,
+    malformed_cover_marker_count: usize,
     outline: Arc<BookOutline>,
     blocks: HashMap<[u8; 32], (usize, usize)>,
     spans: Vec<EntrySpan>,
@@ -143,6 +149,7 @@ impl BookReader {
             Some(&workspace.generation),
         )
         .map_err(|_| BookError::InvalidSource)?;
+        let malformed_cover_marker_count = saved.malformed_cover_marker_count;
         // A writer may publish while the expensive verified read is running.
         // Such a result must not become the current view or cache entry.
         self.current(workspace)?;
@@ -151,7 +158,13 @@ impl BookReader {
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let mut issues = Vec::new();
         saved.for_each_review_issue(|issue| issues.push(issue));
-        let book = Arc::new(projection::build(workspace, volume, saved.record, issues)?);
+        let book = Arc::new(projection::build(
+            workspace,
+            volume,
+            saved.record,
+            issues,
+            malformed_cover_marker_count,
+        )?);
         #[cfg(test)]
         if let Some(callback) = self
             .before_cache

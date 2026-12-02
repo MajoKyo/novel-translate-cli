@@ -24,6 +24,7 @@ use std::time::Duration;
 
 mod frame;
 use frame::FrameRenderer;
+pub(crate) use frame::{SixelOverlay, SixelOverlayMeta};
 
 const INPUT_POLL_INTERVAL: Duration = Duration::from_millis(100);
 
@@ -36,6 +37,22 @@ trait TerminalDriver {
         _frame: &crate::book_browser::BrowserFrame,
     ) -> io::Result<()> {
         self.draw_shell_with_workspace(area, state, workspace)
+    }
+    fn draw_book_browser_with_sixel(
+        &mut self,
+        area: Rect,
+        state: &AppState,
+        workspace: &WorkspaceFormSnapshot,
+        frame: &crate::book_browser::BrowserFrame,
+        _sixel: Option<frame::SixelOverlay<'_>>,
+    ) -> io::Result<()> {
+        self.draw_book_browser(area, state, workspace, frame)
+    }
+    fn clear_sixel_overlay(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+    fn query_cover_capability(&mut self) -> io::Result<bool> {
+        Ok(false)
     }
     fn terminal_area(&self) -> io::Result<Rect>;
     fn enable_raw_mode(&mut self) -> io::Result<()>;
@@ -75,6 +92,13 @@ trait TerminalDriver {
     fn read_event(&mut self) -> io::Result<Event>;
     fn poll_event(&mut self, _timeout: Duration) -> io::Result<Option<Event>> {
         self.read_event().map(Some)
+    }
+    fn poll_event_with_cover(
+        &mut self,
+        timeout: Duration,
+        _controller: &mut crate::cover_images::CoverController,
+    ) -> io::Result<Option<Event>> {
+        self.poll_event(timeout)
     }
 }
 
@@ -127,6 +151,7 @@ fn run_shell_with_driver_and_workspace<D: TerminalDriver>(
         let mut imports = ImportScreen::new(volumes).with_images(images);
         let mut rendered_area = None;
         let mut redraw_needed = true;
+        let mut terminal_focused = true;
         loop {
             let workspace_changed = workspace_form.poll_result();
             if workspace_changed && let Some((epoch, path, metadata)) = workspace_form.opened() {
@@ -173,6 +198,15 @@ fn run_shell_with_driver_and_workspace<D: TerminalDriver>(
             });
             let body = volume_body.as_deref().or(workspace_body.as_deref());
             let area = driver.terminal_area().map_err(|_| TuiErrorKind::Render)?;
+            if imports.should_probe_cover() {
+                match driver.query_cover_capability() {
+                    Ok(true) => imports.begin_cover_probe(std::time::Instant::now()),
+                    Ok(false) => imports.mark_cover_probe_unsupported(),
+                    Err(_) => imports.mark_cover_probe_error(),
+                }
+            }
+            let cover_changed =
+                imports.sync_cover(area, state.help_open(), std::time::Instant::now());
             let browser_frame =
                 if imports_visible && state.focus_region() != FocusRegion::Navigation {
                     imports.browser_frame(area)
@@ -183,11 +217,25 @@ fn run_shell_with_driver_and_workspace<D: TerminalDriver>(
                 || rendered_area != Some(area)
                 || workspace_changed
                 || import_state_changed
+                || cover_changed
             {
                 refresh_scroll_layout(&mut state, area, body);
+                let sixel_overlay =
+                    if should_draw_cover_overlay(terminal_focused, browser_frame.is_some()) {
+                        imports.active_sixel(area, state.help_open())
+                    } else {
+                        None
+                    };
                 let result = if let Some(frame) = &browser_frame {
-                    driver.draw_book_browser(area, &state, &workspace, frame)
+                    driver.draw_book_browser_with_sixel(
+                        area,
+                        &state,
+                        &workspace,
+                        frame,
+                        sixel_overlay,
+                    )
                 } else {
+                    let _ = driver.clear_sixel_overlay();
                     match &volume_body {
                         Some(body) => {
                             let form = controls_focused.then(|| imports.input_form()).flatten();
@@ -208,7 +256,7 @@ fn run_shell_with_driver_and_workspace<D: TerminalDriver>(
             }
             let controls_hidden_in_last_frame = !state.terminal_size_supported();
             let event = driver
-                .poll_event(INPUT_POLL_INTERVAL)
+                .poll_event_with_cover(INPUT_POLL_INTERVAL, imports.cover_controller_mut())
                 .map_err(|_| TuiErrorKind::EventRead)?;
             let Some(event) = event else {
                 let area = driver.terminal_area().map_err(|_| TuiErrorKind::Render)?;
@@ -217,6 +265,9 @@ fn run_shell_with_driver_and_workspace<D: TerminalDriver>(
                 }
                 continue;
             };
+            if update_terminal_focus(&mut terminal_focused, &event) {
+                redraw_needed = true;
+            }
             if is_shutdown_request(&event) {
                 return Ok(());
             }
@@ -332,6 +383,21 @@ fn run_shell_with_driver_and_workspace<D: TerminalDriver>(
             redraw_needed = true;
         }
     })
+}
+
+fn update_terminal_focus(focused: &mut bool, event: &Event) -> bool {
+    let next = match event {
+        Event::FocusLost => false,
+        Event::FocusGained => true,
+        _ => return false,
+    };
+    let changed = *focused != next;
+    *focused = next;
+    changed
+}
+
+fn should_draw_cover_overlay(focused: bool, browser_frame: bool) -> bool {
+    focused && browser_frame
 }
 
 struct WorkspaceControls<'a> {
@@ -519,8 +585,34 @@ impl TerminalDriver for CrosstermTerminal {
         let mut buffer = Buffer::empty(area);
         frame.render(&mut buffer, area, state);
         self.frame
-            .draw_with_cursor(&mut io::stdout(), &buffer, None)
+            .draw_with_cursor_and_sixel(&mut io::stdout(), &buffer, None, None)
     }
+
+    fn draw_book_browser_with_sixel(
+        &mut self,
+        area: Rect,
+        state: &AppState,
+        _workspace: &WorkspaceFormSnapshot,
+        frame: &crate::book_browser::BrowserFrame,
+        sixel: Option<frame::SixelOverlay<'_>>,
+    ) -> io::Result<()> {
+        let mut buffer = Buffer::empty(area);
+        frame.render(&mut buffer, area, state);
+        self.frame
+            .draw_with_cursor_and_sixel(&mut io::stdout().lock(), &buffer, None, sixel)
+    }
+
+    fn clear_sixel_overlay(&mut self) -> io::Result<()> {
+        self.frame.clear_sixel(&mut io::stdout())
+    }
+
+    fn query_cover_capability(&mut self) -> io::Result<bool> {
+        let mut stdout = io::stdout();
+        stdout.write_all(b"\x1b[c\x1b[16t")?;
+        stdout.flush()?;
+        Ok(true)
+    }
+
     fn terminal_area(&self) -> io::Result<Rect> {
         let (width, height) = terminal::size()?;
         Ok(Rect::new(0, 0, width, height))
@@ -553,6 +645,7 @@ impl TerminalDriver for CrosstermTerminal {
     }
 
     fn leave_alternate_screen(&mut self) -> io::Result<()> {
+        let _ = self.frame.clear_sixel(&mut io::stdout());
         self.frame.invalidate();
         let mut stdout = io::stdout();
         execute!(stdout, LeaveAlternateScreen)
@@ -639,6 +732,23 @@ impl TerminalDriver for CrosstermTerminal {
             }
         }
     }
+
+    fn poll_event_with_cover(
+        &mut self,
+        timeout: Duration,
+        controller: &mut crate::cover_images::CoverController,
+    ) -> io::Result<Option<Event>> {
+        #[cfg(windows)]
+        {
+            self.windows_input
+                .read_event_timeout_with_cover(timeout, controller)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = controller;
+            self.poll_event(timeout)
+        }
+    }
 }
 
 fn draw_shell_to<W: Write>(
@@ -710,6 +820,7 @@ mod tests {
     use super::{
         TerminalDriver, TerminalSession, buffer_row_text, buffer_text, render_shell_buffer,
         render_shell_buffer_with_workspace, run_shell_with_driver, run_with_driver,
+        should_draw_cover_overlay, update_terminal_focus,
     };
     use crate::TuiErrorKind;
     use crate::WorkspaceCommands;
@@ -730,6 +841,19 @@ mod tests {
     use std::sync::Arc;
     use std::sync::Mutex;
     use std::time::Duration;
+
+    #[test]
+    fn focus_loss_hides_cover_and_focus_gain_requests_it_again() {
+        let mut focused = true;
+        assert!(should_draw_cover_overlay(focused, true));
+        assert!(update_terminal_focus(&mut focused, &Event::FocusLost));
+        assert!(!should_draw_cover_overlay(focused, true));
+        assert!(!update_terminal_focus(&mut focused, &Event::Resize(80, 24)));
+        assert!(!focused);
+        assert!(update_terminal_focus(&mut focused, &Event::FocusGained));
+        assert!(should_draw_cover_overlay(focused, true));
+        assert!(!should_draw_cover_overlay(focused, false));
+    }
 
     #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
     enum Operation {
