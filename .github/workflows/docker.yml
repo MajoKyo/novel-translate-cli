@@ -5,12 +5,19 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v4
       - uses: docker/build-push-action@v7
         with:
           context: .
+          platforms: linux/amd64
+          load: true
           push: false
           tags: novel-translate-cli:local
+      - name: Run the Rust container
+        run: |
+          docker run --rm novel-translate-cli:local --version
+          docker run --rm novel-translate-cli:local --help
+          docker run --rm --tmpfs /workspace novel-translate-cli:local workspace create /workspace/smoke

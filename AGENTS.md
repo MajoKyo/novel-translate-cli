@@ -2,9 +2,8 @@
 
 ## Project status
 
-- `main` is the current Go implementation.
-- `rewrite/rust` is the incremental Rust port.
-- Keep the Go implementation working until the Rust port has feature parity.
+- `main` holds the legacy Go implementation.
+- `rewrite/rust` is the Rust implementation.
 
 ## Planning and task execution
 
@@ -56,7 +55,7 @@ cargo build --workspace --release --locked
 - Documentation under `docs/` may be committed and included in a draft PR when the user approves publishing those files. Stage the approved files by path and check the diff for private data before pushing.
 - Keep `PLAN.md`, `.docs/`, `docs/roadmap/evidence/`, and other private planning files and execution evidence local and excluded from Git.
 - Preserve the existing workspace format and migration compatibility unless a PR explicitly documents a schema change.
-- Prefer moving one domain boundary at a time from Go to Rust; do not delete the Go path until its replacement is tested. At each checkpoint, assess the related Go code using PLAN section 8. Once replacement evidence and caller checks pass, register a small cleanup task and checkpoint with one shared Go owner; independently review the deletion candidate, then commit and push promptly. Keep needed Go paths and user data intact. Completing the Rust-only transition also requires the separate final cleanup and a clean build, test, run, and package without Go on the supported targets; M9 alone does not close that goal.
+- Preserve existing workspaces and user data when retiring a build or implementation. Verify a clean build, test, run and package for the supported targets.
 - Keep `Cargo.lock` committed because this repository builds an application binary.
 
 ## Git workflow
@@ -92,6 +91,6 @@ cargo build --workspace --release --locked
 
 - The 2026-11-14 user authorization supersedes earlier prohibitions on automatic checkpoint merges in PLAN and frozen assignments, from the next Git operation; it does not alter acceptance criteria, dependencies, status, or an active review candidate. Follow docs/roadmap/MERGE_WORKFLOW.md: only the coordinator serializes merges, with exact base/head, integrated checks and B review, CI, race protection and post-merge verification. Report blockers to the user; never bypass protection.
 - Completed, accepted code, tests and expectations, contracts, schema and behavior merged into rewrite/rust are protected: do not edit, delete, move, refactor or reformat them for new work or conflict resolution, except for the narrow test-only conflict resolution authorized in docs/roadmap/MERGE_WORKFLOW.md. File ownership, passing tests or B approval is not an exception. Scoped work may add distinct new code and read/call existing public contracts. If changing protected work outside that exception is necessary, including a fix or revert, or resolving a conflict requires a core change, stop dependent work and report the checkpoint, merge SHA, affected files/behavior, evidence, minimal proposed diff and tests; proceed only after specific user approval. Continue independent work without changing a candidate under review.
-- This authorization does not approve README changes, changing main or the default branch, publishing releases, modifying real data, or relaxing gates. Post-merge failure freezes dependent consumers and is reported to the user; do not automatically fix or revert protected work. Go cleanup remains subject to parity, owner, task and review gates and does not authorize changing protected Rust work.
+- This authorization does not approve README changes, changing main or the default branch, publishing releases, modifying real data, or relaxing gates. Post-merge failure freezes dependent consumers and is reported to the user; do not automatically fix or revert protected work.
 
 - After confirmed normal push with exact remote SHA and PR creation/update, before the next checkpoint, perform and record safe task-owned scratch cleanup; docs-only checkpoints do so after B acceptance and recorded handoff. Follow [checkpoint cleanup](docs/roadmap/MERGE_WORKFLOW.md#checkpoint-cleanup), including retention, ownership, evidence and Windows containment safeguards. Apply prospectively from 2026-11-17 without changing frozen candidates or historical evidence.

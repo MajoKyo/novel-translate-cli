@@ -3,22 +3,56 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+
 jobs:
   artifacts:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            archive: novel-translate-cli-linux-x86_64.tar.gz
+          - runner: windows-latest
+            archive: novel-translate-cli-windows-x64.zip
+    runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-      - uses: goreleaser/goreleaser-action@v7
-        with:
-          distribution: goreleaser
-          version: '~> v2'
-          args: release --snapshot --clean
+      - uses: actions/checkout@v6
+      - name: Fetch locked dependencies
+        run: cargo fetch --locked
+      - name: Build Rust executable
+        run: cargo build --release --locked --offline -p novel-translate --bin novel-translate-cli
+      - name: Package and test Linux archive
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          ARCHIVE: ${{ matrix.archive }}
+        run: |
+          mkdir -p dist/extracted
+          tar -czf "dist/$ARCHIVE" -C target/release novel-translate-cli -C ../.. LICENSE
+          tar -xzf "dist/$ARCHIVE" -C dist/extracted
+          dist/extracted/novel-translate-cli --version
+          dist/extracted/novel-translate-cli --help
+          (cd dist && sha256sum "$ARCHIVE" > "$ARCHIVE.sha256")
+      - name: Package and test Windows archive
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          ARCHIVE: ${{ matrix.archive }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Path dist | Out-Null
+          Compress-Archive -LiteralPath 'target/release/novel-translate-cli.exe', 'LICENSE' -DestinationPath "dist/$env:ARCHIVE"
+          Expand-Archive -LiteralPath "dist/$env:ARCHIVE" -DestinationPath 'dist/extracted'
+          & 'dist/extracted/novel-translate-cli.exe' --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & 'dist/extracted/novel-translate-cli.exe' --help
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath "dist/$env:ARCHIVE").Hash.ToLowerInvariant()
+          "$hash  $env:ARCHIVE" | Set-Content -Encoding ascii "dist/$env:ARCHIVE.sha256"
       - uses: actions/upload-artifact@v7
         with:
-          name: novel-translate-cli
-          path: dist/*
+          name: ${{ matrix.archive }}
+          path: |
+            dist/${{ matrix.archive }}
+            dist/${{ matrix.archive }}.sha256
+          if-no-files-found: error
