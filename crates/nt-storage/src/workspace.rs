@@ -75,6 +75,11 @@ pub struct SqliteWorkspaceRepository;
 impl WorkspaceRepository for SqliteWorkspaceRepository {
     fn create(&self, root: &Path) -> Result<WorkspaceMetadata, WorkspaceError> {
         let prepared = prepare_create_root(root)?;
+        #[cfg(target_os = "linux")]
+        if let Err(error) = linux::check_snapshot_support() {
+            remove_created_root_if_empty(&prepared);
+            return Err(map_linux_snapshot_error(error));
+        }
         let database_path = prepared.path.join(DATABASE_FILE);
         let marker_path = prepared.path.join(BOOTSTRAP_MARKER);
 
@@ -145,8 +150,8 @@ impl WorkspaceRepository for SqliteWorkspaceRepository {
             return Err(WorkspaceError::UnsupportedFormat);
         }
 
+        let snapshot = create_validation_snapshot(&database_path)?;
         let preflight_metadata = {
-            let snapshot = create_validation_snapshot(&database_path)?;
             let validation = Connection::open_with_flags(
                 &snapshot.database_path,
                 OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
@@ -162,19 +167,26 @@ impl WorkspaceRepository for SqliteWorkspaceRepository {
             verify_wal_mode(&validation)?;
             metadata
         };
+        #[cfg(target_os = "linux")]
+        let source = snapshot.source;
+        drop(snapshot);
 
-        // Check write access without changing the file before SQLite opens a writer connection.
-        OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(&database_path)
-            .map_err(map_io_error)?;
-
-        let mut connection = Connection::open_with_flags(
-            &database_path,
-            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )
-        .map_err(map_sqlite_error)?;
+        #[cfg(target_os = "linux")]
+        let mut connection = source.open_live_database(&database_path)?;
+        #[cfg(not(target_os = "linux"))]
+        let mut connection = {
+            // Check write access without changing the file before SQLite opens a writer connection.
+            OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(&database_path)
+                .map_err(map_io_error)?;
+            Connection::open_with_flags(
+                &database_path,
+                OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+            )
+            .map_err(map_sqlite_error)?
+        };
         configure_existing_database(&connection)?;
         if preflight_metadata.schema_version == 1 {
             super::migration::migrate_v1_to_v2(&root, &mut connection)?;
@@ -201,6 +213,8 @@ struct PreparedRoot {
 struct ValidationSnapshot {
     directory: PathBuf,
     database_path: PathBuf,
+    #[cfg(target_os = "linux")]
+    source: linux::SnapshotSource,
     #[cfg(not(target_os = "linux"))]
     _source_files: Vec<(&'static str, File)>,
 }
@@ -209,13 +223,18 @@ impl ValidationSnapshot {
     #[cfg(target_os = "linux")]
     fn create(database_path: &Path) -> Result<Self, WorkspaceError> {
         let directory = create_validation_directory()?;
-        let snapshot = Self {
+        let source = match linux::copy_validation_inputs(database_path, &directory) {
+            Ok(source) => source,
+            Err(error) => {
+                let _ = fs::remove_dir_all(&directory);
+                return Err(map_linux_snapshot_error(error));
+            }
+        };
+        Ok(Self {
             database_path: directory.join(DATABASE_FILE),
             directory,
-        };
-        linux::copy_validation_inputs(database_path, &snapshot.directory)
-            .map_err(map_linux_snapshot_error)?;
-        Ok(snapshot)
+            source,
+        })
     }
 
     #[cfg(not(target_os = "linux"))]

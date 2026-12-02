@@ -61,7 +61,7 @@ impl Parent {
             };
             let file = OpenOptions::new()
                 .read(true)
-                .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+                .custom_flags(libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW)
                 .open(&anchored)
                 .map_err(|error| match error.raw_os_error() {
                     Some(libc::ELOOP | libc::ENOTDIR) => Error::UnsafeDestination,
@@ -111,6 +111,22 @@ impl Parent {
             }
         }
         Ok(())
+    }
+
+    fn publish_at(
+        &self,
+        path: &Path,
+        published_identity: (u64, u64),
+        publish: impl FnOnce() -> Result<(), Error>,
+    ) -> Result<PathBuf, Error> {
+        publish()?;
+        self.check_binding()
+            .map_err(|_| Error::PublishedPathChanged)?;
+        let metadata = fs::symlink_metadata(path).map_err(|_| Error::PublishedPathChanged)?;
+        if !metadata.is_file() || identity(&metadata) != published_identity {
+            return Err(Error::PublishedPathChanged);
+        }
+        Ok(path.to_path_buf())
     }
 }
 
@@ -214,16 +230,23 @@ pub(crate) fn save_copy(
     temporary.sync_all().map_err(io_error)?;
     current()?;
     parent.check_binding()?;
-    if let Some(exchange) = exchange {
+    let published_identity = if let Some(exchange) = &exchange {
         parent.require_stable_replacement_path()?;
         if observe(&target)? != choice.observed {
             return Err(Error::DestinationChanged);
         }
-        lease.commit(|| exchange.commit(&temporary))?;
+        // The exchange updates the existing inode, whereas a link publishes
+        // the anonymous inode under a new name.
+        identity(&exchange.metadata()?)
     } else {
-        lease.commit(|| publish(&temporary, parent.directory(), name))?;
-    }
-    Ok(destination.clone())
+        identity(&temporary.metadata().map_err(io_error)?)
+    };
+    lease.commit(|| {
+        parent.publish_at(destination, published_identity, || match exchange {
+            Some(exchange) => exchange.commit(&temporary),
+            None => publish(&temporary, parent.directory(), name),
+        })
+    })
 }
 
 fn target_for_exchange(path: &Path, expected: &FileStamp) -> Result<xfs::Exchange, Error> {
@@ -297,7 +320,7 @@ mod tests {
     impl Fixture {
         fn new(parent: &Path) -> Self {
             static NEXT: AtomicUsize = AtomicUsize::new(0);
-            let directory = parent.join(format!(
+            let directory = fs::canonicalize(parent).unwrap().join(format!(
                 "nt-linux-copy-{}-{}",
                 std::process::id(),
                 NEXT.fetch_add(1, Ordering::Relaxed)
@@ -393,7 +416,59 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires an unprivileged user on a disposable XFS directory with stable ancestors"]
+    fn copy_can_use_a_searchable_ancestor_without_read_permission() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let fixture = Fixture::new(&std::env::temp_dir());
+        let ancestor = fixture.directory.join("searchable");
+        let directory = ancestor.join("save");
+        fs::create_dir_all(&directory).unwrap();
+        let destination = directory.join("copy.png");
+        fs::set_permissions(&ancestor, fs::Permissions::from_mode(0o100)).unwrap();
+        let result = fixture.save(&SaveDestination::new_file(destination.clone()), || Ok(()));
+        fs::set_permissions(&ancestor, fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(result, Ok(destination.clone()));
+        assert_eq!(fs::read(destination).unwrap(), b"verified image bytes");
+    }
+
+    #[test]
+    fn move_during_publication_reports_a_saved_copy_at_a_changed_path() {
+        let fixture = Fixture::new(&std::env::temp_dir());
+        let directory = fixture.directory.join("save");
+        let moved = fixture.directory.join("moved");
+        let destination = directory.join("copy.png");
+        let name = destination.file_name().unwrap();
+        fs::create_dir(&directory).unwrap();
+        let parent = Parent::open(&directory).unwrap();
+        let mut temporary = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .mode(0o600)
+            .custom_flags(libc::O_TMPFILE)
+            .open(descriptor_path(parent.directory()))
+            .unwrap();
+        temporary.write_all(b"published image bytes").unwrap();
+        let expected = identity(&temporary.metadata().unwrap());
+
+        parent.check_binding().unwrap();
+        assert_eq!(
+            parent.publish_at(&destination, expected, || {
+                fs::rename(&directory, &moved).unwrap();
+                fs::create_dir(&directory).unwrap();
+                fs::write(&destination, b"unrelated file").unwrap();
+                publish(&temporary, parent.directory(), name)
+            }),
+            Err(Error::PublishedPathChanged)
+        );
+        assert_eq!(fs::read(&destination).unwrap(), b"unrelated file");
+        assert_eq!(
+            fs::read(moved.join(name)).unwrap(),
+            b"published image bytes"
+        );
+    }
+
+    #[test]
+    #[ignore = "requires an unprivileged user on a disposable XFS with exchange enabled and stable ancestors"]
     fn xfs_save_requires_consent_and_preserves_concurrent_or_moved_targets() {
         let root = PathBuf::from(
             std::env::var_os("NT_TEST_XFS_ROOT").expect("set disposable XFS directory"),
@@ -460,6 +535,33 @@ mod tests {
             Err(Error::UnsupportedDestination)
         ));
         assert_eq!(fs::read(inside_movable).unwrap(), b"keep this");
+        fs::remove_file(target).unwrap();
+    }
+
+    #[test]
+    #[ignore = "requires an unprivileged user on a disposable XFS with exchange disabled and stable ancestors"]
+    fn xfs_without_exchange_skips_the_replacement_prompt() {
+        let root = PathBuf::from(
+            std::env::var_os("NT_TEST_XFS_ROOT").expect("set disposable XFS directory"),
+        );
+        let fixture = Fixture::new(&root);
+        let leaf = fixture.directory.file_name().unwrap().to_string_lossy();
+        let target = root.join(format!("{leaf}-save.png"));
+        fs::write(&target, b"keep this image").unwrap();
+        let observed = observe(&target).unwrap().unwrap();
+        Parent::open(&root)
+            .unwrap()
+            .require_stable_replacement_path()
+            .unwrap();
+        assert!(matches!(
+            target_for_exchange(&target, &observed),
+            Err(Error::UnsupportedDestination)
+        ));
+        assert!(matches!(
+            confirm_replacement(target.clone(), |_| panic!("must not ask")),
+            Err(Error::UnsupportedDestination)
+        ));
+        assert_eq!(fs::read(&target).unwrap(), b"keep this image");
         fs::remove_file(target).unwrap();
     }
 }

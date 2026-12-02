@@ -5,11 +5,20 @@ use std::fs::{File, Metadata};
 use std::io;
 use std::os::fd::AsRawFd;
 
-const START_COMMIT: u8 = 130;
-const COMMIT_RANGE: u8 = 131;
-const IOCTL_WRITE: usize = 1;
-const IOCTL_READ: usize = 2;
+const XFS: u32 = b'X' as u32;
+const EXCHANGE_RANGE: u32 = 1 << 24;
 const TO_EOF_AND_SYNC: u64 = (1 << 0) | (1 << 1);
+
+// The XFS_IOC_FSGEOMETRY ABI is 256 bytes with flags at byte 92.
+#[repr(C)]
+#[derive(Default)]
+struct Geometry {
+    prefix: [u32; 23],
+    flags: u32,
+    suffix: [u64; 20],
+}
+
+const _: () = assert!(size_of::<Geometry>() == 256 && std::mem::offset_of!(Geometry, flags) == 92);
 
 #[repr(C)]
 #[derive(Default)]
@@ -23,25 +32,41 @@ struct CommitRange {
     freshness: [u64; 6],
 }
 
+type LegacyCommitRange = [u8; size_of::<CommitRange>() - size_of::<u64>()];
+const EXCHANGE_COMMANDS: [(libc::Ioctl, libc::Ioctl); 2] = [
+    (
+        libc::_IOR::<CommitRange>(XFS, 130),
+        libc::_IOW::<CommitRange>(XFS, 131),
+    ),
+    (
+        libc::_IOR::<LegacyCommitRange>(XFS, 130),
+        libc::_IOW::<LegacyCommitRange>(XFS, 131),
+    ),
+];
+
 pub(super) struct Exchange {
     target: File,
     request: CommitRange,
-    abi_size: usize,
+    commit_command: libc::Ioctl,
 }
 
 impl Exchange {
     pub(super) fn start(target: File) -> Result<Self, Error> {
+        let mut geometry = Geometry::default();
+        ioctl(&target, libc::_IOR::<Geometry>(XFS, 126), &mut geometry).map_err(exchange_error)?;
+        if geometry.flags & EXCHANGE_RANGE == 0 {
+            return Err(Error::UnsupportedDestination);
+        }
         // XFS kernels have provided both five- and six-word freshness tokens.
         // Only an unsupported ioctl number allows trying the older ABI.
-        let size = std::mem::size_of::<CommitRange>();
-        for abi_size in [size, size - std::mem::size_of::<u64>()] {
+        for (start_command, commit_command) in EXCHANGE_COMMANDS {
             let mut request = CommitRange::default();
-            match run(&target, IOCTL_READ, START_COMMIT, abi_size, &mut request) {
+            match ioctl(&target, start_command, &mut request) {
                 Ok(()) => {
                     return Ok(Self {
                         target,
                         request,
-                        abi_size,
+                        commit_command,
                     });
                 }
                 Err(error) if error.raw_os_error() == Some(libc::ENOTTY) => {}
@@ -58,29 +83,14 @@ impl Exchange {
     pub(super) fn commit(mut self, staged: &File) -> Result<(), Error> {
         self.request.staged_fd = staged.as_raw_fd();
         self.request.flags = TO_EOF_AND_SYNC;
-        run(
-            &self.target,
-            IOCTL_WRITE,
-            COMMIT_RANGE,
-            self.abi_size,
-            &mut self.request,
-        )
-        .map_err(exchange_error)
+        ioctl(&self.target, self.commit_command, &mut self.request).map_err(exchange_error)
     }
 }
 
-fn run(
-    target: &File,
-    direction: usize,
-    operation: u8,
-    size: usize,
-    request: &mut CommitRange,
-) -> io::Result<()> {
-    // The generic Linux ioctl layout packs direction, struct size, type and
-    // operation. Both accepted ABI sizes fit inside the initialized buffer.
-    let command =
-        (direction << 30) | (size << 16) | (usize::from(b'X') << 8) | usize::from(operation);
-    if unsafe { libc::ioctl(target.as_raw_fd(), command as _, request) } == -1 {
+fn ioctl<T>(target: &File, command: libc::Ioctl, request: &mut T) -> io::Result<()> {
+    // Each command fits the initialized request, including the shorter
+    // legacy exchange commands that use a prefix of CommitRange.
+    if unsafe { libc::ioctl(target.as_raw_fd(), command, request as *mut T) } == -1 {
         Err(io::Error::last_os_error())
     } else {
         Ok(())

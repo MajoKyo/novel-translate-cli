@@ -118,3 +118,37 @@ fn a_failed_copy_or_linked_parent_does_not_publish_a_snapshot_image() {
     ));
     assert!(fs::read_dir(external).unwrap().next().is_none());
 }
+
+#[test]
+fn verified_sources_do_not_keep_open_descriptors() {
+    let temp = Fixture::new();
+    let root = fs::canonicalize(&temp.0).unwrap();
+    let volume = VolumeId::parse("11111111111111111111111111111111").unwrap();
+    let snapshot = [4; 32];
+    let sources = FileImportSourceStore::new(&root).unwrap();
+    let bytes = b"verified image";
+    let expected = FileObjectStore::new(&root)
+        .unwrap()
+        .put(&mut bytes.as_slice())
+        .unwrap();
+    let verified: Vec<_> = (0..96)
+        .map(|index| {
+            let path = format!("OPS/Images/{index}.png");
+            sources
+                .materialize(&volume, snapshot, &path, expected, &mut bytes.as_slice())
+                .unwrap();
+            sources
+                .open_verified(&volume, snapshot, &path, expected)
+                .unwrap()
+        })
+        .collect();
+
+    assert!(
+        fs::read_dir("/proc/self/fd")
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter_map(|entry| fs::read_link(entry.path()).ok())
+            .all(|path| !path.starts_with(&root))
+    );
+    assert_eq!(verified.len(), 96);
+}

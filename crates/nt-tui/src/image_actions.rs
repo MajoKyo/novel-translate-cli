@@ -25,6 +25,8 @@ pub enum ImageActionError {
     InvalidSource,
     UnsafeDestination,
     DestinationChanged,
+    #[cfg(target_os = "linux")]
+    PublishedPathChanged,
     UnsupportedDestination,
     PermissionDenied,
     Unavailable,
@@ -44,6 +46,10 @@ impl ImageActionError {
             }
             Self::DestinationChanged => {
                 "Tệp đích đã đổi hoặc chưa được phép thay thế. Chọn tên khác rồi thử lại."
+            }
+            #[cfg(target_os = "linux")]
+            Self::PublishedPathChanged => {
+                "Đã ghi bản sao nhưng đường dẫn đã thay đổi. Kiểm tra lại thư mục trước khi thử tiếp."
             }
             Self::UnsupportedDestination => {
                 "Nơi lưu này chưa hỗ trợ thay thế tệp an toàn. Chọn tên mới hoặc thư mục khác."

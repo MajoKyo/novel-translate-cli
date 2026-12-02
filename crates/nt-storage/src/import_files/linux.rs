@@ -82,20 +82,36 @@ pub(super) fn publish(file: &File, destination: &Path) -> io::Result<()> {
 pub(super) fn require_bound_directories(
     root: &Path,
     relative: &str,
-    files: &[File],
+    identities: &[DirectoryIdentity],
 ) -> Result<(), ObjectStoreError> {
     let mut path = root.to_owned();
-    for (part, file) in std::iter::once("").chain(relative.split('/')).zip(files) {
+    for (part, expected) in std::iter::once("")
+        .chain(relative.split('/'))
+        .zip(identities)
+    {
         path.push(part);
-        require_bound_directory(&path, file)?;
+        require_directory_identity(&path, *expected)?;
     }
     Ok(())
 }
 
 pub(super) fn require_bound_directory(path: &Path, file: &File) -> Result<(), ObjectStoreError> {
-    let expected = file.metadata().map_err(map_io_error)?;
+    require_directory_identity(path, directory_identity(file)?)
+}
+
+pub(super) type DirectoryIdentity = (u64, u64);
+
+pub(super) fn directory_identity(file: &File) -> Result<DirectoryIdentity, ObjectStoreError> {
+    let metadata = file.metadata().map_err(map_io_error)?;
+    Ok((metadata.dev(), metadata.ino()))
+}
+
+fn require_directory_identity(
+    path: &Path,
+    expected: DirectoryIdentity,
+) -> Result<(), ObjectStoreError> {
     let actual = fs::symlink_metadata(path).map_err(open_error)?;
-    if !actual.is_dir() || expected.ino() != actual.ino() || expected.dev() != actual.dev() {
+    if !actual.is_dir() || expected != (actual.dev(), actual.ino()) {
         return Err(ObjectStoreError::UnsupportedFilesystem);
     }
     Ok(())
