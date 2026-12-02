@@ -1,12 +1,17 @@
 #!/bin/sh
-# Build this checkout; no upstream binary or auto-update service is used.
+# Build and install the native executable from this checkout.
 set -eu
-command -v go >/dev/null 2>&1 || { echo "Go 1.25.5 or later is required." >&2; exit 1; }
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 REPO_DIR=$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)
 DEST_DIR=${NOVEL_TRANSLATE_INSTALL_DIR:-"$HOME/.local/bin"}
-mkdir -p "$DEST_DIR"
+
+# Cargo installs under bin/. Stage the result before copying to the user-selected directory.
+STAGING_DIR=$(mktemp -d)
+trap 'rm -rf -- "$STAGING_DIR"' EXIT
 cd "$REPO_DIR"
-GOWORK=off go build -trimpath -o "$DEST_DIR/novel-translate-cli" ./cmd/novel-translate-cli
-echo "Installed $DEST_DIR/novel-translate-cli"
-echo "Run: \"$DEST_DIR/novel-translate-cli\" tui"
+cargo install --locked --path apps/novel-translate --bin novel-translate-cli --root "$STAGING_DIR"
+
+mkdir -p "$DEST_DIR"
+install -m 755 "$STAGING_DIR/bin/novel-translate-cli" "$DEST_DIR/novel-translate-cli"
+printf 'Installed %s\n' "$DEST_DIR/novel-translate-cli"
+printf 'Run: "%s"\n' "$DEST_DIR/novel-translate-cli"
