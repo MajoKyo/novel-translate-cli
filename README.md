@@ -13,6 +13,18 @@
 - Đánh giá ảnh có chữ, dùng ảnh đã chỉnh sửa hoặc thêm bản dịch văn bản.
 - Kiểm tra và xuất EPUB xem trước hoặc bản hoàn chỉnh.
 
+## Build từ mã nguồn
+
+Cài Rust theo [hướng dẫn của rustup](https://rustup.rs/).
+
+```sh
+git clone https://github.com/MajoKyo/novel-translate-cli.git
+cd novel-translate-cli
+cargo build --release --locked -p novel-translate
+```
+
+Tệp thực thi nằm trong `target/release/`.
+
 ## Trạng thái phát triển
 
 Dự án đang được viết lại bằng Rust.
