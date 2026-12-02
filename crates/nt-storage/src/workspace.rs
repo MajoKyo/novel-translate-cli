@@ -1,5 +1,7 @@
 use std::collections::BTreeMap;
-use std::fs::{self, File, OpenOptions};
+#[cfg(not(target_os = "linux"))]
+use std::fs::File;
+use std::fs::{self, OpenOptions};
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -9,6 +11,9 @@ use nt_application::workspace::{WorkspaceError, WorkspaceRepository};
 use nt_domain::workspace::{GenerationId, SeriesId, SeriesMetadata, VolumeId, WorkspaceMetadata};
 use rusqlite::types::Value;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior};
+
+#[cfg(target_os = "linux")]
+mod linux;
 
 const DATABASE_FILE: &str = "series.sqlite3";
 const LEGACY_GO_MARKER: &str = "workspace.yaml";
@@ -196,10 +201,24 @@ struct PreparedRoot {
 struct ValidationSnapshot {
     directory: PathBuf,
     database_path: PathBuf,
+    #[cfg(not(target_os = "linux"))]
     _source_files: Vec<(&'static str, File)>,
 }
 
 impl ValidationSnapshot {
+    #[cfg(target_os = "linux")]
+    fn create(database_path: &Path) -> Result<Self, WorkspaceError> {
+        let directory = create_validation_directory()?;
+        let snapshot = Self {
+            database_path: directory.join(DATABASE_FILE),
+            directory,
+        };
+        linux::copy_validation_inputs(database_path, &snapshot.directory)
+            .map_err(map_linux_snapshot_error)?;
+        Ok(snapshot)
+    }
+
+    #[cfg(not(target_os = "linux"))]
     fn create(database_path: &Path) -> Result<Self, WorkspaceError> {
         let mut source_files = Vec::new();
         for suffix in ["", "-wal", "-journal"] {
@@ -264,7 +283,14 @@ fn create_validation_directory() -> Result<PathBuf, WorkspaceError> {
             "novel-translate-open-{}-{sequence}",
             std::process::id()
         ));
-        match fs::create_dir(&directory) {
+        #[cfg(target_os = "linux")]
+        let result = {
+            use std::os::unix::fs::DirBuilderExt;
+            fs::DirBuilder::new().mode(0o700).create(&directory)
+        };
+        #[cfg(not(target_os = "linux"))]
+        let result = fs::create_dir(&directory);
+        match result {
             Ok(()) => return Ok(directory),
             Err(error) if error.kind() == ErrorKind::AlreadyExists => continue,
             Err(error) => return Err(map_io_error(error)),
@@ -273,6 +299,7 @@ fn create_validation_directory() -> Result<PathBuf, WorkspaceError> {
     Err(WorkspaceError::StorageFailure)
 }
 
+#[cfg(not(target_os = "linux"))]
 fn append_path_suffix(path: &Path, suffix: &str) -> PathBuf {
     let mut suffixed = path.as_os_str().to_os_string();
     suffixed.push(suffix);
@@ -291,7 +318,7 @@ fn open_snapshot_database(path: &Path) -> Result<File, WorkspaceError> {
         .map_err(map_io_error)
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 fn open_snapshot_database(_path: &Path) -> Result<File, WorkspaceError> {
     Err(WorkspaceError::UnsupportedFilesystem)
 }
@@ -540,7 +567,22 @@ fn ensure_local_volume(path: &Path) -> Result<(), WorkspaceError> {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+fn ensure_local_volume(path: &Path) -> Result<(), WorkspaceError> {
+    linux::ensure_local_volume(path).map_err(map_linux_snapshot_error)
+}
+
+#[cfg(target_os = "linux")]
+fn map_linux_snapshot_error(error: std::io::Error) -> WorkspaceError {
+    match error.kind() {
+        ErrorKind::Unsupported => WorkspaceError::UnsupportedFilesystem,
+        ErrorKind::InvalidData => WorkspaceError::UnsupportedFormat,
+        ErrorKind::WouldBlock => WorkspaceError::Busy,
+        _ => map_io_error(error),
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 fn ensure_local_volume(_path: &Path) -> Result<(), WorkspaceError> {
     Err(WorkspaceError::UnsupportedFilesystem)
 }

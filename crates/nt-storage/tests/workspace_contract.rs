@@ -1,5 +1,7 @@
 use std::collections::BTreeMap;
-use std::fs::{self, OpenOptions};
+use std::fs;
+#[cfg(windows)]
+use std::fs::OpenOptions;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -230,7 +232,7 @@ fn open_distinguishes_missing_legacy_corrupt_and_newer_workspaces_without_mutati
     assert_eq!(directory_snapshot(&newer), newer_files);
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 #[test]
 fn rejected_newer_wal_workspace_preserves_every_source_file() {
     let temp = TestDirectory::new();

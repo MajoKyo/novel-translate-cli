@@ -257,6 +257,13 @@ pub(super) fn commit_request(
         return Err(GenerationCommitError::StaleGeneration);
     }
 
+    #[cfg(target_os = "linux")]
+    _active_import_pins
+        .require_sources_current(&transaction, &[])
+        .map_err(|error| match error {
+            nt_application::volume_import::ImportWriteError::Generation(error) => error,
+            _ => GenerationCommitError::CorruptWorkspace,
+        })?;
     let commit_result = transaction.commit();
     resolve_commit_result(commit_result, request.generation_id(), || {
         lookup_operation(connection, series_id, request.operation_id(), fingerprint)

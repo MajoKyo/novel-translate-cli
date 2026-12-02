@@ -589,6 +589,24 @@ pub(crate) struct ActivePins {
     objects: Vec<Box<dyn Read + Send>>,
     sources: Vec<PinnedImportSource>,
 }
+
+#[cfg(target_os = "linux")]
+impl ActivePins {
+    pub(crate) fn require_sources_current(
+        &self,
+        connection: &Connection,
+        pending: &[PinnedImportSource],
+    ) -> Result<(), ImportWriteError> {
+        let root = Path::new(connection.path().ok_or_else(corrupt)?)
+            .parent()
+            .ok_or_else(corrupt)?;
+        for source in self.sources.iter().chain(pending) {
+            source.require_current(root).map_err(object_error)?;
+        }
+        Ok(())
+    }
+}
+
 pub(crate) fn pin_active(
     connection: &Connection,
     store: &impl ImmutableObjectStore,

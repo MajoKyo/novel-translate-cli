@@ -416,6 +416,8 @@ fn commit_with_hook(
         return Err(GenerationCommitError::StaleGeneration.into());
     }
     hook(CommitStage::BeforeCommit)?;
+    #[cfg(target_os = "linux")]
+    _active_pins.require_sources_current(&transaction, &source_pins)?;
     let result = transaction.commit();
     if result.is_ok() {
         return Ok(GenerationCommitResult {

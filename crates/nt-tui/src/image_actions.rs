@@ -51,6 +51,11 @@ impl ImageActionError {
             Self::PermissionDenied => {
                 "Không có quyền mở hoặc lưu tại đây. Chọn thư mục khác rồi thử lại."
             }
+            #[cfg(target_os = "linux")]
+            Self::Unavailable => {
+                "Không mở được hộp thoại hoặc trình quản lý tệp. Kiểm tra phiên desktop rồi thử lại."
+            }
+            #[cfg(not(target_os = "linux"))]
             Self::Unavailable => "Không mở được hộp thoại hoặc Explorer. Thử lại trên Windows.",
             Self::Io => {
                 "Không thể hoàn tất thao tác ảnh. Tệp đích cũ được giữ; chọn nơi khác rồi thử lại."

@@ -33,11 +33,11 @@ impl nt_tui::image_actions::ImageCommands for ImportService {
         &self,
         request: &nt_tui::image_actions::ImageRequest,
     ) -> Result<nt_tui::image_actions::ImageOutcome, nt_tui::image_actions::ImageActionError> {
-        novel_translate::image_actions::execute(
-            &self.reader,
-            &novel_translate::image_actions::WindowsImages,
-            request,
-        )
+        #[cfg(not(target_os = "linux"))]
+        let platform = novel_translate::image_actions::WindowsImages;
+        #[cfg(target_os = "linux")]
+        let platform = epub_dialog::LinuxImages;
+        novel_translate::image_actions::execute(&self.reader, &platform, request)
     }
 }
 

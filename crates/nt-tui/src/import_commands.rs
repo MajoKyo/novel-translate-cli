@@ -108,6 +108,12 @@ pub enum BookError {
 impl BookError {
     pub(crate) fn message(&self) -> String {
         match self {
+            #[cfg(target_os = "linux")]
+            Self::ChooserUnavailable => {
+                "Cần phiên desktop để chọn EPUB. Qua SSH, dùng lệnh import hoặc nhấn Esc để trở về."
+                    .to_owned()
+            }
+            #[cfg(not(target_os = "linux"))]
             Self::ChooserUnavailable => {
                 "Không mở được hộp chọn EPUB. Nhấn Enter để thử lại hoặc Esc để trở về.".to_owned()
             }
