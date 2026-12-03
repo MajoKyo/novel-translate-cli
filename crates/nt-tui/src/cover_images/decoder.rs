@@ -18,7 +18,7 @@ use png::{ColorType, Decoder as PngDecoder, Limits as PngLimits, Transformations
 use resvg::render as resvg_render;
 use resvg::tiny_skia::{PixmapMut, Transform};
 use roxmltree::{Document as XmlDocument, Node as XmlNode, ParsingOptions};
-use std::io::Cursor;
+use std::io::{self, Cursor, Read};
 use std::num::NonZeroU64;
 use usvg::{BlendMode, Node as UsvgNode, Opacity, Options as UsvgOptions, Paint, Tree as UsvgTree};
 use zune_jpeg::JpegDecoder;
@@ -41,7 +41,7 @@ const GIF_EXTENSION_LIMIT: usize = MIB;
 const GIF_INTERNAL_SCRATCH_BOUND: usize = 65_536;
 
 const DOWNSAMPLER_SCRATCH_LIMIT: usize = 128 * 1024;
-const VP8_YUV_AND_MB_BOUND: usize = 7_100_000;
+const VP8_MACROBLOCK_BYTES: usize = 30;
 const VP8L_MAX_HUFF_GROUPS_RESERVED: usize = 512;
 const VP8L_DEFAULT_INTERNAL_RESERVE: usize = 7 * MIB;
 
@@ -686,9 +686,9 @@ fn build_decoder_bound(
                 .ok_or(DecodeError::BudgetOverflow)?;
 
             if let Some((start, end)) = webp.vp8_slice {
-                let vp8_len = end.saturating_sub(start);
-                let vp8_internal = VP8_YUV_AND_MB_BOUND
-                    .checked_add(vp8_len)
+                let vp8_len = end.checked_sub(start).ok_or(DecodeError::MalformedHeader)?;
+                let vp8_internal = vp8_frame_storage_bound(webp.dimensions)
+                    .and_then(|frame| vp8_partition_storage_bound(vp8_len)?.checked_add(frame))
                     .ok_or(DecodeError::BudgetOverflow)?;
                 let alph_stage_internal = if webp.alph_slice.is_some() && webp.alph_compressed {
                     source_rgba
@@ -1347,7 +1347,10 @@ fn parse_vp8_dimensions(payload: &[u8]) -> Result<CoverDimensions, DecodeError> 
     }
     let tag = u32::from(payload[0]) | (u32::from(payload[1]) << 8) | (u32::from(payload[2]) << 16);
     let is_keyframe = (tag & 1) == 0;
-    if !is_keyframe || payload[3] != 0x9d || payload[4] != 0x01 || payload[5] != 0x2a {
+    if !is_keyframe
+        || payload[3..6] != [0x9d, 0x01, 0x2a]
+        || (tag >> 5) as usize > payload.len() - 10
+    {
         return Err(DecodeError::MalformedHeader);
     }
     let width = u32::from(u16::from_le_bytes([payload[6], payload[7]]) & 0x3fff);
@@ -1356,6 +1359,61 @@ fn parse_vp8_dimensions(payload: &[u8]) -> Result<CoverDimensions, DecodeError> 
     dims.validate_source()
         .map_err(DecodeError::InvalidDimensions)?;
     Ok(dims)
+}
+
+// image-webp 0.2.4 keeps padded planes, one top macroblock row, the decoded
+// macroblock vector, and the prediction borders. Include both vector buffers
+// at growth and both old/new left border rows at replacement.
+fn vp8_frame_storage_bound(dimensions: CoverDimensions) -> Option<usize> {
+    let width = usize::try_from(dimensions.width).ok()?;
+    let height = usize::try_from(dimensions.height).ok()?;
+    let columns = width.div_ceil(16);
+    let blocks = columns.checked_mul(height.div_ceil(16))?;
+    let planes = blocks.checked_mul(16 * 16 + 2 * 8 * 8)?;
+    let capacity = blocks.max(4).checked_next_power_of_two()?;
+    let macroblocks = capacity
+        .checked_add(capacity / 2)?
+        .checked_add(columns)?
+        .checked_mul(VP8_MACROBLOCK_BYTES)?;
+    let borders = width
+        .checked_add(columns.checked_mul(2 * 8)?)?
+        .checked_add(4 + 16 + 2 * (17 + 9 + 9))?;
+    planes.checked_add(macroblocks)?.checked_add(borders)
+}
+
+fn vp8_partition_storage_bound(payload_len: usize) -> Option<usize> {
+    // Successful partition bytes consume the payload. Allow the final bytes
+    // to coexist as the input Vec, padded words and a shrinking boxed slice.
+    let copying = payload_len.checked_mul(3)?;
+    // An explicit u24 partition allocates padded words before read_exact.
+    // An oversized declaration can coexist with the already-read prefix.
+    let invalid_length = payload_len.checked_add(1 << 24)?;
+    // Up to nine padded buffers (header plus eight coefficient partitions),
+    // and up to seven three-byte partition lengths in the size table.
+    copying.max(invalid_length).checked_add(9 * 3 + 7 * 3)
+}
+
+struct Vp8Input<'a>(&'a [u8]);
+
+impl Read for Vp8Input<'_> {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        self.0.read(out)
+    }
+
+    fn read_exact(&mut self, out: &mut [u8]) -> io::Result<()> {
+        self.0.read_exact(out)
+    }
+
+    fn read_to_end(&mut self, out: &mut Vec<u8>) -> io::Result<usize> {
+        // The pinned codec passes a fresh Vec for the final partition. Allocate
+        // its exact requested size once, independent of std's growth policy.
+        if out.capacity() != 0 {
+            return Err(io::Error::from(io::ErrorKind::InvalidInput));
+        }
+        let bytes = std::mem::take(&mut self.0);
+        *out = bytes.to_vec();
+        Ok(bytes.len())
+    }
 }
 
 fn parse_vp8l_dimensions(payload: &[u8]) -> Result<CoverDimensions, DecodeError> {
@@ -1972,7 +2030,7 @@ fn execute_webp(
         let vp8_bytes = &bytes[v0..v1];
         let mut rgba = vec![0_u8; rgba_len];
         {
-            let frame = Vp8Decoder::decode_frame(Cursor::new(vp8_bytes))
+            let frame = Vp8Decoder::decode_frame(Vp8Input(vp8_bytes))
                 .map_err(|_| DecodeError::DecodeFailure("webp vp8 decode failed"))?;
             if u32::from(frame.width) != source_dimensions.width
                 || u32::from(frame.height) != source_dimensions.height
@@ -3707,6 +3765,109 @@ mod tests {
         ];
         out.resize(10 + first_partition_size as usize + 64, 0);
         out
+    }
+
+    #[test]
+    fn vp8_worker_rejects_oversized_partition_before_codec_and_recovers() {
+        const WORKER_CAP: usize = 67_108_864;
+        const CHUNK_LEN: usize = 36 * 1024 * 1024;
+        let mut source_bytes = wrap_webp_riff(wrap_riff_chunk(b"VP8 ", &minimal_2x2_vp8_payload()));
+        source_bytes.resize(20 + CHUNK_LEN, 0);
+        source_bytes[4..8].copy_from_slice(&((CHUNK_LEN + 12) as u32).to_le_bytes());
+        source_bytes[16..20].copy_from_slice(&(CHUNK_LEN as u32).to_le_bytes());
+        let source = make_source("image/webp", source_bytes);
+        let known_live_partition_bytes = 2 * (CHUNK_LEN - 10 - 160);
+        assert!(known_live_partition_bytes > WORKER_CAP);
+        let dimensions = CoverDimensions::new(2, 2);
+        let mut ledger = MemoryLedger::new();
+        ledger.set_source_capacity(source.bytes().len()).unwrap();
+        let mut backend = CountingBackend::new();
+        let result =
+            decode_cover_source_with_backend(&source, dimensions, &mut ledger, None, &mut backend);
+        assert!(
+            matches!(result, Err(DecodeError::WorkerBudgetExceeded { required, remaining })
+            if required >= known_live_partition_bytes && remaining == WORKER_CAP)
+        );
+        assert_eq!(backend.calls, 0);
+        assert_eq!(ledger.worker_reserved, 0);
+        drop(source);
+
+        let normal = make_source(
+            "image/webp",
+            wrap_webp_riff(wrap_riff_chunk(b"VP8 ", &minimal_2x2_vp8_payload())),
+        );
+        ledger.set_source_capacity(normal.bytes().len()).unwrap();
+        assert!(decode_cover_source(&normal, dimensions, &mut ledger).is_ok());
+    }
+
+    #[test]
+    fn vp8_partition_admission_accounts_for_malformed_sizes_and_exact_remaining_budget() {
+        let dimensions = CoverDimensions::new(2, 2);
+        let mut payload = minimal_2x2_vp8_payload();
+        payload[11] = 1; // Select multiple coefficient partitions.
+        payload[170..173].fill(0xff); // First declared coefficient partition is 0xff_ffff bytes.
+        assert!(matches!(
+            Vp8Decoder::decode_frame(Vp8Input(&payload)),
+            Err(image_webp::DecodingError::IoError(error))
+                if error.kind() == io::ErrorKind::UnexpectedEof
+        ));
+        let source = make_source(
+            "image/webp",
+            wrap_webp_riff(wrap_riff_chunk(b"VP8 ", &payload)),
+        );
+        const REQUIRED: usize = (1 << 24) + 234 + 48 + 702 + 32;
+        let mut ledger = MemoryLedger::new();
+        let mut backend = CountingBackend::new();
+        ledger
+            .reserve_worker(WORKER_CAPACITY_LIMIT - REQUIRED + 1)
+            .unwrap();
+        assert!(matches!(
+            decode_cover_source_with_backend(&source, dimensions, &mut ledger, None, &mut backend),
+            Err(DecodeError::WorkerBudgetExceeded { required: REQUIRED, remaining })
+                if remaining == REQUIRED - 1
+        ));
+        assert_eq!(backend.calls, 0);
+        ledger.release_worker(1).unwrap();
+        assert!(matches!(
+            decode_cover_source_with_backend(&source, dimensions, &mut ledger, None, &mut backend),
+            Err(DecodeError::DecodeFailure("webp vp8 decode failed"))
+        ));
+        assert_eq!(backend.calls, 1);
+        assert_eq!(ledger.worker_reserved, WORKER_CAPACITY_LIMIT - REQUIRED);
+
+        payload[..3].fill(0xfe); // Keyframe claims a first partition beyond its payload.
+        let truncated = make_source(
+            "image/webp",
+            wrap_webp_riff(wrap_riff_chunk(b"VP8 ", &payload)),
+        );
+        assert!(matches!(
+            decode_cover_source_with_backend(
+                &truncated,
+                dimensions,
+                &mut ledger,
+                None,
+                &mut backend
+            ),
+            Err(DecodeError::MalformedHeader)
+        ));
+        assert_eq!(backend.calls, 1);
+    }
+
+    #[test]
+    fn vp8_final_partition_reader_allocates_once_and_bound_checks_overflow() {
+        let mut input = Vp8Input(b"headerfinal");
+        input.read_exact(&mut [0; 6]).unwrap();
+        let mut out = Vec::new();
+        assert_eq!(input.read_to_end(&mut out).unwrap(), 5);
+        assert_eq!(out, b"final");
+        assert_eq!(out.capacity(), out.len());
+        assert_eq!(input.read(&mut [0]).unwrap(), 0);
+        assert!(input.read_to_end(&mut out).is_err());
+        assert_eq!(vp8_partition_storage_bound(usize::MAX), None);
+        assert_eq!(
+            vp8_partition_storage_bound(36 << 20),
+            Some(3 * (36 << 20) + 48)
+        );
     }
 
     #[test]
