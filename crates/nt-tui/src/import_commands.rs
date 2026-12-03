@@ -1,7 +1,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use crate::book_reading::{BookEntryId, BookIssuePage, BookOutline, BookReadContext, BookReadPage};
+use crate::book_reading::{
+    BookEntryId, BookImageId, BookIssuePage, BookOutline, BookReadContext, BookReadPage,
+};
 
 use nt_application::volume_import::{
     GenerationId, SeriesId, VolumeId,
@@ -144,11 +146,66 @@ impl BookError {
     }
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BookCoverDeclaration {
+    pub context: BookReadContext,
+    pub image: BookImageId,
+    pub name: String,
+    pub media_type: Option<String>,
+    pub byte_len: Option<u64>,
+    pub object_sha256: Option<[u8; 32]>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BookCoverFailure {
+    NotDeclared,
+    MalformedDeclaration,
+    AmbiguousDeclaration,
+    MissingTarget,
+    NonImageTarget,
+    ExternalTarget,
+    SourceUnavailable,
+    ExceedsByteLimit,
+    UnsupportedPackageVersion,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum BookCoverResolution {
+    Declared(Box<BookCoverDeclaration>),
+    Unavailable(BookCoverFailure),
+}
+
+#[derive(Clone, Debug)]
+pub struct BookCoverData {
+    pub context: BookReadContext,
+    pub image: BookImageId,
+    pub name: String,
+    pub media_type: String,
+    pub bytes: Vec<u8>,
+}
+
 /// Both front ends use the same app-owned import and write operations.
 pub trait VolumeCommands: Send + Sync + 'static {
     /// Legacy consumers keep their existing view until they implement this port.
     fn has_book_browser(&self) -> bool {
         false
+    }
+
+    fn resolve_declared_cover(
+        &self,
+        _context: &BookReadContext,
+    ) -> Result<BookCoverResolution, BookError> {
+        Ok(BookCoverResolution::Unavailable(
+            BookCoverFailure::NotDeclared,
+        ))
+    }
+
+    fn read_declared_cover_bytes(
+        &self,
+        _context: &BookReadContext,
+        _image: BookImageId,
+    ) -> Result<BookCoverData, BookError> {
+        Err(BookError::InvalidSource)
     }
 
     fn edit_view(

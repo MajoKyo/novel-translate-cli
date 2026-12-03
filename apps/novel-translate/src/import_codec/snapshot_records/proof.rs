@@ -31,6 +31,7 @@ impl From<CodecError> for CaptureVerificationError {
 
 pub struct CaptureEvidence {
     pub(crate) working_bytes: usize,
+    pub(crate) malformed_cover_marker_count: usize,
     pub inventory: EpubInventory,
     pub references: ReferenceIndex,
     pub diagnostics: Vec<SourceDiagnostic>,
@@ -103,11 +104,20 @@ impl VolumeRecord {
         )
         .map_err(CaptureVerificationError::References)?;
         budget.charge(working(&references, 0)?, 0)?;
-        if VolumeDiagnostics::reference_issues(&references, &mut budget)?
-            != self.diagnostics.unresolved_resource_uses
+        if VolumeDiagnostics::reference_issues(
+            &references,
+            inventory.package_path.as_deref(),
+            inventory.package_version.as_deref(),
+            &mut budget,
+        )? != self.diagnostics.unresolved_resource_uses
         {
             return Err(CaptureVerificationError::EvidenceMismatch);
         }
+        let malformed_cover_marker_count = VolumeDiagnostics::optional_missing_cover_marker_count(
+            &references,
+            inventory.package_path.as_deref(),
+            inventory.package_version.as_deref(),
+        );
         let navigation_labels = nt_epub::SourceExtraction::read_captured_navigation_labels(
             &mut archive,
             &source.navigation,
@@ -128,6 +138,7 @@ impl VolumeRecord {
             .map_err(CaptureVerificationError::Resources)?;
         Ok(CaptureEvidence {
             working_bytes: live - record_working,
+            malformed_cover_marker_count,
             inventory,
             references,
             diagnostics,

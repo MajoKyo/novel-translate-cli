@@ -576,7 +576,15 @@ pub fn inspect<R: Read + Seek>(archive: &mut EpubZip<R>) -> EpubInventory {
         .collect::<Vec<_>>();
     duplicate_paths.sort_by_key(|(path, _)| path.as_str());
     for (path, indices) in duplicate_paths {
-        if indices.len() > 1 {
+        let mut aliases = indices.iter().filter_map(|index| resources.get(*index));
+        let first = aliases.next();
+        let same_image_entry = first.is_some_and(|first| {
+            first.media_type.starts_with("image/")
+                && first.available
+                && aliases
+                    .all(|resource| resource.available && resource.media_type == first.media_type)
+        });
+        if indices.len() > 1 && !same_image_entry {
             inventory.issue(
                 DiagnosticCode::ResourcePathAmbiguous,
                 DiagnosticSeverity::Incomplete,
@@ -1769,7 +1777,7 @@ fn inspect_spine_markup<R: Read + Seek>(archive: &mut EpubZip<R>, inventory: &mu
                                     );
                                 }
                             }
-                            match inventory
+                            let matching_resources = inventory
                                 .resources
                                 .iter()
                                 .enumerate()
@@ -1777,9 +1785,8 @@ fn inspect_spine_markup<R: Read + Seek>(archive: &mut EpubZip<R>, inventory: &mu
                                     resource.path.as_deref() == Some(target_path.as_str())
                                 })
                                 .map(|(index, _)| index)
-                                .collect::<Vec<_>>()
-                                .as_slice()
-                            {
+                                .collect::<Vec<_>>();
+                            match matching_resources.as_slice() {
                                 [] => inventory.issue(
                                     DiagnosticCode::ReferencedImageUnlisted,
                                     DiagnosticSeverity::Warning,
@@ -1790,6 +1797,21 @@ fn inspect_spine_markup<R: Read + Seek>(archive: &mut EpubZip<R>, inventory: &mu
                                     true,
                                 ),
                                 [index] => image_use.manifest_resource_index = Some(*index),
+                                [first, aliases @ ..]
+                                    if aliases.iter().all(|index| {
+                                        inventory.resources[*index].available
+                                            && inventory.resources[*index].media_type
+                                                == inventory.resources[*first].media_type
+                                            && inventory.resources[*index]
+                                                .media_type
+                                                .starts_with("image/")
+                                    }) && inventory.resources[*first].available
+                                        && inventory.resources[*first]
+                                            .media_type
+                                            .starts_with("image/") =>
+                                {
+                                    image_use.manifest_resource_index = Some(*first)
+                                }
                                 _ => inventory.issue(
                                     DiagnosticCode::ReferencedImageAmbiguous,
                                     DiagnosticSeverity::Incomplete,

@@ -70,6 +70,7 @@ pub struct SavedVolume {
     pub generation: GenerationId,
     pub version: VolumeImportVersion,
     pub record: Option<VolumeRecord>,
+    pub malformed_cover_marker_count: usize,
 }
 
 impl SavedVolume {
@@ -104,7 +105,7 @@ pub fn read_saved_volume(
         return Err(ImportFlowError::InvalidWorkspace);
     }
     let version = snapshot.volume(volume)?;
-    let record = match &version.state {
+    let (record, malformed_cover_marker_count) = match &version.state {
         VolumeState::Imported(state) => {
             let mut payload = snapshot
                 .open_payload(volume)?
@@ -114,16 +115,17 @@ pub fn read_saved_volume(
             }
             let record = VolumeRecord::read_unverified(&mut payload)?;
             drop(payload);
-            Some(verify_import_record(
+            let (record, malformed_cover_marker_count) = verify_import_record(
                 workspace,
                 &snapshot,
                 volume,
                 state,
                 &version.resources,
                 record,
-            )?)
+            )?;
+            (Some(record), malformed_cover_marker_count)
         }
-        VolumeState::Unimported { .. } => None,
+        VolumeState::Unimported { .. } => (None, 0),
     };
     let generation = snapshot.generation_id().clone();
     snapshot.finish()?;
@@ -131,6 +133,7 @@ pub fn read_saved_volume(
         generation,
         version,
         record,
+        malformed_cover_marker_count,
     })
 }
 
@@ -156,7 +159,7 @@ pub(super) fn verify_import_record(
     state: &ImportedVolumeState,
     resources: &[VolumeResource],
     mut record: VolumeRecord,
-) -> Result<VolumeRecord, ImportFlowError> {
+) -> Result<(VolumeRecord, usize), ImportFlowError> {
     check_identity(&record, state)?;
     let objects = FileObjectStore::new(workspace).map_err(ImportFlowError::Files)?;
     let images = FileImportSourceStore::new(workspace).map_err(ImportFlowError::Files)?;
@@ -176,6 +179,7 @@ pub(super) fn verify_import_record(
     )
     .map_err(ImportFlowError::Blocked)?;
     let (actual_scope, scope_working) = super::scope_proof::rebuild_scope(&record, &evidence)?;
+    let malformed_cover_marker_count = evidence.malformed_cover_marker_count;
     drop(evidence);
 
     let scope = take_scope(snapshot, volume, &files, &mut record, scope_working)?;
@@ -192,7 +196,7 @@ pub(super) fn verify_import_record(
         base.checked_add(working.used())
             .ok_or(CodecError::ResourceLimit)?,
     )?;
-    Ok(record)
+    Ok((record, malformed_cover_marker_count))
 }
 
 pub(super) fn read_scope(

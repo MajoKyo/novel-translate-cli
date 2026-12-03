@@ -89,6 +89,8 @@ impl SnapshotDraft {
             inputs.source,
             inputs.mapping,
             inputs.references,
+            inputs.inventory.package_path.as_deref(),
+            inputs.inventory.package_version.as_deref(),
             &mut budget,
         )?;
         let resources = files

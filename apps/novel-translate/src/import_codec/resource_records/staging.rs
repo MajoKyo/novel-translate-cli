@@ -286,24 +286,26 @@ fn plan_resources<'a>(
 ) -> Result<BTreeMap<&'a str, Plan<'a>>, ResourceFileError> {
     charge_entries(budget, inventory.resources.len())?;
     charge_entries(budget, references.references.len())?;
-    let mut paths = BTreeMap::new();
+    let mut paths = BTreeMap::<&'a str, Plan<'a>>::new();
     for resource in inventory
         .resources
         .iter()
         .filter(|resource| resource.available)
     {
-        if let Some(path) = resource.path.as_deref()
-            && paths
-                .insert(
+        if let Some(path) = resource.path.as_deref() {
+            if let Some(existing) = paths.get(path) {
+                if existing.media_type != Some(resource.media_type.as_str()) {
+                    return Err(ResourceFileError::EvidenceMismatch);
+                }
+            } else {
+                paths.insert(
                     path,
                     Plan {
                         media_type: Some(&resource.media_type),
                         uses: Vec::new(),
                     },
-                )
-                .is_some()
-        {
-            return Err(ResourceFileError::EvidenceMismatch);
+                );
+            }
         }
     }
     for reference in &references.references {

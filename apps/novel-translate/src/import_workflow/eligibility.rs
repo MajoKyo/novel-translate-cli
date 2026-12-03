@@ -191,7 +191,6 @@ fn file_dependency(kind: ReferenceKind) -> bool {
             kind,
             ReferenceKind::StylesheetLink
                 | ReferenceKind::CssImport
-                | ReferenceKind::Cover
                 | ReferenceKind::Fallback
                 | ReferenceKind::MediaOverlay
                 | ReferenceKind::Spine

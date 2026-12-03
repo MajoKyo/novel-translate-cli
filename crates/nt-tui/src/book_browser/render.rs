@@ -7,6 +7,13 @@ use ratatui::text::Line;
 use ratatui::widgets::{Block, Borders, Clear, Paragraph, Widget, Wrap};
 use unicode_segmentation::UnicodeSegmentation;
 
+#[derive(Clone, Debug)]
+pub(crate) struct CoverPanel {
+    pub(crate) meta_rect: Rect,
+    pub(crate) meta_lines: Vec<String>,
+    pub(crate) list_y_offset: u16,
+}
+
 pub(crate) struct BrowserFrame {
     ready: bool,
     title: String,
@@ -22,6 +29,35 @@ pub(crate) struct BrowserFrame {
     tree_focus: bool,
     footer: String,
     help: String,
+    cover_panel: Option<CoverPanel>,
+}
+
+pub(crate) fn cover_viewport(
+    area: Rect,
+    ready: bool,
+    mode: Mode,
+) -> Option<crate::cover_images::ViewportRect> {
+    if !ready || area.width < 80 || area.height < 24 || !matches!(mode, Mode::Tree | Mode::Entry(_))
+    {
+        return None;
+    }
+    let (_, _, body, _, detail, _) = layout(area);
+    let target = if area.width < 120 { body } else { detail };
+    let inner = Block::default().borders(Borders::ALL).inner(target);
+    let cover_h = if area.width >= 120 {
+        8.min(inner.height.saturating_sub(6))
+    } else {
+        6.min(inner.height.saturating_sub(6))
+    };
+    let cover_w = if area.width >= 120 {
+        20.min(inner.width.saturating_sub(24))
+    } else {
+        14.min(inner.width.saturating_sub(24))
+    };
+    if cover_w < 8 || cover_h < 4 {
+        return None;
+    }
+    crate::cover_images::ViewportRect::new(inner.x, inner.y, cover_w, cover_h)
 }
 
 fn layout(area: Rect) -> (Rect, Rect, Rect, Rect, Rect, Rect) {
@@ -97,16 +133,21 @@ fn button_rects(area: Rect, ready: bool) -> Vec<(Rect, Action, &'static str)> {
 
 impl Browser {
     pub fn frame(&mut self, area: Rect) -> BrowserFrame {
-        let (_, _, _, _, detail, _) = layout(area);
+        let (_, _, body, _, detail, _) = layout(area);
         let mode = if area.width >= 120 && self.place.mode == Mode::Tree {
             self.place.tree.map_or(Mode::Tree, Mode::Entry)
         } else {
             self.place.mode
         };
+        let target = if area.width < 120 { body } else { detail };
+        let detail_inner = Block::default().borders(Borders::ALL).inner(target);
+        let ready = self.context().is_some();
+        let cover_vp = cover_viewport(area, ready, mode);
+        let list_y_offset = cover_vp.map_or(0, |vp| vp.height());
         let width = detail.width.saturating_sub(4).max(1);
         let rows = content::rows(self, width, mode);
         let resized = self.width != width;
-        let height = usize::from(detail.height.saturating_sub(2)).max(1);
+        let height = usize::from(detail_inner.height.saturating_sub(list_y_offset)).max(1);
         if resized && matches!(self.place.mode, Mode::Read(_)) {
             self.place.cursor = rows
                 .iter()
@@ -227,8 +268,45 @@ impl Browser {
         } else {
             String::new()
         };
+        let cover_panel = cover_vp.map(|viewport| {
+            let meta_x = viewport
+                .x()
+                .saturating_add(viewport.width())
+                .saturating_add(1);
+            let meta_w = detail_inner.right().saturating_sub(meta_x);
+            let meta_rect = Rect::new(meta_x, viewport.y(), meta_w, viewport.height());
+            let mut meta_lines = vec![
+                fitted(&format!("Tập: {}", self.title), meta_w),
+                fitted(&summary, meta_w),
+            ];
+            let mut status_line = String::new();
+            let mut status_width = 0;
+            for word in self.cover_status.split_whitespace() {
+                let word_width = word.cell_width();
+                if !status_line.is_empty() {
+                    if status_width + 1 + word_width > meta_w {
+                        meta_lines.push(std::mem::take(&mut status_line));
+                        status_width = 0;
+                    } else {
+                        status_line.push(' ');
+                        status_width += 1;
+                    }
+                }
+                status_line.push_str(word);
+                status_width += word_width;
+            }
+            if !status_line.is_empty() {
+                meta_lines.push(status_line);
+            }
+            meta_lines.push(fitted("[A] Ảnh toàn tập · Esc Lùi", meta_w));
+            CoverPanel {
+                meta_rect,
+                meta_lines,
+                list_y_offset,
+            }
+        });
         BrowserFrame {
-            ready: self.context().is_some(),
+            ready,
             title: self.title.clone(),
             summary,
             notice,
@@ -246,6 +324,7 @@ impl Browser {
             tree_focus: self.place.tree_focus,
             footer,
             help,
+            cover_panel,
         }
     }
 
@@ -260,7 +339,15 @@ impl Browser {
             return Some(Effect::None);
         }
         let frame = self.frame(area);
-        let height = usize::from(layout(area).4.height.saturating_sub(2)).max(1);
+        let detail_offset = frame.cover_panel.as_ref().map_or(0, |p| p.list_y_offset);
+        let height = usize::from(
+            layout(area)
+                .4
+                .height
+                .saturating_sub(2)
+                .saturating_sub(detail_offset),
+        )
+        .max(1);
         let in_tree = self.place.tree_focus && area.width >= 120 || self.place.mode == Mode::Tree;
         match key.code {
             KeyCode::Tab if self.place.tree_focus => {
@@ -411,8 +498,18 @@ impl BrowserFrame {
         }
         let target = if area.width < 120 { body } else { detail };
         let inner = Block::default().borders(Borders::ALL).inner(target);
-        if inner.contains((x, y).into()) {
-            let index = self.scroll + usize::from(y - inner.y);
+        let list_offset = self
+            .cover_panel
+            .as_ref()
+            .map_or(0, |panel| panel.list_y_offset);
+        let list_rect = Rect::new(
+            inner.x,
+            inner.y.saturating_add(list_offset),
+            inner.width,
+            inner.height.saturating_sub(list_offset),
+        );
+        if list_rect.contains((x, y).into()) {
+            let index = self.scroll + usize::from(y - list_rect.y);
             return self.rows.get(index).map(|row| {
                 if row.action.is_some() {
                     Action::Activate(index)
@@ -480,14 +577,31 @@ impl BrowserFrame {
             .title(Line::from(self.mode_title.clone()));
         let inner = block.inner(target);
         block.render(target, buffer);
+        let list_offset = if let Some(panel) = &self.cover_panel {
+            for (idx, line) in panel
+                .meta_lines
+                .iter()
+                .take(usize::from(panel.meta_rect.height))
+                .enumerate()
+            {
+                Paragraph::new(line.as_str()).render(
+                    Rect::new(
+                        panel.meta_rect.x,
+                        panel.meta_rect.y + idx as u16,
+                        panel.meta_rect.width,
+                        1,
+                    ),
+                    buffer,
+                );
+            }
+            panel.list_y_offset
+        } else {
+            0
+        };
+        let list_y = inner.y.saturating_add(list_offset);
+        let list_height = usize::from(inner.height.saturating_sub(list_offset));
         let start = self.scroll;
-        for (index, row) in self
-            .rows
-            .iter()
-            .enumerate()
-            .skip(start)
-            .take(usize::from(inner.height))
-        {
+        for (index, row) in self.rows.iter().enumerate().skip(start).take(list_height) {
             let selected = index == self.selected;
             let style = if selected
                 && (!self.tree_focus || area.width < 120)
@@ -503,7 +617,7 @@ impl BrowserFrame {
             ))
             .style(style)
             .render(
-                Rect::new(inner.x, inner.y + (index - start) as u16, inner.width, 1),
+                Rect::new(inner.x, list_y + (index - start) as u16, inner.width, 1),
                 buffer,
             );
         }

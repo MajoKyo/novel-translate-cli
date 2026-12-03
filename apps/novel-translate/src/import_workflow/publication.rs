@@ -197,14 +197,14 @@ fn prepare_staged_change(
     if expected_refs != objects {
         return Err(ImportFlowError::InvalidSnapshot);
     }
-    verify_import_record(
+    drop(verify_import_record(
         workspace,
         &snapshot,
         &target.volume,
         &state,
         &resources,
         record,
-    )?;
+    )?);
     snapshot.finish()?;
     let operation = match &kind {
         ChangeKind::Import | ChangeKind::Registration { .. } => ImportOperation::Publish {
