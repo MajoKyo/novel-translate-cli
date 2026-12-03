@@ -208,6 +208,24 @@ pub trait VolumeCommands: Send + Sync + 'static {
         Err(BookError::InvalidSource)
     }
 
+    /// Distinct T19 resource order, including unavailable manifest rows.
+    fn terminal_image_catalog(
+        &self,
+        _context: &BookReadContext,
+    ) -> Result<Option<Arc<crate::image_viewer::ImageCatalog>>, BookError> {
+        Ok(None)
+    }
+
+    /// General read-only image source. The cover-specific contract remains separate.
+    fn read_terminal_image_bytes(
+        &self,
+        context: &BookReadContext,
+        image: BookImageId,
+    ) -> Result<crate::image_viewer::ImageData, BookError> {
+        self.read_declared_cover_bytes(context, image)
+            .map(Into::into)
+    }
+
     fn edit_view(
         &self,
         _context: &BookReadContext,

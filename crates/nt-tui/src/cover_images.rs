@@ -707,7 +707,7 @@ impl worker::CoverSourceProvider for VolumeCoverProvider {
     fn load_cover(&mut self, key: &CoverRequestKey) -> Result<CoverSource, CoverUnavailableReason> {
         let data = self
             .commands
-            .read_declared_cover_bytes(&key.context, key.image)
+            .read_terminal_image_bytes(&key.context, key.image)
             .map_err(|_| CoverUnavailableReason::InvalidSource)?;
         if data.context != key.context || data.image != key.image {
             return Err(CoverUnavailableReason::InvalidSource);
@@ -1195,3 +1195,6 @@ mod layout_tests;
 mod lifecycle_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+#[path = "image_viewer/pipeline_tests.rs"]
+mod viewer_pipeline_tests;

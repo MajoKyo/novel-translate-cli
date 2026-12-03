@@ -30,6 +30,9 @@ pub(crate) struct BrowserFrame {
     footer: String,
     help: String,
     cover_panel: Option<CoverPanel>,
+    viewer: Option<crate::image_viewer::ViewerFrame>,
+    image_count: Option<usize>,
+    cover_focus: bool,
 }
 
 pub(crate) fn cover_viewport(
@@ -108,7 +111,11 @@ fn reveal(selected: usize, scroll: usize, height: usize) -> usize {
     }
 }
 
-fn button_rects(area: Rect, ready: bool) -> Vec<(Rect, Action, &'static str)> {
+fn button_rects(
+    area: Rect,
+    ready: bool,
+    image_count: Option<usize>,
+) -> Vec<(Rect, Action, String)> {
     let (toolbar, ..) = layout(area);
     let mut x = toolbar.x;
     let mut output = Vec::new();
@@ -122,6 +129,13 @@ fn button_rects(area: Rect, ready: bool) -> Vec<(Rect, Action, &'static str)> {
         if !ready && !matches!(action, Action::Import | Action::Retry) {
             continue;
         }
+        let label = if matches!(action, Action::Images(None))
+            && let Some(image_count) = image_count
+        {
+            format!("[Ảnh toàn tập ({image_count})]")
+        } else {
+            label.to_owned()
+        };
         let width = label.cell_width();
         if x + width <= toolbar.right() {
             output.push((Rect::new(x, toolbar.y, width, 1), action, label));
@@ -133,6 +147,28 @@ fn button_rects(area: Rect, ready: bool) -> Vec<(Rect, Action, &'static str)> {
 
 impl Browser {
     pub fn frame(&mut self, area: Rect) -> BrowserFrame {
+        if let Some(viewer) = self.viewer_frame() {
+            return BrowserFrame {
+                ready: true,
+                title: String::new(),
+                summary: String::new(),
+                notice: String::new(),
+                mode_title: String::new(),
+                tree: Vec::new(),
+                tree_selected: 0,
+                rows: Vec::new(),
+                selected: 0,
+                scroll: 0,
+                tree_scroll: 0,
+                tree_focus: false,
+                footer: String::new(),
+                help: String::new(),
+                cover_panel: None,
+                viewer: Some(viewer),
+                image_count: Some(self.image_count()),
+                cover_focus: false,
+            };
+        }
         let (_, _, body, _, detail, _) = layout(area);
         let mode = if area.width >= 120 && self.place.mode == Mode::Tree {
             self.place.tree.map_or(Mode::Tree, Mode::Entry)
@@ -200,7 +236,7 @@ impl Browser {
                         "Đang xem"
                     },
                     outline.main_chapters,
-                    outline.images.len(),
+                    self.image_count(),
                     outline.issue_records
                 )
             },
@@ -215,7 +251,7 @@ impl Browser {
                 .unwrap_or_default(),
             Mode::Images(Some(_)) => "Ảnh trong chương".into(),
             Mode::Images(None) => "Ảnh toàn tập".into(),
-            Mode::Image(_) => "Thông tin ảnh gốc".into(),
+            Mode::Image(_) | Mode::UnavailableImage(_) => "Thông tin ảnh gốc".into(),
             Mode::Uses(_) => "Vị trí ảnh trong nguyên tác".into(),
             Mode::Issues => "Cần xem lại".into(),
             Mode::Issue(_) => "Xem lý do".into(),
@@ -298,7 +334,16 @@ impl Browser {
             if !status_line.is_empty() {
                 meta_lines.push(status_line);
             }
-            meta_lines.push(fitted("[A] Ảnh toàn tập · Esc Lùi", meta_w));
+            let hint = if self.has_cover_control() {
+                if self.place.cover_focus {
+                    "› Bìa [Enter: Xem lớn] · A: Ảnh toàn tập"
+                } else {
+                    "C: Chọn bìa · A: Ảnh toàn tập · Esc Lùi"
+                }
+            } else {
+                "[A] Ảnh toàn tập · Esc Lùi"
+            };
+            meta_lines.push(fitted(hint, meta_w));
             CoverPanel {
                 meta_rect,
                 meta_lines,
@@ -325,6 +370,12 @@ impl Browser {
             footer,
             help,
             cover_panel,
+            viewer: None,
+            image_count: self
+                .image_catalog
+                .as_ref()
+                .map(|catalog| catalog.entries.len()),
+            cover_focus: self.place.cover_focus,
         }
     }
 
@@ -338,7 +389,55 @@ impl Browser {
         if key.kind == KeyEventKind::Repeat && !matches!(key.code, KeyCode::Up | KeyCode::Down) {
             return Some(Effect::None);
         }
+        if self.viewer_frame().is_some() {
+            let action = match key.code {
+                KeyCode::Left => Some(Action::PreviousImage),
+                KeyCode::Right => Some(Action::NextImage),
+                KeyCode::Esc => Some(Action::Back),
+                KeyCode::Char('o' | 'O') => Some(Action::ImageAction(
+                    crate::image_actions::ImageAction::Reveal,
+                )),
+                KeyCode::Char('s' | 'S') => Some(Action::ImageAction(
+                    crate::image_actions::ImageAction::SaveCopy,
+                )),
+                KeyCode::Char('u' | 'U') => {
+                    if let Mode::Image(id) = self.place.mode {
+                        Some(Action::Uses(id))
+                    } else {
+                        None
+                    }
+                }
+                KeyCode::Char('g' | 'G') => self.place.image_use.map(Action::Occurrence),
+                KeyCode::F(1) => return None,
+                _ => return Some(Effect::None),
+            };
+            return Some(action.map_or(Effect::None, |action| self.action(action)));
+        }
         let frame = self.frame(area);
+        if self.place.cover_focus {
+            match key.code {
+                KeyCode::Enter => return Some(self.action(Action::Cover)),
+                KeyCode::Tab => {
+                    self.place.cover_focus = false;
+                    if self.place.mode == Mode::Tree
+                        && let Some(entry) = self.place.tree
+                    {
+                        self.push(Mode::Entry(entry));
+                    }
+                    self.place.tree_focus = false;
+                    return Some(Effect::None);
+                }
+                KeyCode::BackTab => {
+                    self.place.cover_focus = false;
+                    self.place.tree_focus = true;
+                    return Some(Effect::None);
+                }
+                KeyCode::Up | KeyCode::Down | KeyCode::Left | KeyCode::Right => {
+                    return Some(Effect::None);
+                }
+                _ => {}
+            }
+        }
         let detail_offset = frame.cover_panel.as_ref().map_or(0, |p| p.list_y_offset);
         let height = usize::from(
             layout(area)
@@ -350,6 +449,28 @@ impl Browser {
         .max(1);
         let in_tree = self.place.tree_focus && area.width >= 120 || self.place.mode == Mode::Tree;
         match key.code {
+            KeyCode::Char('c' | 'C') if self.has_cover_control() && frame.cover_panel.is_some() => {
+                self.place.cover_focus = true;
+                self.place.tree_focus = false;
+                Some(Effect::None)
+            }
+            KeyCode::Tab
+                if self.place.tree_focus
+                    && self.has_cover_control()
+                    && frame.cover_panel.is_some() =>
+            {
+                self.place.cover_focus = true;
+                self.place.tree_focus = false;
+                Some(Effect::None)
+            }
+            KeyCode::BackTab
+                if !self.place.tree_focus
+                    && self.has_cover_control()
+                    && frame.cover_panel.is_some() =>
+            {
+                self.place.cover_focus = true;
+                Some(Effect::None)
+            }
             KeyCode::Tab if self.place.tree_focus => {
                 self.place.tree_focus = false;
                 if self.place.mode == Mode::Tree
@@ -479,11 +600,20 @@ impl BrowserFrame {
         if area.width < 80 || area.height < 24 {
             return None;
         }
+        if let Some(viewer) = &self.viewer {
+            return viewer.hit(area, x, y);
+        }
+        if self.cover_panel.is_some()
+            && let Some(vp) = cover_viewport(area, self.ready, Mode::Tree)
+            && Rect::new(vp.x(), vp.y(), vp.width(), vp.height()).contains((x, y).into())
+        {
+            return Some(Action::Cover);
+        }
         let footer = layout(area).5;
         if Rect::new(footer.right().saturating_sub(9), footer.y, 9, 1).contains((x, y).into()) {
             return Some(Action::Exit);
         }
-        for (rect, action, _) in button_rects(area, self.ready) {
+        for (rect, action, _) in button_rects(area, self.ready, self.image_count) {
             if rect.contains((x, y).into()) {
                 return Some(action);
             }
@@ -522,6 +652,10 @@ impl BrowserFrame {
     }
 
     pub fn render(&self, buffer: &mut Buffer, area: Rect, state: &crate::state::AppState) {
+        if let Some(viewer) = &self.viewer {
+            viewer.render(buffer, area, state);
+            return;
+        }
         if area.width < 80 || area.height < 24 {
             crate::rendering::render(buffer, area, state);
             return;
@@ -536,7 +670,7 @@ impl BrowserFrame {
             .render(Rect::new(area.x, area.y + 3, area.width, 1), buffer);
         let (_, notice, body, tree, detail, footer) = layout(area);
         Paragraph::new(fitted(&self.notice, notice.width)).render(notice, buffer);
-        for (rect, _, label) in button_rects(area, self.ready) {
+        for (rect, _, label) in button_rects(area, self.ready, self.image_count) {
             Paragraph::new(label).render(rect, buffer);
         }
         if area.width >= 120 {
@@ -584,15 +718,26 @@ impl BrowserFrame {
                 .take(usize::from(panel.meta_rect.height))
                 .enumerate()
             {
-                Paragraph::new(line.as_str()).render(
-                    Rect::new(
-                        panel.meta_rect.x,
-                        panel.meta_rect.y + idx as u16,
-                        panel.meta_rect.width,
-                        1,
-                    ),
-                    buffer,
-                );
+                Paragraph::new(line.as_str())
+                    .style(
+                        if self.cover_focus
+                            && line.starts_with("› Bìa")
+                            && state.focus_region() == crate::state::FocusRegion::Workspace
+                        {
+                            Style::default().add_modifier(Modifier::REVERSED)
+                        } else {
+                            Style::default()
+                        },
+                    )
+                    .render(
+                        Rect::new(
+                            panel.meta_rect.x,
+                            panel.meta_rect.y + idx as u16,
+                            panel.meta_rect.width,
+                            1,
+                        ),
+                        buffer,
+                    );
             }
             panel.list_y_offset
         } else {
@@ -604,6 +749,7 @@ impl BrowserFrame {
         for (index, row) in self.rows.iter().enumerate().skip(start).take(list_height) {
             let selected = index == self.selected;
             let style = if selected
+                && !self.cover_focus
                 && (!self.tree_focus || area.width < 120)
                 && state.focus_region() == crate::state::FocusRegion::Workspace
             {
@@ -612,7 +758,17 @@ impl BrowserFrame {
                 Style::default()
             };
             Paragraph::new(fitted(
-                &format!("{} {}", if selected { "›" } else { " " }, row.text),
+                &format!(
+                    "{} {}",
+                    if selected && self.cover_focus {
+                        "·"
+                    } else if selected {
+                        "›"
+                    } else {
+                        " "
+                    },
+                    row.text
+                ),
                 inner.width,
             ))
             .style(style)
