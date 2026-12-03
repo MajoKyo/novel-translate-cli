@@ -27,6 +27,9 @@ mod browser_tests;
 #[cfg(test)]
 #[path = "import_screen_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "../image_viewer/screen_tests.rs"]
+mod viewer_tests;
 
 pub(crate) const PICKER_LABEL: &str = "＋ Nhập tập truyện";
 
@@ -57,6 +60,7 @@ pub(crate) struct ImportScreen {
     recent_import: Option<VolumeId>,
     image_actions: ImageController,
     cover_controller: CoverController,
+    cover_resolution: Option<(crate::book_reading::BookReadContext, BookCoverResolution)>,
 }
 
 enum ReadRequest {
@@ -70,6 +74,7 @@ enum ReadResult {
         Box<Request>,
         Box<Reply>,
         Option<Box<(crate::book_reading::BookReadContext, BookCoverResolution)>>,
+        Result<Option<Arc<crate::image_viewer::ImageCatalog>>, BookError>,
     ),
     Catalog(Result<BookCatalog, BookError>),
     View {
@@ -218,14 +223,20 @@ impl ImportScreen {
             && !self.editing
             && !help_open
         {
+            if let Some(context) = self.browser.context().cloned() {
+                if let Some(resolution) = self.browser.image_resolution() {
+                    self.cover_controller.set_resolution(context, resolution);
+                } else if let Some((ctx, resolution)) = &self.cover_resolution
+                    && ctx == &context
+                {
+                    self.cover_controller
+                        .set_resolution(ctx.clone(), resolution.clone());
+                }
+            }
             self.browser
                 .context()
                 .cloned()
-                .zip(crate::book_browser::cover_viewport(
-                    area,
-                    true,
-                    self.browser.effective_mode(area.width),
-                ))
+                .zip(self.browser.image_viewport(area))
         } else {
             None
         };
@@ -244,11 +255,7 @@ impl ImportScreen {
         {
             return None;
         }
-        let vp = crate::book_browser::cover_viewport(
-            area,
-            self.browser.context().is_some(),
-            self.browser.effective_mode(area.width),
-        )?;
+        let vp = self.browser.image_viewport(area)?;
         self.cover_controller.active_sixel(vp)
     }
 
@@ -304,6 +311,7 @@ impl ImportScreen {
             recent_import: None,
             image_actions: ImageController::default(),
             cover_controller,
+            cover_resolution: None,
         }
     }
 
@@ -444,13 +452,22 @@ impl ImportScreen {
             return false;
         }
         match result {
-            Ok(ReadResult::Browser(request, reply, cover_resolution)) => {
+            Ok(ReadResult::Browser(request, reply, cover_resolution, image_catalog)) => {
+                if !self.browser.expects(&request) {
+                    return false;
+                }
                 if let Some((ctx, res)) = cover_resolution.map(|item| *item) {
+                    self.cover_resolution = Some((ctx.clone(), res.clone()));
                     self.cover_controller.set_resolution(ctx, res);
                 } else if matches!(request.kind, RequestKind::Outline(_)) {
                     self.cover_controller.clear_resolution_for_pending(None);
                 }
                 let effect = self.browser.accept(&request, *reply);
+                match image_catalog {
+                    Ok(Some(catalog)) => self.browser.set_image_catalog(catalog),
+                    Err(error) => self.browser.image_catalog_failed(error),
+                    Ok(None) => {}
+                }
                 self.browser_effect(effect);
             }
             Ok(ReadResult::Catalog(Ok(catalog))) => {
@@ -548,6 +565,7 @@ impl ImportScreen {
                 ReadRequest::Catalog => ReadResult::Catalog(commands.catalog(workspace)),
                 ReadRequest::Browser(request) => {
                     let mut cover_resolution = None;
+                    let mut image_catalog = Ok(None);
                     let reply = match &request.kind {
                         RequestKind::Outline(volume) => {
                             let outline = commands.outline(workspace, volume);
@@ -556,6 +574,11 @@ impl ImportScreen {
                                 && let Ok(res) = commands.resolve_declared_cover(ctx)
                             {
                                 cover_resolution = Some(Box::new((ctx.clone(), res)));
+                            }
+                            if let Ok(ref outline) = outline
+                                && let Some(ctx) = &outline.context
+                            {
+                                image_catalog = commands.terminal_image_catalog(ctx);
                             }
                             Reply::Outline(outline)
                         }
@@ -569,7 +592,7 @@ impl ImportScreen {
                             Reply::Edit(commands.edit_view(context, *entry, source.as_ref()))
                         }
                     };
-                    ReadResult::Browser(request, Box::new(reply), cover_resolution)
+                    ReadResult::Browser(request, Box::new(reply), cover_resolution, image_catalog)
                 }
                 ReadRequest::View(volume, position) => {
                     let result = commands.view(workspace, &volume, position).map(Box::new);

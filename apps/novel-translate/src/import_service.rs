@@ -24,6 +24,9 @@ use nt_tui::{
 
 use crate::{epub_dialog, import_commands};
 
+#[path = "import_service/terminal_images.rs"]
+mod terminal_images;
+
 #[derive(Default)]
 pub(crate) struct ImportService {
     reader: novel_translate::book_reading::BookReader,
@@ -145,6 +148,21 @@ impl VolumeCommands for ImportService {
             media_type,
             bytes: data.into_bytes(),
         })
+    }
+
+    fn terminal_image_catalog(
+        &self,
+        context: &nt_tui::book_reading::BookReadContext,
+    ) -> Result<Option<std::sync::Arc<nt_tui::image_viewer::ImageCatalog>>, BookError> {
+        terminal_images::catalog(&self.reader, context).map(Some)
+    }
+
+    fn read_terminal_image_bytes(
+        &self,
+        context: &nt_tui::book_reading::BookReadContext,
+        image: nt_tui::book_reading::BookImageId,
+    ) -> Result<nt_tui::image_viewer::ImageData, BookError> {
+        terminal_images::bytes(&self.reader, context, image)
     }
 
     fn edit_view(

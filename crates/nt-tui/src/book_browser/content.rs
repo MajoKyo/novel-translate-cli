@@ -345,7 +345,53 @@ pub(super) fn rows(browser: &Browser, width: u16, mode: Mode) -> Vec<Row> {
         rows.push(Row::text("Chưa có nguồn trong tập này."));
         return rows;
     }
+    if mode == Mode::Images(None)
+        && let Some(error) = &browser.image_catalog_error
+    {
+        info(
+            &mut rows,
+            &format!("Chưa đọc được danh sách ảnh: {}", error.message()),
+            width,
+        );
+        rows.push(Row::action("Đọc lại nguồn đã lưu", Action::Retry));
+        return rows;
+    }
+    if mode == Mode::Images(None)
+        && let Some(catalog) = &browser.image_catalog
+    {
+        for resource in &catalog.entries {
+            let name = resource.canonical_path.as_deref().unwrap_or(&resource.name);
+            let reason = resource
+                .unavailable
+                .as_ref()
+                .map_or_else(String::new, |reason| format!(" · {reason}"));
+            rows.push(Row::action(
+                format!("{} · {} vị trí{reason}", name, resource.occurrences.len()),
+                Action::CatalogImage(resource.key),
+            ));
+        }
+        if rows.is_empty() {
+            rows.push(Row::text("Tập này không có ảnh (0). Esc: Trở về."));
+        }
+        return rows;
+    }
     match mode {
+        Mode::UnavailableImage(key) => {
+            if let Some(resource) = browser
+                .image_catalog
+                .as_ref()
+                .and_then(|catalog| catalog.entries.get(key.0))
+            {
+                info(
+                    &mut rows,
+                    resource
+                        .unavailable
+                        .as_deref()
+                        .unwrap_or("Nguồn ảnh không khả dụng."),
+                    width,
+                );
+            }
+        }
         Mode::Tree => {
             for id in tree(browser) {
                 let entry = &outline.entries[id.0];

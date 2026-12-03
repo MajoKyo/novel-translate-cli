@@ -7,6 +7,7 @@ mod cover_images;
 mod diagnostics;
 mod error;
 pub mod image_actions;
+pub mod image_viewer;
 mod import_commands;
 mod input;
 mod navigation;

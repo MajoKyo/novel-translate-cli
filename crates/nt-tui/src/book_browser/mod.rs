@@ -3,6 +3,9 @@ mod content;
 mod render;
 #[cfg(test)]
 pub(crate) mod tests;
+#[cfg(test)]
+#[path = "../image_viewer/browser_tests.rs"]
+mod viewer_tests;
 
 use crate::book_reading::*;
 use crate::image_actions::{ImageAction, ImageSelection};
@@ -57,6 +60,7 @@ pub(crate) enum Mode {
     Read(BookEntryId),
     Images(Option<BookEntryId>),
     Image(BookImageId),
+    UnavailableImage(crate::image_viewer::CatalogImageKey),
     Uses(BookImageId),
     Issues,
     Issue(usize),
@@ -74,6 +78,7 @@ struct Place {
     issue_page: usize,
     tree: Option<BookEntryId>,
     tree_focus: bool,
+    cover_focus: bool,
     more_entry: Option<BookEntryId>,
     source: Option<BookSourceLocation>,
     image_use: Option<BookImageUseId>,
@@ -98,6 +103,7 @@ impl Default for Place {
             issue_page: 0,
             tree: None,
             tree_focus: true,
+            cover_focus: false,
             more_entry: None,
             source: None,
             image_use: None,
@@ -112,6 +118,10 @@ pub(crate) enum Action {
     Images(Option<BookEntryId>),
     Image(BookImageId),
     ImageUse(BookImageUseId),
+    CatalogImage(crate::image_viewer::CatalogImageKey),
+    Cover,
+    NextImage,
+    PreviousImage,
     Uses(BookImageId),
     Occurrence(BookImageUseId),
     Issues,
@@ -134,6 +144,8 @@ pub(crate) struct Browser {
     workspace: Option<BookWorkspace>,
     volume: Option<VolumeId>,
     pub outline: Option<Arc<BookOutline>>,
+    image_catalog: Option<Arc<crate::image_viewer::ImageCatalog>>,
+    image_catalog_error: Option<BookError>,
     page: Option<BookReadPage>,
     issues: Option<BookIssuePage>,
     place: Place,
@@ -168,6 +180,102 @@ impl Browser {
         })
     }
 
+    pub(crate) fn set_image_catalog(&mut self, catalog: Arc<crate::image_viewer::ImageCatalog>) {
+        if self.context() == Some(&catalog.context)
+            && catalog
+                .entries
+                .iter()
+                .enumerate()
+                .all(|(index, entry)| entry.key.0 == index)
+            && catalog
+                .cover
+                .is_none_or(|key| key.0 < catalog.entries.len())
+        {
+            self.image_catalog = Some(catalog);
+            self.image_catalog_error = None;
+        }
+    }
+
+    pub(crate) fn expects(&self, request: &Request) -> bool {
+        self.pending.as_ref() == Some(request)
+    }
+
+    pub(crate) fn image_catalog_failed(&mut self, error: BookError) {
+        self.image_catalog = None;
+        self.image_catalog_error = None;
+        self.image_catalog_error = Some(error);
+    }
+
+    fn image_count(&self) -> usize {
+        self.image_catalog.as_ref().map_or_else(
+            || {
+                self.outline
+                    .as_ref()
+                    .map_or(0, |outline| outline.images.len())
+            },
+            |catalog| catalog.entries.len(),
+        )
+    }
+
+    fn has_cover_control(&self) -> bool {
+        self.image_catalog
+            .as_ref()
+            .and_then(|catalog| catalog.cover)
+            .is_some()
+    }
+
+    fn viewer_frame(&self) -> Option<crate::image_viewer::ViewerFrame> {
+        let catalog = self
+            .image_catalog
+            .as_ref()
+            .filter(|catalog| self.context() == Some(&catalog.context))?;
+        let index = match self.place.mode {
+            Mode::Image(image) => catalog
+                .entries
+                .iter()
+                .position(|entry| entry.image == Some(image))?,
+            Mode::UnavailableImage(key) => key.0,
+            _ => return None,
+        };
+        let resource = catalog.entries.get(index)?.clone();
+        let mut status = self
+            .cover_status
+            .replace("Bìa:", "Ảnh:")
+            .replace("ảnh bìa", "ảnh");
+        if status.contains("không hợp lệ hoặc đã thay đổi") {
+            status.push_str(" Kiểm tra nguồn và quyền đọc ảnh.");
+        }
+        Some(crate::image_viewer::ViewerFrame {
+            index,
+            total: catalog.entries.len(),
+            resource,
+            occurrence: self.place.image_use,
+            status,
+            notice: self.status.clone(),
+            title: self.title.clone(),
+        })
+    }
+
+    pub(crate) fn image_resolution(&self) -> Option<crate::BookCoverResolution> {
+        let frame = self.viewer_frame()?;
+        Some(frame.resource.resolution(self.context()?))
+    }
+
+    pub(crate) fn image_viewport(
+        &self,
+        area: ratatui::layout::Rect,
+    ) -> Option<crate::cover_images::ViewportRect> {
+        if self.viewer_frame().is_some() {
+            crate::image_viewer::viewport(area)
+        } else {
+            cover_viewport(
+                area,
+                self.context().is_some(),
+                self.effective_mode(area.width),
+            )
+        }
+    }
+
     fn remember(&mut self) {
         if let Some(context) = self.context().cloned() {
             self.remembered.retain(|(key, _, _)| key != &context);
@@ -184,6 +292,8 @@ impl Browser {
         self.workspace = Some(workspace);
         self.volume = None;
         self.outline = None;
+        self.image_catalog = None;
+        self.image_catalog_error = None;
         self.page = None;
         self.issues = None;
         self.menu = None;
@@ -227,6 +337,8 @@ impl Browser {
         self.back.clear();
         self.expanded.clear();
         self.outline = None;
+        self.image_catalog = None;
+        self.image_catalog_error = None;
         self.page = None;
         self.issues = None;
         self.menu = None;
@@ -414,6 +526,7 @@ impl Browser {
         self.place.cursor = 0;
         self.place.scroll = 0;
         self.place.tree_focus = mode == Mode::Tree;
+        self.place.cover_focus = false;
         self.place.more_entry = None;
     }
 
@@ -486,6 +599,8 @@ impl Browser {
                 self.pending = None;
                 self.error = None;
                 self.outline = None;
+                self.image_catalog = None;
+                self.image_catalog_error = None;
                 self.page = None;
                 self.issues = None;
                 self.catalog_ready = false;
@@ -503,6 +618,54 @@ impl Browser {
                 self.place.anchor = offset;
             }
             Action::Images(entry) => self.push(Mode::Images(entry)),
+            Action::Cover => {
+                if let Some(key) = self
+                    .image_catalog
+                    .as_ref()
+                    .and_then(|catalog| catalog.cover)
+                {
+                    self.place.cover_focus = true;
+                    self.place.tree_focus = false;
+                    return self.action(Action::CatalogImage(key));
+                }
+            }
+            Action::CatalogImage(key) => {
+                if let Some(resource) = self
+                    .image_catalog
+                    .as_ref()
+                    .and_then(|catalog| catalog.entries.get(key.0))
+                    .filter(|item| item.key == key)
+                {
+                    let mode = resource
+                        .image
+                        .map_or(Mode::UnavailableImage(key), Mode::Image);
+                    self.push(mode);
+                    self.place.image_use = None;
+                }
+            }
+            Action::NextImage | Action::PreviousImage => {
+                if let Some(frame) = self.viewer_frame() {
+                    let next = if matches!(action, Action::NextImage) {
+                        frame
+                            .index
+                            .saturating_add(1)
+                            .min(frame.total.saturating_sub(1))
+                    } else {
+                        frame.index.saturating_sub(1)
+                    };
+                    if next != frame.index {
+                        let resource = &self
+                            .image_catalog
+                            .as_ref()
+                            .expect("viewer has catalog")
+                            .entries[next];
+                        self.place.mode = resource
+                            .image
+                            .map_or(Mode::UnavailableImage(resource.key), Mode::Image);
+                        self.place.image_use = None;
+                    }
+                }
+            }
             Action::Image(image) => {
                 self.push(Mode::Image(image));
                 self.place.image_use = None;
