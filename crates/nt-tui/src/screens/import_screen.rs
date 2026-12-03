@@ -231,6 +231,9 @@ impl ImportScreen {
                 {
                     self.cover_controller
                         .set_resolution(ctx.clone(), resolution.clone());
+                } else {
+                    self.cover_controller
+                        .clear_resolution_for_pending(Some(context));
                 }
             }
             self.browser

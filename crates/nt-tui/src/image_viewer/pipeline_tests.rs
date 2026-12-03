@@ -332,6 +332,7 @@ fn decode_emitted_sixel(bytes: &[u8]) -> DecodedSixel {
     assert!(width > 0 && height > 0, "non-empty Sixel raster");
 
     let mut raster = SixelRaster::new(width, height);
+    let mut terminated = false;
 
     while cursor < bytes.len() {
         match bytes[cursor] {
@@ -382,6 +383,7 @@ fn decode_emitted_sixel(bytes: &[u8]) -> DecodedSixel {
                     "complete Sixel string terminator"
                 );
                 cursor += 2;
+                terminated = true;
                 break;
             }
             pattern if (0x3f..=0x7e).contains(&pattern) => {
@@ -391,6 +393,7 @@ fn decode_emitted_sixel(bytes: &[u8]) -> DecodedSixel {
             other => panic!("unexpected Sixel byte {other:#04x} at {cursor}"),
         }
     }
+    assert!(terminated, "missing Sixel string terminator");
     assert_eq!(cursor, bytes.len(), "all Sixel bytes were consumed");
     DecodedSixel {
         width,
@@ -415,4 +418,24 @@ fn is_sixel_paint(bytes: &[u8], cursor: usize) -> bool {
     bytes
         .get(cursor)
         .is_some_and(|byte| (0x3f..=0x7e).contains(byte) || matches!(*byte, b'!' | b'$' | b'-'))
+}
+
+#[test]
+fn sixel_pixel_oracle_rejects_missing_string_terminator() {
+    let complete = b"\x1bPq\"1;1;1;1#0;2;100;0;0#0@\x1b\\";
+    let decoded = decode_emitted_sixel(complete);
+    assert_eq!((decoded.width, decoded.height), (1, 1));
+    assert_eq!(decoded.pixels, vec![Some((100, 0, 0))]);
+    let mut trailing_data = complete.to_vec();
+    trailing_data.push(b'?');
+    for malformed in [
+        &complete[..complete.len() - 2],
+        &complete[..complete.len() - 1],
+        trailing_data.as_slice(),
+    ] {
+        assert!(
+            std::panic::catch_unwind(|| decode_emitted_sixel(malformed)).is_err(),
+            "pixel oracle accepted a missing/truncated string terminator or trailing data"
+        );
+    }
 }
