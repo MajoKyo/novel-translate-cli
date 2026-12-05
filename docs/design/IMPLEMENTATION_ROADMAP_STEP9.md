@@ -1,11 +1,11 @@
 # BƯỚC 9 — IMPLEMENTATION ROADMAP & AI CODING PLAN
 
-> Lịch thực thi cập nhật 12/11/2026: Phase 01 đã nghiệm thu Windows và merge; Phase 02–09 dùng [kế hoạch chat song song v2](../roadmap/PARALLEL_EXECUTION.md), [dependency/checkpoint](../roadmap/PARALLEL_TASKS.json) và [PLAN](../../PLAN.md). Các milestone dưới đây giữ phạm vi nghiệm thu; task được mở sớm bằng checkpoint đã duyệt, không phải chờ toàn phase trước.
+> Xem [roadmap](../roadmap/ROADMAP.md) cho điều kiện mở từng task và nghiệm thu milestone. Quy trình vận hành hiện tại nằm trong [bản đồ tài liệu](../README.md).
 
 **Dự án:** `novel-translate-cli`  
-**Phiên bản:** 2.0 — lịch thực thi song song  
+**Phiên bản thiết kế** 2.0
 **Ngày:** 12/11/2026  
-**Trạng thái:** M0-r03 và M1-r01 đã B Đạt trong phạm vi Windows; Phase 01 đã merge. Phase 02–09 chưa triển khai; trạng thái review kế hoạch song song v2 theo [PLAN](../../PLAN.md).
+Kết quả của từng checkpoint có trong PLAN nội bộ và receipt của đúng candidate.
 **Tiền đề:** [Bước 1](ARCHITECTURE_OVERVIEW.md), [Bước 2](SUBSYSTEM_ARCHITECTURE.md), [Bước 3](RUST_PROJECT_ARCHITECTURE.md), [Bước 4](MODULE_DESIGN_STEP4.md), [Bước 5](TECHNICAL_FOUNDATION_STEP5.md), [Bước 6](DATA_ARCHITECTURE_STEP6.md), [Bước 7](WORKFLOW_STATE_MACHINE_STEP7.md), [Bước 8](UI_UX_DESIGN_STEP8.md).
 
 > **Phạm vi:** Thiết kế cách chuyển hệ thống đặc tả thành phần mềm Rust qua những giai đoạn có thể kiểm thử. Các lựa chọn kỹ thuật còn mở ở Bước 4–8 không tự động trở thành quyết định đã chốt chỉ vì chúng được nêu trong roadmap.
@@ -103,14 +103,15 @@ novel-translate-cli/
 │
 ├── docs/
 │   ├── spec/              # Đặc tả và 36 quyết định hiện có
-│   ├── desgin/            # Thiết kế Bước 1–9 và SQL nháp hiện có
+│   ├── design/            # Thiết kế Bước 1–9 và SQL nháp hiện có
+│   ├── workflows/
+│   │   ├── DEVELOPMENT.md
+│   │   ├── GIT.md
+│   │   └── templates/
+│   │       ├── HANDOFF.md
+│   │       └── REVIEW.md
 │   ├── roadmap/
 │   │   ├── ROADMAP.md
-│   │   ├── REVIEW_WORKFLOW.md
-│   │   ├── templates/
-│   │   │   ├── TASK_HANDOFF.md
-│   │   │   ├── TASK_REVIEW.md
-│   │   │   └── PHASE_REVIEW.md
 │   │   ├── phases/
 │   │   │   ├── PHASE-00.md
 │   │   │   ├── PHASE-01.md
@@ -127,7 +128,7 @@ novel-translate-cli/
     └── acceptance/
 ```
 
-Các tài liệu nguồn nằm ở `docs/spec/` và `docs/desgin/`. Đã có [roadmap](../roadmap/ROADMAP.md), [ADR-001](../decisions/ADR-001.md), [ADR-008](../decisions/ADR-008.md) và [PLAN.md](../../PLAN.md); các ADR khác và cây ứng dụng Rust vẫn là mục tiêu triển khai. `apps/novel-translate/` là thư mục app đã thống nhất trong ADR-008, phát hành executable `novel-translate-cli` theo [Quyết định 34](../spec/DESIGN_DECISIONS_36.md#decision-34).
+Các tài liệu nguồn nằm ở `docs/spec/` và `docs/design/`. Đã có [roadmap](../roadmap/ROADMAP.md), [ADR-001](../decisions/ADR-001.md), [ADR-008](../decisions/ADR-008.md) và `PLAN.md` nội bộ; các ADR khác và cây ứng dụng Rust vẫn là mục tiêu triển khai. `apps/novel-translate/` là thư mục app đã thống nhất trong ADR-008, phát hành executable `novel-translate-cli` theo [Quyết định 34](../spec/DESIGN_DECISIONS_36.md#decision-34).
 
 ### 2.2. Phân chia trách nhiệm
 
@@ -136,15 +137,15 @@ Các tài liệu nguồn nằm ở `docs/spec/` và `docs/desgin/`. Đã có [ro
 | `AGENTS.md` | Quy tắc bất biến và quy trình AI coding agent phải tuân thủ | AI Agent |
 | `PLAN.md` | Trạng thái, nhiệm vụ và kế hoạch thực thi hiện hành | AI Agent + developer |
 | `docs/roadmap/ROADMAP.md` | Tổng quan phase, milestone, phụ thuộc và tiến độ | Developer |
-| `docs/roadmap/REVIEW_WORKFLOW.md` | Quy trình triển khai, review độc lập, xử lý findings và nghiệm thu | Model A + model B + developer |
-| `docs/roadmap/templates/` | Mẫu bàn giao A, review task B và review phase B | Model A + model B |
+| `docs/workflows/DEVELOPMENT.md` | Thực hiện, regression, review độc lập và escalation | A, B và Owner |
+| `docs/workflows/templates/` | Mẫu bàn giao và review cho task, checkpoint và milestone | A và B |
 | `docs/roadmap/phases/PHASE-XX.md` | Phân rã công việc một giai đoạn | AI Agent |
 | `docs/decisions/ADR-XXX.md` | Quyết định kỹ thuật, lý do, đánh đổi, hệ quả | Developer + AI Agent |
 | `tests/` | Bằng chứng implementation đúng contract | Developer + CI |
 
 **Không dùng `AGENTS.md` thay `PLAN.md`, hoặc ngược lại.** `AGENTS.md` là luật triển khai; `PLAN.md` là nhiệm vụ hiện hành.
 
-AI nhận việc từ [AGENTS.md](../../AGENTS.md) → [PLAN.md](../../PLAN.md) và [quy trình hai model](../roadmap/REVIEW_WORKFLOW.md) → task/phase và tài liệu tham chiếu. Model A triển khai, kiểm thử, tự review và bàn giao Chờ review; model B khác kiểm tra độc lập, ghi kết luận riêng. A sửa, B kiểm lại; đủ bằng chứng và B Đạt mới đóng task. PLAN trung tâm chỉ do A điều phối cập nhật từ báo cáo từng chat phase. Mỗi chat A tự gọi reviewer gpt-6.1-sol / max khác model/phiên theo REVIEW_WORKFLOW. Các hướng đã thống nhất nằm trong ADR, không cần hỏi lại khi hoàn thiện lựa chọn kỹ thuật thông thường.
+A đọc [AGENTS](../../AGENTS.md), PLAN nội bộ, thẻ phase và các nguồn được tham chiếu. A và B bàn giao quyền thao tác tại root theo [quy trình review](../workflows/DEVELOPMENT.md).
 
 ---
 
@@ -214,11 +215,11 @@ Khi viết `PHASE-XX.md`, chia từng gói thành task theo thao tác. Ví dụ 
 
 ### Phase 00 — Architecture Decisions & Preparation
 
-**Kế hoạch chi tiết:** [PHASE-00.md](../roadmap/phases/PHASE-00.md), theo cấu trúc 16 mục; [M0-r03 đã B Đạt](../roadmap/evidence/phase-00/M0.review-r03.md) trong phạm vi Windows. Các quyết định dành cho consumer tương lai giữ trạng thái mở/hoãn như ADR và ROADMAP.
+**Kế hoạch chi tiết:** [PHASE-00.md](../roadmap/phases/PHASE-00.md), theo cấu trúc 16 mục; M0-r03 đã B Đạt (‘phase-00/M0.review-r03.md’ trong evidence) trong phạm vi Windows. Các quyết định dành cho consumer tương lai giữ trạng thái mở/hoãn như ADR và ROADMAP.
 
 **Mục tiêu:** Giải quyết các quyết định có ảnh hưởng đến tính đúng đắn hoặc khả năng triển khai các slice đầu tiên.
 
-Các ADR chốt theo consumer. Nền ADR-001/008 cho M0-01 đã được nghiệm thu trong [M0-r03](../roadmap/evidence/phase-00/M0.review-r03.md), và consumer Phase 01 đã qua [M1-r01 trên Windows](../roadmap/evidence/phase-01/M1.review-r01.md). Bảng dưới giữ lịch sử mốc cần trước; những phần mở của storage, IPC, provider và export vẫn phải chốt tại task sử dụng:
+Các ADR chốt theo consumer. Nền ADR-001/008 cho M0-01 đã được nghiệm thu trong M0-r03 (‘phase-00/M0.review-r03.md’ trong evidence), và consumer Phase 01 đã qua M1-r01 trên Windows (‘phase-01/M1.review-r01.md’ trong evidence). Bảng dưới giữ lịch sử mốc cần trước; những phần mở của storage, IPC, provider và export vẫn phải chốt tại task sử dụng:
 
 | ADR | Quyết định | Căn cứ cần đối chiếu | Cần trước |
 |---|---|---|---|
@@ -241,7 +242,7 @@ Các ADR chốt theo consumer. Nền ADR-001/008 cho M0-01 đã được nghiệ
 
 **Kế hoạch chi tiết:** [PHASE-01.md — bản mẫu theo cấu trúc 16 mục](../roadmap/phases/PHASE-01.md).
 
-Bản mẫu đã được dùng để viết [đủ Phase 00–09 và bảng truy vết yêu cầu](../roadmap/ROADMAP.md). Phase 01 đã hoàn thành theo [review M1-r01 trên Windows](../roadmap/evidence/phase-01/M1.review-r01.md), PR đã merge; Phase 02–09 chưa triển khai. Việc nhận đúng merge tree và kiểm Linux/WSL còn theo phạm vi ghi trong [PLAN](../../PLAN.md).
+Bản mẫu đã được dùng để viết [đủ Phase 00–09 và bảng truy vết yêu cầu](../roadmap/ROADMAP.md). Phase 01 đã hoàn thành theo review M1-r01 trên Windows (‘phase-01/M1.review-r01.md’ trong evidence), PR đã merge; Phase 02–09 chưa triển khai. Việc nhận đúng merge tree và kiểm Linux/WSL còn theo phạm vi ghi trong `PLAN.md` nội bộ.
 
 **Công việc:**
 
@@ -468,7 +469,7 @@ Ví dụ **Phase 02** không thể chỉ ghi “Implement EPUB Import”; cần 
 | Non-goals | Không được triển khai |
 | Dependencies | Task/đầu ra/phiên bản đã review; checkpoint đã công bố khi nhận ngoài phase |
 | Shared Contract | Dữ liệu vào/ra, lỗi, invariant, version và owner |
-| Ownership | File/module được sửa, worktree/branch riêng và người giữ shared files |
+| Ownership | Phạm vi thay đổi, branch của PR và người giữ lượt tại root |
 | Parallel Tasks | Task có thể chạy cùng và điều kiện mở |
 | Isolated Checks | AC/test riêng cùng oracle và ca lỗi |
 | Integration / Checkpoint | Bên nhận, ca chạy lại, checkpoint 1–3 task; B Đạt thì commit/push ngay |
@@ -583,7 +584,7 @@ Mỗi contract mới phải có consumer và nhu cầu thật. Không tạo abst
 
 Không khóa sớm toàn bộ hàng trăm task cho cả Phase 00–09.
 
-Theo yêu cầu ngày 06/11/2026, đã viết [kế hoạch chi tiết cho cả 10 phase](../roadmap/ROADMAP.md). Đây là phân rã ban đầu để rà soát và giao việc; trước mỗi task vẫn đối chiếu đầu ra dependency đã công bố, ADR và các thay đổi contract rồi cập nhật task bị ảnh hưởng theo lịch song song; cổng cuối phase giữ đủ điều kiện nghiệm thu. Viết chi tiết không đồng nghĩa khóa cứng cách triển khai hoặc đánh dấu task hoàn thành.
+Theo yêu cầu ngày 06/11/2026, đã viết [kế hoạch chi tiết cho cả 10 phase](../roadmap/ROADMAP.md). Đây là phân rã ban đầu để rà soát và giao việc; trước mỗi task vẫn đối chiếu đầu ra dependency đã công bố, ADR và các thay đổi contract rồi cập nhật task bị ảnh hưởng theo graph phụ thuộc; cổng cuối phase giữ đủ điều kiện nghiệm thu. Viết chi tiết không đồng nghĩa khóa cứng cách triển khai hoặc đánh dấu task hoàn thành.
 
 | Mức | Độ chi tiết |
 |---|---|
@@ -600,17 +601,17 @@ Khi một vertical slice cho thấy giới hạn schema/contract, có thể cậ
 
 | Tài liệu | Vai trò |
 |---|---|
-| `IMPLEMENTATION_STRATEGY.md` | Phương pháp triển khai/đánh đổi |
+| [DEVELOPMENT.md](../workflows/DEVELOPMENT.md) | Phạm vi thực hiện và xử lý quyết định |
 | `docs/roadmap/ROADMAP.md` | Phase, milestone, dependencies |
 | `AGENTS.md` | Rà soát và bổ sung quy tắc triển khai vào file hiện có |
 | `PLAN.md` | Kế hoạch và trạng thái hiện hành, vai tiếp theo và bản đang review |
-| [REVIEW_WORKFLOW.md](../roadmap/REVIEW_WORKFLOW.md) | Phân vai A/B, candidate, vòng sửa/review và cổng nghiệm thu |
-| [TASK_HANDOFF](../roadmap/templates/TASK_HANDOFF.md), [TASK_REVIEW](../roadmap/templates/TASK_REVIEW.md), [PHASE_REVIEW](../roadmap/templates/PHASE_REVIEW.md) | Mẫu báo cáo riêng cho bàn giao A, review task B và review phase B |
+| [DEVELOPMENT.md](../workflows/DEVELOPMENT.md) | Phân vai A/B, candidate, vòng sửa/review và cổng nghiệm thu |
+| [Handoff](../workflows/templates/HANDOFF.md), [Review](../workflows/templates/REVIEW.md) | Báo cáo độc lập của A và B, gồm phạm vi tích hợp khi cần |
 | `docs/roadmap/phases/PHASE-XX.md` | Kế hoạch phase và điều kiện nghiệm thu có review độc lập |
 | `docs/decisions/ADR-XXX.md` | Quyết định kỹ thuật |
-| `DEFINITION_OF_DONE.md` | Quy tắc nghiệm thu task/phase |
+| [Cổng hoàn thành](../workflows/DEVELOPMENT.md#điều-kiện-hoàn-thành) | Điều kiện hoàn thành task, checkpoint và phase |
 
-**Tài liệu này là bản thiết kế Bước 9.** Đã có [ROADMAP.md và kế hoạch Phase 00–09](../roadmap/ROADMAP.md), gồm dependency, UI, bảng truy vết 36 quyết định và task/AC/kiểm thử của từng phase. [PLAN.md](../../PLAN.md) đã nhận M0/M1 Đạt trên Windows và PR Phase 01 đã merge; kế hoạch tiếp theo là Phase 02–09 theo task/checkpoint v2. [AGENTS.md](../../AGENTS.md) và quy trình review đã đồng bộ vai chat/điều phối. ADR/spec tiếp tục giữ quyết định đã duyệt; code các phase sau chưa được thực hiện trong lượt kế hoạch này.
+**Tài liệu này là bản thiết kế Bước 9.** Đã có [ROADMAP.md và kế hoạch Phase 00–09](../roadmap/ROADMAP.md), gồm dependency, UI, bảng truy vết 36 quyết định và task/AC/kiểm thử của từng phase. `PLAN.md` nội bộ đã nhận M0/M1 Đạt trên Windows và PR Phase 01 đã merge; kế hoạch tiếp theo là Phase 02–09 theo task/checkpoint v2. [AGENTS.md](../../AGENTS.md) và quy trình review đã đồng bộ vai chat/điều phối. ADR/spec tiếp tục giữ quyết định đã duyệt; code các phase sau chưa được thực hiện trong lượt kế hoạch này.
 
 ---
 
@@ -626,7 +627,7 @@ Khi một vertical slice cho thấy giới hạn schema/contract, có thể cậ
 | 6 | Tạo PLAN.md | Có kế hoạch hiện hành |
 | 7 | Bắt đầu coding | Triển khai từng task với acceptance/DoD |
 
-M1 đã Đạt và merge. [Lịch song song v2 và lộ trình bỏ Go đã B r04 Đạt](../roadmap/evidence/planning/P02-P09-parallel-v2.review-r04.md). Bước tiếp là người dùng giao chat P02 và P09 chuẩn bị; điều phối xác minh nền và cấp worktree/inputs/ownership trước code. Các phase còn lại mở theo task dependency. Mỗi checkpoint 1–3 task Đạt được commit/push ngay, sau đó điều phối merge và hậu kiểm theo [quy trình hiện hành](../roadmap/MERGE_WORKFLOW.md); cổng cuối vẫn giữ DoD đầy đủ.
+Tra [roadmap](../roadmap/ROADMAP.md) và [quy trình thực hiện](../workflows/DEVELOPMENT.md) khi nhận việc. Lịch và số liệu trong bản thiết kế này ghi bối cảnh khi soạn.
 
 ---
 
@@ -642,8 +643,8 @@ Nó phải trả lời:
 
 Định hướng là **Vertical Slice và kiểm chứng luồng cốt lõi từ sớm**, không triển khai tất cả bảng SQLite, Domain hoặc TUI trong một lần.
 
-**Trạng thái hiện hành:** M0-r03 và M1-r01 đã B Đạt trên Windows; Phase 01 đã merge. Kế hoạch Phase 02–09 có lịch song song v2 và checkpoint công bố sớm; verdict kế hoạch và bước nhận việc nằm tại [PLAN](../../PLAN.md). Phase 02–09 chưa triển khai. Quyết định mở và kiểm chứng consumer tương lai vẫn phải hoàn thành trước task phụ thuộc.
+Các decision và nghĩa vụ của consumer vẫn phải được xác minh trên đúng candidate trước khi nhận đầu vào. Trạng thái hiện hành ghi tại PLAN nội bộ.
 
 ## Bổ sung chuyển hết sang Rust — 12/11/2026
 
-Mỗi checkpoint rà phần Go liên quan và dọn theo capability Rust đã kiểm, caller đã chuyển và allowlist được cấp. Theo [PLAN §8](../../PLAN.md#go-retirement-plan), lượt dọn nhỏ có kiểm chứng sau xóa, B review và commit/push ngay; phần còn cần có owner/task/mốc xử lý. Sau M9 còn GO-FINAL bắt buộc để build/test/chạy/đóng gói trên môi trường không cần Go, kèm artifact mới và review đúng candidate. Giữ lịch sử Go và dữ liệu người dùng.
+Đối chiếu parity và caller tại những mốc của phase. Sau M9, [GO-FINAL](../roadmap/ROADMAP.md#go-retirement-plan) cần build, test, chạy, đóng gói trong môi trường sạch không có Go, checksum mới và review độc lập. Owner quyết định phát hành.

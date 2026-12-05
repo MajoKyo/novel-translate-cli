@@ -168,6 +168,10 @@ Esc/hủy giữ input, focus và workspace hiện hành; lỗi chooser/quyền c
 
 **Phải phân biệt:** `Translate Selected` và `Translate to End`; chế độ `Story` và `All Text`; phần dịch và phần giữ nguyên. Phần giữ nguyên không tự được đánh dấu đã dịch/đạt Review. Chọn chương không tự gửi AI.
 
+<a id="volume-images-layout"></a>
+
+**Khi chọn tập.** Bìa nằm ở trên trái của khung chi tiết. Từ 120 cột, đọc metadata ở bên phải bìa, sau đó duyệt chương. Ở 80×24, bìa thu vào khung trên trái, metadata và cây chương vẫn đến được bằng bàn phím. Enter trên bìa mở trình xem ảnh trong terminal. Nút **Ảnh toàn tập (N)** dẫn tới danh sách chọn ảnh. Xem một ảnh rồi Esc trở lại đúng hàng hoặc vị trí đọc. [Hợp đồng màn chi tiết](../spec/TUI_CLI_SPEC.md#volume-terminal-images) · [Ca nghiệm thu và thiết kế các trường hợp lỗi](../roadmap/phases/PHASE-02.md#p02-terminal-images)
+
 ### 4.3. Tasks — Tác vụ
 
 **Mục tiêu:** Điều khiển và quan sát một tác vụ AI đang hoạt động, những tác vụ khác đang chờ và ngân sách.

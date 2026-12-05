@@ -479,14 +479,14 @@ Go đã có nhiều thành phần tương ứng: phạm vi chạy, snapshot skil
 Tài liệu này xác lập ranh giới Dịch và request nhiều block theo ngân sách cho bản Rust. Hợp đồng đã chốt ngày **04/11/2026** tại mục 11 và đặc tả dữ liệu là căn cứ triển khai. Giữ đường chạy Go hoạt động đến khi phần thay thế đạt yêu cầu. Workspace Rust có schema 1, bảo toàn dữ liệu và nâng cấp về sau, không cần chuyển dữ liệu test cũ.
 
 - [Đặc tả EPUB đầu vào và chia lượt](EPUB_INPUT_SPEC.md).
-- [Runner và payload hiện có](../../internal/translation/engine/runner.go).
-- [Nạp skill](../../internal/translation/skills/loader.go) và [chọn nội dung prompt](../../internal/translation/skills/prompt.go).
-- [Ngữ cảnh đã được chấp nhận](../../internal/translation/continuity/context.go).
-- [Adapter model và ghi usage](../../internal/translation/model/adapter.go).
-- [Hợp đồng đầu ra](../../internal/translation/model/contracts.go).
-- [Generation và commit](../../internal/translation/state/store.go).
-- [Bản thảo theo chương và khôi phục](../../internal/translation/revision/edit.go).
-- [Sự kiện tiến độ](../../internal/translation/progress/events.go).
+- [Runner và payload hiện có](https://github.com/MajoKyo/novel-translate-cli/blob/eea1d7fbf5b1d537b69becdeea6960bf5790289e/internal/translation/engine/runner.go).
+- [Nạp skill](https://github.com/MajoKyo/novel-translate-cli/blob/eea1d7fbf5b1d537b69becdeea6960bf5790289e/internal/translation/skills/loader.go) và [chọn nội dung prompt](https://github.com/MajoKyo/novel-translate-cli/blob/eea1d7fbf5b1d537b69becdeea6960bf5790289e/internal/translation/skills/prompt.go).
+- [Ngữ cảnh đã được chấp nhận](https://github.com/MajoKyo/novel-translate-cli/blob/eea1d7fbf5b1d537b69becdeea6960bf5790289e/internal/translation/continuity/context.go).
+- [Adapter model và ghi usage](https://github.com/MajoKyo/novel-translate-cli/blob/eea1d7fbf5b1d537b69becdeea6960bf5790289e/internal/translation/model/adapter.go).
+- [Hợp đồng đầu ra](https://github.com/MajoKyo/novel-translate-cli/blob/eea1d7fbf5b1d537b69becdeea6960bf5790289e/internal/translation/model/contracts.go).
+- [Generation và commit](https://github.com/MajoKyo/novel-translate-cli/blob/eea1d7fbf5b1d537b69becdeea6960bf5790289e/internal/translation/state/store.go).
+- [Bản thảo theo chương và khôi phục](https://github.com/MajoKyo/novel-translate-cli/blob/eea1d7fbf5b1d537b69becdeea6960bf5790289e/internal/translation/revision/edit.go).
+- [Sự kiện tiến độ](https://github.com/MajoKyo/novel-translate-cli/blob/eea1d7fbf5b1d537b69becdeea6960bf5790289e/internal/translation/progress/events.go).
 
 ## 11. Hợp đồng đã chốt ngày 04/11/2026
 

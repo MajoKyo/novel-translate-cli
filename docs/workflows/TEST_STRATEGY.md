@@ -75,8 +75,10 @@ Lệnh format/lint và version tool ghi trong handoff A. Đây chỉ là project
 
 ## 6. Cô lập môi trường và khi nào được kết luận
 
+Giữ oracle, log duy nhất và fixture cần tái hiện theo [chính sách lưu bằng chứng](GIT.md#checkpoint-cleanup). Tách chúng khỏi dữ liệu tổng hợp một lần trước khi teardown.
+
 Sau bước chuẩn bị compiler/dependency, test tự động chạy `--offline` và trong harness không có adapter network. Không dùng API key, credential store thật, provider/model trả phí, Internet, sleep ngẫu nhiên, workspace thật hoặc file EPUB thật. Nếu cần kiểm chứng thủ công với terminal, tách kết quả khỏi automated test.
 
-Theo quyết định hiện hành tại ADR-001, target chạy native trước là Windows `x86_64-pc-windows-msvc`; kiểm build/test native Linux đang hoãn và phải có lượt bằng chứng riêng trước khi tuyên bố hỗ trợ Linux.
+Ghi riêng Windows MSVC và Linux GNU. [Rust CI](../../.github/workflows/rust-ci.yml) chạy cả hai. Các giới hạn của spike Windows và kết quả cũ chỉ áp dụng cho đúng candidate. Kiểm đúng môi trường khi tuyên bố hỗ trợ một nền tảng.
 
 Một task chỉ được báo đạt testcase khi test thực sự được phát hiện/chạy, assertion bao phủ oracle và candidate khớp báo cáo. Kiểm tài liệu/link cho T05 không được trình bày thành test ứng dụng; thiết kế fixture cũng không chứng minh parser/DB/terminal đã hoạt động. Ca chưa có implementation giữ trạng thái “kế hoạch cho task tương ứng/chưa chạy”.

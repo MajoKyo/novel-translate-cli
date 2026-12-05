@@ -294,7 +294,7 @@ Ngày 07/11/2026, [ADR-001](../decisions/ADR-001.md) ghi hướng Rust stable c�
 | [**Bước 8**](UI_UX_DESIGN_STEP8.md) | TUI/CLI UI & UX Design |
 | [**Bước 9**](IMPLEMENTATION_ROADMAP_STEP9.md) | Implementation Roadmap & AI Coding Plan |
 
-Bước 9 gắn các mục TD với ADR và phase cần dùng quyết định đó. Trạng thái của từng lựa chọn kỹ thuật theo mục 13 và ADR tương ứng; nhiệm vụ thực thi hiện hành ở [PLAN.md](../../PLAN.md).
+Bước 9 gắn các mục TD với ADR và phase cần dùng quyết định đó. Trạng thái của từng lựa chọn kỹ thuật theo mục 13 và ADR tương ứng; nhiệm vụ thực thi hiện hành ở `PLAN.md` nội bộ.
 
 ---
 

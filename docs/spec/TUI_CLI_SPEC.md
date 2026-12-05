@@ -162,6 +162,10 @@ Từ **80×24**, danh sách mở sang chi tiết theo chiều dọc. Từ **120 
 
 Ngoài ô nhập, dùng `/` tìm, `f` lọc, `e` mở editor, `p` tạm dừng và `r` tiếp tục khi thao tác có hiệu lực. Trong editor, `Ctrl+S` lưu revision sửa tay và bảo vệ bản nền. Các nút tương ứng luôn dùng được qua bàn phím. Mũi tên, Tab, Enter, Space, Esc và F1 giữ hành vi đã chốt theo vùng focus. Trở lại từ editor giữ đúng thẻ Review.
 
+<a id="volume-terminal-images"></a>
+
+**Chi tiết tập · bổ sung Phase 02.** Khi mở một tập, vẽ ảnh bìa ở góc trên bên trái của vùng chi tiết, vừa khung và giữ tỷ lệ ở 80×24 và từ 120 cột. Enter trên bìa mở ảnh. **Ảnh toàn tập (N)** cho chọn tài nguyên và xem hình ngay trong terminal, kể cả ảnh ngoài chương. Trong trình xem dùng ←/→ duyệt ảnh, Esc trả đúng nơi mở. Bìa thiếu, ảnh lỗi hoặc terminal thiếu đồ họa có lý do và người dùng vẫn duyệt được tập. Nghiệm thu ảnh thật và fallback theo [Phase 02 §18](../roadmap/phases/PHASE-02.md#p02-terminal-images).
+
 ### 8.3. Liên kết và yêu cầu triển khai
 
 Kích thước từng control, màu, wrapping, xử lý tín hiệu terminal và mã kết nối core là công việc triển khai theo tám màn, quy tắc bàn phím, dữ liệu và quyền chạy đã chốt. Các thao tác bắt đầu/thoát có control dùng được bằng bàn phím và tuân theo lưu tiến độ.
