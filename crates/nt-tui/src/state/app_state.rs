@@ -138,6 +138,17 @@ impl AppState {
         self.scroll_offsets[self.current_screen.index()] = offset;
     }
 
+    pub(crate) fn scroll_lines(&mut self, down: bool, lines: u16) -> bool {
+        let before = self.scroll_offset();
+        let next = if down {
+            before.saturating_add(lines).min(self.scroll_limit)
+        } else {
+            before.saturating_sub(lines)
+        };
+        self.scroll_offsets[self.current_screen.index()] = next;
+        next != before
+    }
+
     pub(crate) fn open_help(&mut self) {
         self.help_open = true;
     }

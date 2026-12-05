@@ -208,6 +208,28 @@ pub(crate) fn hit(
         .find_map(|(control, rect, _)| contains(rect).then_some(control))
 }
 
+pub(crate) fn preview_contains(
+    area: Rect,
+    state: &AppState,
+    form: &InputForm,
+    x: u16,
+    y: u16,
+) -> bool {
+    let Some(layout) = layout(area, state, form) else {
+        return false;
+    };
+    if form.text.is_some() {
+        return false;
+    }
+    let content = Rect::new(
+        layout.inner.x,
+        layout.inner.y,
+        layout.inner.width,
+        layout.inner.height.saturating_sub(3),
+    );
+    content.contains((x, y).into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

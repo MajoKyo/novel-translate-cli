@@ -5,6 +5,7 @@ use std::thread;
 
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use nt_application::workspace::{WorkspaceError, WorkspaceMetadata};
+use ratatui::buffer::CellWidth;
 
 use crate::input::EventLayer;
 use crate::{FolderPickerError, WorkspaceCommands};
@@ -335,6 +336,7 @@ impl WorkspaceForm {
         };
         match page_row {
             0 if in_button(column, op.browse()) => self.choose(op),
+            0 if in_cancel_button(column, op.browse()) => self.dismiss(),
             1 if self.path.is_some() && in_button(column, op.verb()) => self.submit(op),
             _ => return false,
         }
@@ -464,7 +466,10 @@ impl WorkspaceFormSnapshot {
                 )
             }
             FormStatus::Editing(operation) | FormStatus::Failed { operation, .. } => {
-                let mut body = button(operation.browse(), self.control == FormControl::Choose);
+                let mut body = format!(
+                    "{}  [Hủy]",
+                    button(operation.browse(), self.control == FormControl::Choose)
+                );
                 if self.path.is_some() {
                     body.push_str(&format!(
                         "\n{}",
@@ -587,7 +592,13 @@ fn button(label: &str, focused: bool) -> String {
 }
 
 fn in_button(column: u16, label: &str) -> bool {
-    usize::from(column) < label.chars().count() + 4
+    column < label.cell_width().saturating_add(4)
+}
+
+fn in_cancel_button(column: u16, browse_label: &str) -> bool {
+    let start = browse_label.cell_width().saturating_add(6);
+    let end = start.saturating_add("[Hủy]".cell_width());
+    column >= start && column < end
 }
 
 fn active_workspace_message(workspace: Option<&WorkspaceMetadata>) -> String {

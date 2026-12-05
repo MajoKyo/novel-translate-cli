@@ -32,6 +32,8 @@ pub(crate) struct BrowserFrame {
     cover_panel: Option<CoverPanel>,
     viewer: Option<crate::image_viewer::ViewerFrame>,
     image_count: Option<usize>,
+    has_cover: bool,
+    volume_count: usize,
     cover_focus: bool,
 }
 
@@ -145,8 +147,50 @@ fn button_rects(
     output
 }
 
+fn volume_button_rects(area: Rect, volume_count: usize) -> Vec<(Rect, Action, &'static str)> {
+    if volume_count <= 1 || area.width < 80 {
+        return Vec::new();
+    }
+    let next_label = "[Tập ▶]";
+    let prev_label = "[◀ Tập]";
+    let next_w = next_label.cell_width();
+    let prev_w = prev_label.cell_width();
+    let y = area.y + 1;
+    let next_x = area.right().saturating_sub(next_w);
+    let prev_x = next_x.saturating_sub(prev_w + 1);
+    vec![
+        (
+            Rect::new(prev_x, y, prev_w, 1),
+            Action::PreviousVolume,
+            prev_label,
+        ),
+        (
+            Rect::new(next_x, y, next_w, 1),
+            Action::NextVolume,
+            next_label,
+        ),
+    ]
+}
+
+fn footer_action_rects(area: Rect, footer_text: &str) -> Vec<(Rect, Action)> {
+    let footer = layout(area).5;
+    let mut actions = vec![(
+        Rect::new(footer.right().saturating_sub(9), footer.y, 9, 1),
+        Action::Exit,
+    )];
+    let visible = fitted(footer_text, footer.width.saturating_sub(9));
+    for (label, action) in [("Esc Lùi", Action::Back), ("F1 Giúp", Action::Help)] {
+        if let Some(offset) = visible.find(label) {
+            let start = footer.x.saturating_add(visible[..offset].cell_width());
+            actions.push((Rect::new(start, footer.y, label.cell_width(), 1), action));
+        }
+    }
+    actions
+}
+
 impl Browser {
     pub fn frame(&mut self, area: Rect) -> BrowserFrame {
+        self.area_width = area.width;
         if let Some(viewer) = self.viewer_frame() {
             return BrowserFrame {
                 ready: true,
@@ -166,10 +210,12 @@ impl Browser {
                 cover_panel: None,
                 viewer: Some(viewer),
                 image_count: Some(self.image_count()),
+                has_cover: false,
+                volume_count: self.volume_count,
                 cover_focus: false,
             };
         }
-        let (_, _, body, _, detail, _) = layout(area);
+        let (_, _, body, tree, detail, _) = layout(area);
         let mode = if area.width >= 120 && self.place.mode == Mode::Tree {
             self.place.tree.map_or(Mode::Tree, Mode::Entry)
         } else {
@@ -177,6 +223,7 @@ impl Browser {
         };
         let target = if area.width < 120 { body } else { detail };
         let detail_inner = Block::default().borders(Borders::ALL).inner(target);
+        let tree_inner = Block::default().borders(Borders::ALL).inner(tree);
         let ready = self.context().is_some();
         let cover_vp = cover_viewport(area, ready, mode);
         let list_y_offset = cover_vp.map_or(0, |vp| vp.height());
@@ -184,6 +231,11 @@ impl Browser {
         let rows = content::rows(self, width, mode);
         let resized = self.width != width;
         let height = usize::from(detail_inner.height.saturating_sub(list_y_offset)).max(1);
+        let tree_height = if area.width >= 120 {
+            usize::from(tree_inner.height).max(1)
+        } else {
+            height
+        };
         if resized && matches!(self.place.mode, Mode::Read(_)) {
             self.place.cursor = rows
                 .iter()
@@ -202,7 +254,10 @@ impl Browser {
             .iter()
             .position(|id| Some(*id) == self.place.tree)
             .unwrap_or(0);
-        self.place.tree_scroll = self.place.tree_scroll.min(ids.len().saturating_sub(height));
+        self.place.tree_scroll = self
+            .place
+            .tree_scroll
+            .min(ids.len().saturating_sub(tree_height));
         if self.place.mode == Mode::Tree && area.width < 120 {
             self.place.cursor = tree_selected;
         }
@@ -258,21 +313,26 @@ impl Browser {
             Mode::More => "Thao tác khác".into(),
         };
         let in_tree = self.place.tree_focus && area.width >= 120 || self.place.mode == Mode::Tree;
+        let pane_height = if in_tree && area.width >= 120 {
+            tree_height
+        } else {
+            height
+        };
         let (scroll, total) = if in_tree {
             (self.place.tree_scroll, ids.len())
         } else {
             (self.place.scroll, rows.len())
         };
-        let page_hint = match (scroll > 0, scroll < total.saturating_sub(height)) {
+        let page_hint = match (scroll > 0, scroll < total.saturating_sub(pane_height)) {
             (true, true) => " · PgUp/PgDn Cuộn",
             (true, false) => " · PgUp Cuộn",
             (false, true) => " · PgDn Cuộn",
             (false, false) => "",
         };
         let selection_visible = if in_tree {
-            (scroll..scroll.saturating_add(height)).contains(&tree_selected) && !ids.is_empty()
+            (scroll..scroll.saturating_add(pane_height)).contains(&tree_selected) && !ids.is_empty()
         } else {
-            (scroll..scroll.saturating_add(height)).contains(&self.place.cursor)
+            (scroll..scroll.saturating_add(pane_height)).contains(&self.place.cursor)
                 && rows
                     .get(self.place.cursor)
                     .is_some_and(|row| row.action.is_some())
@@ -375,8 +435,67 @@ impl Browser {
                 .image_catalog
                 .as_ref()
                 .map(|catalog| catalog.entries.len()),
+            has_cover: self.has_cover_control(),
+            volume_count: self.volume_count,
             cover_focus: self.place.cover_focus,
         }
+    }
+
+    pub fn scroll_wheel(&mut self, area: Rect, x: u16, y: u16, down: bool) -> bool {
+        const WHEEL_LINES: usize = 3;
+        if area.width < 80 || area.height < 24 || self.viewer_frame().is_some() {
+            return false;
+        }
+        let frame = self.frame(area);
+        let (_, _, body, tree, detail, _) = layout(area);
+        let step = |current: usize, max: usize| {
+            if down {
+                current.saturating_add(WHEEL_LINES).min(max)
+            } else {
+                current.saturating_sub(WHEEL_LINES)
+            }
+        };
+        if area.width >= 120 {
+            let tree_inner = Block::default().borders(Borders::ALL).inner(tree);
+            if tree_inner.contains((x, y).into()) {
+                let tree_height = usize::from(tree_inner.height).max(1);
+                let max_scroll = frame.tree.len().saturating_sub(tree_height);
+                let next = step(self.place.tree_scroll, max_scroll);
+                let changed = next != self.place.tree_scroll;
+                self.place.tree_scroll = next;
+                return changed;
+            }
+        }
+        let target = if area.width < 120 { body } else { detail };
+        let inner = Block::default().borders(Borders::ALL).inner(target);
+        let list_offset = frame.cover_panel.as_ref().map_or(0, |p| p.list_y_offset);
+        let list_rect = Rect::new(
+            inner.x,
+            inner.y.saturating_add(list_offset),
+            inner.width,
+            inner.height.saturating_sub(list_offset),
+        );
+        if list_rect.contains((x, y).into()) {
+            let list_height = usize::from(list_rect.height).max(1);
+            let max_scroll = frame.rows.len().saturating_sub(list_height);
+            if self.place.mode == Mode::Tree && area.width < 120 {
+                let next = step(self.place.tree_scroll, max_scroll);
+                let changed = next != self.place.tree_scroll;
+                self.place.tree_scroll = next;
+                return changed;
+            }
+            let next = step(self.place.scroll, max_scroll);
+            let changed = next != self.place.scroll;
+            self.place.scroll = next;
+            if changed
+                && matches!(self.place.mode, Mode::Read(_))
+                && let Some(row) = frame.rows.get(next)
+            {
+                self.place.anchor = row.unit;
+            }
+            return changed;
+        }
+        false
     }
 
     pub fn key(&mut self, key: KeyEvent, area: Rect) -> Option<Effect> {
@@ -439,15 +558,24 @@ impl Browser {
             }
         }
         let detail_offset = frame.cover_panel.as_ref().map_or(0, |p| p.list_y_offset);
+        let in_tree = self.place.tree_focus && area.width >= 120 || self.place.mode == Mode::Tree;
+        let pane_rect = if in_tree && area.width >= 120 {
+            layout(area).3
+        } else {
+            layout(area).4
+        };
+        let pane_offset = if in_tree && area.width >= 120 {
+            0
+        } else {
+            detail_offset
+        };
         let height = usize::from(
-            layout(area)
-                .4
+            pane_rect
                 .height
                 .saturating_sub(2)
-                .saturating_sub(detail_offset),
+                .saturating_sub(pane_offset),
         )
         .max(1);
-        let in_tree = self.place.tree_focus && area.width >= 120 || self.place.mode == Mode::Tree;
         match key.code {
             KeyCode::Char('c' | 'C') if self.has_cover_control() && frame.cover_panel.is_some() => {
                 self.place.cover_focus = true;
@@ -603,15 +731,22 @@ impl BrowserFrame {
         if let Some(viewer) = &self.viewer {
             return viewer.hit(area, x, y);
         }
-        if self.cover_panel.is_some()
+        if self.has_cover
+            && self.cover_panel.is_some()
             && let Some(vp) = cover_viewport(area, self.ready, Mode::Tree)
             && Rect::new(vp.x(), vp.y(), vp.width(), vp.height()).contains((x, y).into())
         {
             return Some(Action::Cover);
         }
-        let footer = layout(area).5;
-        if Rect::new(footer.right().saturating_sub(9), footer.y, 9, 1).contains((x, y).into()) {
-            return Some(Action::Exit);
+        for (rect, action, _) in volume_button_rects(area, self.volume_count) {
+            if rect.contains((x, y).into()) {
+                return Some(action);
+            }
+        }
+        for (rect, action) in footer_action_rects(area, &self.footer) {
+            if rect.contains((x, y).into()) {
+                return Some(action);
+            }
         }
         for (rect, action, _) in button_rects(area, self.ready, self.image_count) {
             if rect.contains((x, y).into()) {
@@ -664,8 +799,16 @@ impl BrowserFrame {
         Paragraph::new("Novel Translate")
             .block(Block::default().borders(Borders::BOTTOM))
             .render(header, buffer);
-        Paragraph::new(fitted(&self.title, area.width))
-            .render(Rect::new(area.x, area.y + 1, area.width, 1), buffer);
+        let title_width = if self.volume_count > 1 && area.width >= 80 {
+            area.width.saturating_sub(16)
+        } else {
+            area.width
+        };
+        Paragraph::new(fitted(&self.title, title_width))
+            .render(Rect::new(area.x, area.y + 1, title_width, 1), buffer);
+        for (rect, _, label) in volume_button_rects(area, self.volume_count) {
+            Paragraph::new(label).render(rect, buffer);
+        }
         Paragraph::new(fitted(&self.summary, area.width))
             .render(Rect::new(area.x, area.y + 3, area.width, 1), buffer);
         let (_, notice, body, tree, detail, footer) = layout(area);

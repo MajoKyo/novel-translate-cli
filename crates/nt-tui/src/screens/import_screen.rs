@@ -56,6 +56,7 @@ pub(crate) struct ImportScreen {
     browser_enabled: bool,
     browser_area: Rect,
     leave_browser_focus: bool,
+    browser_help: bool,
     browser_quit: bool,
     recent_import: Option<VolumeId>,
     image_actions: ImageController,
@@ -176,6 +177,8 @@ impl ImportScreen {
                 self.notice = "Đang đọc lại nguồn đã lưu…".into();
             }
             Effect::LeaveFocus => self.leave_browser_focus = true,
+            Effect::Help => self.browser_help = true,
+            Effect::ShiftVolume(forward) => self.shift_volume(forward),
             Effect::Shutdown => self.browser_quit = true,
         }
     }
@@ -187,6 +190,7 @@ impl ImportScreen {
         }
         self.browser.status = self.notice.clone();
         self.browser.cover_status = self.cover_controller.status_line();
+        self.browser.volume_count = self.catalog.len();
         Some(self.browser.frame(area))
     }
 
@@ -275,8 +279,19 @@ impl ImportScreen {
         true
     }
 
+    pub(crate) fn scroll_browser(&mut self, area: Rect, x: u16, y: u16, down: bool) -> bool {
+        if !self.browser_enabled || self.screen != Screen::VolumesAndChapters || self.editing {
+            return false;
+        }
+        self.browser.volume_count = self.catalog.len();
+        self.browser.scroll_wheel(area, x, y, down)
+    }
+
     pub(crate) fn take_browser_leave(&mut self) -> bool {
         std::mem::take(&mut self.leave_browser_focus)
+    }
+    pub(crate) fn take_browser_help(&mut self) -> bool {
+        std::mem::take(&mut self.browser_help)
     }
     pub(crate) fn take_browser_quit(&mut self) -> bool {
         std::mem::take(&mut self.browser_quit)
@@ -310,6 +325,7 @@ impl ImportScreen {
             browser_enabled,
             browser_area: Rect::new(0, 0, 80, 24),
             leave_browser_focus: false,
+            browser_help: false,
             browser_quit: false,
             recent_import: None,
             image_actions: ImageController::default(),

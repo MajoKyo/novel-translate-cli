@@ -49,6 +49,8 @@ pub(crate) enum Effect {
     Import,
     ReloadCatalog,
     LeaveFocus,
+    Help,
+    ShiftVolume(bool),
     Shutdown,
     Image(ImageSelection, ImageAction),
 }
@@ -134,6 +136,9 @@ pub(crate) enum Action {
     Previous,
     Import,
     Exit,
+    Help,
+    PreviousVolume,
+    NextVolume,
     Select(usize),
     Activate(usize),
     ImageAction(ImageAction),
@@ -157,6 +162,8 @@ pub(crate) struct Browser {
     serial: u64,
     catalog_ready: bool,
     width: u16,
+    area_width: u16,
+    pub volume_count: usize,
     pub title: String,
     pub notice: String,
     pub status: String,
@@ -578,6 +585,9 @@ impl Browser {
                 action,
                 Action::Import
                     | Action::Exit
+                    | Action::Help
+                    | Action::PreviousVolume
+                    | Action::NextVolume
                     | Action::Retry
                     | Action::Back
                     | Action::Select(_)
@@ -594,6 +604,9 @@ impl Browser {
             }
             Action::Import => return Effect::Import,
             Action::Exit => return Effect::Shutdown,
+            Action::Help => return Effect::Help,
+            Action::PreviousVolume => return Effect::ShiftVolume(false),
+            Action::NextVolume => return Effect::ShiftVolume(true),
             Action::Retry => {
                 self.remember();
                 self.pending = None;
@@ -607,6 +620,7 @@ impl Browser {
                 return Effect::ReloadCatalog;
             }
             Action::Entry(entry) => {
+                self.place.cover_focus = false;
                 self.place.tree = Some(entry);
                 self.expanded.insert(entry);
                 self.push(Mode::Entry(entry));
@@ -730,6 +744,9 @@ impl Browser {
                 }
             }
             Action::Back => {
+                if self.place.mode == Mode::Tree && self.back.is_empty() {
+                    return Effect::LeaveFocus;
+                }
                 self.pending = None;
                 self.error = None;
                 self.notice.clear();
@@ -775,12 +792,15 @@ impl Browser {
                 _ => {}
             },
             Action::Select(index) | Action::Activate(index) => {
-                let rows = content::rows(self, self.width.max(1), self.place.mode);
+                let mode = self.effective_mode(self.area_width);
+                let rows = content::rows(self, self.width.max(1), mode);
                 let Some(row) = rows.get(index) else {
                     return Effect::None;
                 };
+                self.place.cover_focus = false;
+                self.place.tree_focus = false;
                 self.place.cursor = index;
-                if matches!(self.place.mode, Mode::Read(_)) {
+                if matches!(mode, Mode::Read(_)) {
                     self.place.anchor = row.unit;
                 }
                 if matches!(action, Action::Activate(_))

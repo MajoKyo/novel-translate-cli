@@ -644,30 +644,10 @@ impl WindowsInputReader {
                     self.mouse_left_down = false;
                     Some(Event::FocusLost)
                 }
-                InputRecord::MouseEvent(mouse)
-                    if mouse.event_flags == EventFlags::PressOrRelease =>
-                {
-                    let left = mouse.button_state.left_button();
-                    let was_down = std::mem::replace(&mut self.mouse_left_down, left);
-                    let just_pressed = left && !was_down;
-                    if just_pressed
-                        && !mouse
-                            .control_key_state
-                            .has_state(CONTROL_PRESSED | ALT_PRESSED | SHIFT_PRESSED)
-                        && mouse.mouse_position.x >= 0
-                        && mouse.mouse_position.y >= 0
-                    {
-                        Some(Event::Mouse(MouseEvent {
-                            kind: MouseEventKind::Down(MouseButton::Left),
-                            column: mouse.mouse_position.x as u16,
-                            row: mouse.mouse_position.y as u16,
-                            modifiers: KeyModifiers::NONE,
-                        }))
-                    } else {
-                        None
-                    }
+                InputRecord::MouseEvent(mouse) => {
+                    map_windows_mouse_event(&mut self.mouse_left_down, mouse)
                 }
-                InputRecord::MouseEvent(_) | InputRecord::MenuEvent(_) => None,
+                InputRecord::MenuEvent(_) => None,
             };
             if event.is_some() {
                 return Ok(event);
@@ -707,6 +687,85 @@ unsafe extern "system" {
 fn is_virtual_key_down(virtual_key: u16) -> bool {
     // The high bit reports the key's current down state. The low bit is deliberately ignored.
     unsafe { GetAsyncKeyState(virtual_key as i32) & i16::MIN != 0 }
+}
+
+fn map_windows_mouse_event(
+    left_down: &mut bool,
+    mouse: crossterm_winapi::MouseEvent,
+) -> Option<Event> {
+    map_mouse_record(
+        left_down,
+        mouse.event_flags,
+        mouse.button_state.left_button(),
+        mouse.button_state.scroll_up(),
+        mouse.button_state.scroll_down(),
+        mouse.control_key_state.has_state(SHIFT_PRESSED),
+        mouse
+            .control_key_state
+            .has_state(CONTROL_PRESSED | ALT_PRESSED),
+        mouse.mouse_position.x,
+        mouse.mouse_position.y,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn map_mouse_record(
+    left_down: &mut bool,
+    event_flags: EventFlags,
+    left_button: bool,
+    scroll_up: bool,
+    scroll_down: bool,
+    shift_pressed: bool,
+    ctrl_or_alt_pressed: bool,
+    x: i16,
+    y: i16,
+) -> Option<Event> {
+    if x < 0 || y < 0 {
+        if matches!(
+            event_flags,
+            EventFlags::PressOrRelease | EventFlags::DoubleClick
+        ) {
+            *left_down = left_button;
+        }
+        return None;
+    }
+    let column = x as u16;
+    let row = y as u16;
+    match event_flags {
+        EventFlags::PressOrRelease | EventFlags::DoubleClick => {
+            let was_down = std::mem::replace(left_down, left_button);
+            let just_pressed = left_button && !was_down;
+            if just_pressed && !shift_pressed && !ctrl_or_alt_pressed {
+                Some(Event::Mouse(MouseEvent {
+                    kind: MouseEventKind::Down(MouseButton::Left),
+                    column,
+                    row,
+                    modifiers: KeyModifiers::NONE,
+                }))
+            } else {
+                None
+            }
+        }
+        EventFlags::MouseWheeled if !ctrl_or_alt_pressed => {
+            let kind = if scroll_up {
+                MouseEventKind::ScrollUp
+            } else if scroll_down {
+                MouseEventKind::ScrollDown
+            } else {
+                return None;
+            };
+            Some(Event::Mouse(MouseEvent {
+                kind,
+                column,
+                row,
+                modifiers: KeyModifiers::NONE,
+            }))
+        }
+        EventFlags::MouseWheeled
+        | EventFlags::MouseMoved
+        | EventFlags::MouseHwheeled
+        | EventFlags::Unknown => None,
+    }
 }
 
 #[cfg(test)]
@@ -1110,6 +1169,191 @@ mod tests {
                     .is_none()
             );
         }
+    }
+
+    #[test]
+    fn mouse_record_maps_single_press_double_click_and_wheel_while_ignoring_hold_and_mods() {
+        use super::map_mouse_record;
+        use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+        let mut left_down = false;
+
+        // Fresh left press emits one Down(Left).
+        let press = map_mouse_record(
+            &mut left_down,
+            super::EventFlags::PressOrRelease,
+            true,
+            false,
+            false,
+            false,
+            false,
+            12,
+            7,
+        );
+        assert_eq!(
+            press,
+            Some(Event::Mouse(MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column: 12,
+                row: 7,
+                modifiers: KeyModifiers::NONE,
+            }))
+        );
+        assert!(left_down);
+
+        // Held button does not emit a duplicate click.
+        assert_eq!(
+            map_mouse_record(
+                &mut left_down,
+                super::EventFlags::PressOrRelease,
+                true,
+                false,
+                false,
+                false,
+                false,
+                12,
+                7,
+            ),
+            None
+        );
+
+        // Release clears left_down and emits nothing.
+        assert_eq!(
+            map_mouse_record(
+                &mut left_down,
+                super::EventFlags::PressOrRelease,
+                false,
+                false,
+                false,
+                false,
+                false,
+                12,
+                7,
+            ),
+            None
+        );
+        assert!(!left_down);
+
+        // DoubleClick after release maps as one normal left click.
+        let dbl = map_mouse_record(
+            &mut left_down,
+            super::EventFlags::DoubleClick,
+            true,
+            false,
+            false,
+            false,
+            false,
+            12,
+            7,
+        );
+        assert_eq!(
+            dbl,
+            Some(Event::Mouse(MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column: 12,
+                row: 7,
+                modifiers: KeyModifiers::NONE,
+            }))
+        );
+
+        // Modified click or negative coords ignored.
+        left_down = false;
+        assert_eq!(
+            map_mouse_record(
+                &mut left_down,
+                super::EventFlags::PressOrRelease,
+                true,
+                false,
+                false,
+                true,
+                false,
+                12,
+                7,
+            ),
+            None
+        );
+        left_down = false;
+        assert_eq!(
+            map_mouse_record(
+                &mut left_down,
+                super::EventFlags::PressOrRelease,
+                true,
+                false,
+                false,
+                false,
+                false,
+                -1,
+                7,
+            ),
+            None
+        );
+
+        // Wheel up and down preserve coordinates and ignore Ctrl/Alt-modified wheel.
+        assert_eq!(
+            map_mouse_record(
+                &mut left_down,
+                super::EventFlags::MouseWheeled,
+                false,
+                true,
+                false,
+                false,
+                false,
+                40,
+                15,
+            ),
+            Some(Event::Mouse(MouseEvent {
+                kind: MouseEventKind::ScrollUp,
+                column: 40,
+                row: 15,
+                modifiers: KeyModifiers::NONE,
+            }))
+        );
+        assert_eq!(
+            map_mouse_record(
+                &mut left_down,
+                super::EventFlags::MouseWheeled,
+                false,
+                false,
+                true,
+                false,
+                false,
+                40,
+                15,
+            ),
+            Some(Event::Mouse(MouseEvent {
+                kind: MouseEventKind::ScrollDown,
+                column: 40,
+                row: 15,
+                modifiers: KeyModifiers::NONE,
+            }))
+        );
+        assert_eq!(
+            map_mouse_record(
+                &mut left_down,
+                super::EventFlags::MouseWheeled,
+                false,
+                false,
+                true,
+                false,
+                true,
+                40,
+                15,
+            ),
+            None
+        );
+        assert_eq!(
+            map_mouse_record(
+                &mut left_down,
+                super::EventFlags::MouseMoved,
+                false,
+                false,
+                false,
+                false,
+                false,
+                40,
+                15,
+            ),
+            None
+        );
     }
 }
 

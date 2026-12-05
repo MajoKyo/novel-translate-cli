@@ -277,68 +277,185 @@ fn run_shell_with_driver_and_workspace<D: TerminalDriver>(
                 redraw_needed = true;
                 continue;
             }
-            if let Event::Mouse(mouse) = &event
-                && mouse.kind == MouseEventKind::Down(MouseButton::Left)
-            {
-                if imports_visible
-                    && controls_focused
-                    && !state.help_open()
-                    && state.terminal_size_supported()
-                    && imports.click_browser(area, mouse.column, mouse.row)
-                {
-                    if imports.take_browser_quit() {
-                        return Ok(());
+            if let Event::Mouse(mouse) = &event {
+                if !state.terminal_size_supported() {
+                    continue;
+                }
+                if state.help_open() {
+                    if mouse.kind == MouseEventKind::Down(MouseButton::Left)
+                        && crate::rendering::help_close_hit(area, mouse.column, mouse.row)
+                    {
+                        state.close_help();
+                        redraw_needed = true;
                     }
-                    state.focus_workspace();
-                    redraw_needed = true;
                     continue;
                 }
-                if imports_visible
-                    && controls_focused
-                    && let Some(form) = imports.input_form()
-                    && let Some(control) = crate::rendering::input_form::hit(
-                        area,
-                        &state,
-                        &form,
-                        mouse.column,
-                        mouse.row,
-                    )
-                    && imports.click_input(control)
-                {
-                    state.focus_workspace();
-                    redraw_needed = true;
-                    continue;
-                }
-                // The edit panel covers the old workspace/picker controls.
-                if imports_visible && controls_focused && imports.input_form().is_some() {
-                    continue;
-                }
-                let workspace_clicked = workspace_visible
-                    && crate::rendering::workspace_control_position(
-                        area,
-                        &state,
-                        mouse.column,
-                        mouse.row,
-                    )
-                    .is_some_and(|(row, column)| {
-                        row.checked_sub(u16::from(imports_visible))
-                            .is_some_and(|row| workspace_form.click(row, column))
-                    });
-                if workspace_clicked {
-                    state.focus_workspace();
-                    state.set_scroll_offset(0);
-                    state.set_scroll_anchor_byte(0);
-                    redraw_needed = true;
-                    continue;
-                }
-                if imports_visible
-                    && crate::rendering::picker_hit(area, &state, mouse.column, mouse.row)
-                {
-                    state.focus_workspace();
-                    workspace_form.focus_import();
-                    imports.open_picker();
-                    redraw_needed = true;
-                    continue;
+                match mouse.kind {
+                    MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
+                        let down = mouse.kind == MouseEventKind::ScrollDown;
+                        if browser_frame.is_some() {
+                            if imports.scroll_browser(area, mouse.column, mouse.row, down) {
+                                redraw_needed = true;
+                            }
+                        } else if imports_visible
+                            && controls_focused
+                            && let Some(form) = imports.input_form()
+                        {
+                            if crate::rendering::input_form::preview_contains(
+                                area,
+                                &state,
+                                &form,
+                                mouse.column,
+                                mouse.row,
+                            ) && state.scroll_lines(down, 3)
+                            {
+                                crate::rendering::capture_scroll_anchor(&mut state, area, body);
+                                redraw_needed = true;
+                            }
+                        } else if crate::rendering::body_contains(area, mouse.column, mouse.row)
+                            && state.scroll_lines(down, 3)
+                        {
+                            crate::rendering::capture_scroll_anchor(&mut state, area, body);
+                            redraw_needed = true;
+                        }
+                        continue;
+                    }
+                    MouseEventKind::Down(MouseButton::Left) => {
+                        if browser_frame.is_some() {
+                            if imports.click_browser(area, mouse.column, mouse.row) {
+                                if imports.take_browser_quit() {
+                                    return Ok(());
+                                }
+                                if imports.take_browser_help() {
+                                    state.open_help();
+                                } else if imports.take_browser_leave() {
+                                    if state.focus_region() == FocusRegion::Workspace {
+                                        state.cycle_focus(true);
+                                    }
+                                } else {
+                                    state.focus_workspace();
+                                }
+                                redraw_needed = true;
+                            }
+                            continue;
+                        }
+                        if imports_visible
+                            && controls_focused
+                            && let Some(form) = imports.input_form()
+                        {
+                            let editing_before = imports.editing();
+                            if let Some(control) = crate::rendering::input_form::hit(
+                                area,
+                                &state,
+                                &form,
+                                mouse.column,
+                                mouse.row,
+                            ) && imports.click_input(control)
+                            {
+                                state.focus_workspace();
+                                if imports.editing() != editing_before {
+                                    state.set_scroll_offset(0);
+                                    state.set_scroll_anchor_byte(0);
+                                }
+                                redraw_needed = true;
+                            } else if crate::rendering::footer_help_hit(
+                                area,
+                                &state,
+                                Some(&workspace),
+                                imports_visible,
+                                true,
+                                mouse.column,
+                                mouse.row,
+                            ) {
+                                state.open_help();
+                                redraw_needed = true;
+                            }
+                            continue;
+                        }
+                        if overview_form_active {
+                            let form_clicked = workspace_visible
+                                && crate::rendering::workspace_control_position(
+                                    area,
+                                    &state,
+                                    mouse.column,
+                                    mouse.row,
+                                )
+                                .is_some_and(|(row, column)| workspace_form.click(row, column));
+                            if form_clicked {
+                                state.focus_workspace();
+                                state.set_scroll_offset(0);
+                                state.set_scroll_anchor_byte(0);
+                                redraw_needed = true;
+                            } else if crate::rendering::footer_help_hit(
+                                area,
+                                &state,
+                                Some(&workspace),
+                                imports_visible,
+                                false,
+                                mouse.column,
+                                mouse.row,
+                            ) {
+                                state.open_help();
+                                redraw_needed = true;
+                            }
+                            continue;
+                        }
+                        let workspace_clicked = workspace_visible
+                            && crate::rendering::workspace_control_position(
+                                area,
+                                &state,
+                                mouse.column,
+                                mouse.row,
+                            )
+                            .is_some_and(|(row, column)| {
+                                row.checked_sub(u16::from(imports_visible))
+                                    .is_some_and(|row| workspace_form.click(row, column))
+                            });
+                        if workspace_clicked {
+                            state.focus_workspace();
+                            state.set_scroll_offset(0);
+                            state.set_scroll_anchor_byte(0);
+                            redraw_needed = true;
+                            continue;
+                        }
+                        if imports_visible
+                            && crate::rendering::picker_hit(area, &state, mouse.column, mouse.row)
+                        {
+                            state.focus_workspace();
+                            workspace_form.focus_import();
+                            imports.open_picker();
+                            redraw_needed = true;
+                            continue;
+                        }
+                        if let Some(screen) =
+                            crate::rendering::navigation_hit(area, &state, mouse.column, mouse.row)
+                        {
+                            let previous_screen = state.current_screen();
+                            state.navigate_to(screen);
+                            if screen != previous_screen {
+                                workspace_form.route_left();
+                                let offset =
+                                    crate::rendering::scroll_offset_for_anchor(area, &state, None);
+                                state.set_scroll_offset(offset);
+                            }
+                            redraw_needed = true;
+                            continue;
+                        }
+                        if crate::rendering::footer_help_hit(
+                            area,
+                            &state,
+                            Some(&workspace),
+                            imports_visible,
+                            false,
+                            mouse.column,
+                            mouse.row,
+                        ) {
+                            state.open_help();
+                            redraw_needed = true;
+                        }
+                        continue;
+                    }
+                    _ => continue,
                 }
             }
             let screen_before_dispatch = state.current_screen();
@@ -819,15 +936,19 @@ fn buffer_text(buffer: &Buffer, area: Rect) -> String {
 mod tests {
     use super::{
         TerminalDriver, TerminalSession, buffer_row_text, buffer_text, render_shell_buffer,
-        render_shell_buffer_with_workspace, run_shell_with_driver, run_with_driver,
-        should_draw_cover_overlay, update_terminal_focus,
+        render_shell_buffer_with_workspace, run_shell_with_driver,
+        run_shell_with_driver_and_workspace, run_with_driver, should_draw_cover_overlay,
+        update_terminal_focus,
     };
     use crate::TuiErrorKind;
     use crate::WorkspaceCommands;
     use crate::input::is_shutdown_request;
     use crate::screens::WorkspaceForm;
     use crate::state::AppState;
-    use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+    use crossterm::event::{
+        Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent,
+        MouseEventKind,
+    };
     use nt_application::workspace::{WorkspaceError, WorkspaceMetadata};
     use ratatui::buffer::CellWidth;
     use ratatui::layout::Rect;
@@ -877,6 +998,7 @@ mod tests {
         error_payload_panics: HashSet<Operation>,
         events: VecDeque<Option<Event>>,
         area_changes_after_reads: VecDeque<Option<Rect>>,
+        render_workspace: bool,
     }
 
     impl FakeTerminal {
@@ -891,7 +1013,13 @@ mod tests {
                 error_payload_panics: HashSet::new(),
                 events: VecDeque::from([Some(key(KeyCode::Char('c'), KeyModifiers::CONTROL))]),
                 area_changes_after_reads: VecDeque::new(),
+                render_workspace: false,
             }
+        }
+
+        fn with_workspace_rendering(mut self) -> Self {
+            self.render_workspace = true;
+            self
         }
 
         fn failing(mut self, operation: Operation) -> Self {
@@ -994,6 +1122,80 @@ mod tests {
             let frame = buffer_text(&buffer, area);
             self.frames.borrow_mut().push(frame.clone());
             self.output.borrow_mut().extend_from_slice(frame.as_bytes());
+            Ok(())
+        }
+        fn draw_shell_with_workspace(
+            &mut self,
+            area: Rect,
+            state: &AppState,
+            workspace: &crate::screens::WorkspaceFormSnapshot,
+        ) -> io::Result<()> {
+            if !self.render_workspace {
+                return self.draw_shell(area, state);
+            }
+            self.perform(Operation::Draw)?;
+            let buffer = render_shell_buffer_with_workspace(area, state, workspace);
+            let frame = buffer_text(&buffer, area);
+            self.frames.borrow_mut().push(frame.clone());
+            self.output.borrow_mut().extend_from_slice(frame.as_bytes());
+            Ok(())
+        }
+        fn draw_shell_with_volumes(
+            &mut self,
+            area: Rect,
+            state: &AppState,
+            workspace: &crate::screens::WorkspaceFormSnapshot,
+            volumes: &str,
+        ) -> io::Result<()> {
+            if !self.render_workspace {
+                return self.draw_shell(area, state);
+            }
+            self.perform(Operation::Draw)?;
+            let mut buffer = ratatui::buffer::Buffer::empty(area);
+            crate::rendering::render_with_volumes(&mut buffer, area, state, workspace, volumes);
+            let frame = buffer_text(&buffer, area);
+            self.frames.borrow_mut().push(frame.clone());
+            self.output.borrow_mut().extend_from_slice(frame.as_bytes());
+            Ok(())
+        }
+        fn draw_shell_with_input(
+            &mut self,
+            area: Rect,
+            state: &AppState,
+            workspace: &crate::screens::WorkspaceFormSnapshot,
+            volumes: &str,
+            form: Option<&crate::rendering::input_form::InputForm>,
+        ) -> io::Result<()> {
+            if !self.render_workspace {
+                return self.draw_shell_with_volumes(area, state, workspace, volumes);
+            }
+            self.perform(Operation::Draw)?;
+            let mut buffer = ratatui::buffer::Buffer::empty(area);
+            crate::rendering::render_with_volumes(&mut buffer, area, state, workspace, volumes);
+            if let Some(form) = form {
+                crate::rendering::input_form::render(&mut buffer, area, state, form);
+            }
+            let frame = buffer_text(&buffer, area);
+            self.frames.borrow_mut().push(frame.clone());
+            self.output.borrow_mut().extend_from_slice(frame.as_bytes());
+            Ok(())
+        }
+        fn draw_book_browser(
+            &mut self,
+            area: Rect,
+            state: &AppState,
+            workspace: &crate::screens::WorkspaceFormSnapshot,
+            frame: &crate::book_browser::BrowserFrame,
+        ) -> io::Result<()> {
+            if !self.render_workspace {
+                return self.draw_shell_with_workspace(area, state, workspace);
+            }
+            self.perform(Operation::Draw)?;
+            let mut buffer = ratatui::buffer::Buffer::empty(area);
+            frame.render(&mut buffer, area, state);
+            let text = buffer_text(&buffer, area);
+            self.frames.borrow_mut().push(text.clone());
+            self.output.borrow_mut().extend_from_slice(text.as_bytes());
             Ok(())
         }
         fn read_event(&mut self) -> io::Result<Event> {
@@ -1812,5 +2014,121 @@ mod tests {
             Ok(value) => value,
             Err(payload) => resume_unwind(payload),
         }
+    }
+
+    fn mouse_click(column: u16, row: u16) -> Event {
+        Event::Mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column,
+            row,
+            modifiers: KeyModifiers::NONE,
+        })
+    }
+
+    fn mouse_wheel(column: u16, row: u16, down: bool) -> Event {
+        Event::Mouse(MouseEvent {
+            kind: if down {
+                MouseEventKind::ScrollDown
+            } else {
+                MouseEventKind::ScrollUp
+            },
+            column,
+            row,
+            modifiers: KeyModifiers::NONE,
+        })
+    }
+
+    #[test]
+    fn tc22_shell_mouse_navigation_help_modal_and_size_guard_work_once_and_block_hidden() {
+        // 120x24 wide layout: navigation sidebar is left (0..34), screen body right (34..120),
+        // footer at row 23.
+        let ws_commands = Arc::new(RenderWorkspaceCommands);
+        let cancel_col = 34 + 1 + "› [Chọn nơi lưu…]".cell_width() + 2 + 1;
+        let fake = FakeTerminal::new()
+            .with_workspace_rendering()
+            .with_size(120, 24)
+            .with_events([
+                // 1) Click [Tạo workspace] in Overview body (inner.y = 7, row 0).
+                mouse_click(38, 7),
+                // 2) While active form is open, clicking Navigation row (row 5 = Tập và chương) is blocked!
+                mouse_click(5, 5),
+                // 3) Click [Hủy] on the active form -> returns to Overview idle without opening route.
+                mouse_click(cancel_col, 7),
+                // 4) Now click Navigation row 5 (Tập và chương) -> opens Tập và chương.
+                mouse_click(5, 5),
+                // 5) Right-click and release events do nothing.
+                Event::Mouse(MouseEvent {
+                    kind: MouseEventKind::Down(MouseButton::Right),
+                    column: 5,
+                    row: 4,
+                    modifiers: KeyModifiers::NONE,
+                }),
+                Event::Mouse(MouseEvent {
+                    kind: MouseEventKind::Up(MouseButton::Left),
+                    column: 5,
+                    row: 4,
+                    modifiers: KeyModifiers::NONE,
+                }),
+                // 6) Click "F1: Trợ giúp" in footer (row 23, cols 50..62) -> opens contextual help.
+                mouse_click(53, 23),
+                // 7) While help is open, clicking Navigation (row 4 = Tổng quan) and wheeling do nothing.
+                mouse_click(5, 4),
+                mouse_wheel(60, 10, true),
+                // 8) Click "Esc: Đóng trợ giúp" on footer (row 23, col 2) -> closes help.
+                mouse_click(2, 23),
+                // 9) Resize below minimum (79x24): clicks & wheel are ignored.
+                Event::Resize(79, 24),
+                mouse_click(5, 4),
+                mouse_wheel(40, 10, true),
+                // 10) Restore 120x24 and exit cleanly.
+                Event::Resize(120, 24),
+                key(KeyCode::Char('c'), KeyModifiers::CONTROL),
+            ]);
+        let frames = fake.frames.clone();
+        assert!(run_shell_with_driver_and_workspace(fake, Some(ws_commands), None, None).is_ok());
+
+        let frames = frames.borrow();
+        // Frame 0: Overview idle.
+        // Frame 1: Create form opened (blocked nav click did not redraw).
+        assert!(frames[1].contains("[Chọn nơi lưu…]"));
+        assert!(frames[1].contains("[Hủy]"));
+        assert!(!frames[1].contains("Chưa có nguồn"));
+        // Frame 2: [Hủy] dismissed form back to Overview idle.
+        assert!(frames[2].contains("[Tạo workspace]"));
+        // Frame 3: Navigation click opened Tập và chương.
+        assert!(frames[3].contains("Chưa có nguồn"));
+        // Frame 4: Footer F1 click opened help (right-click & mouse-up did not redraw).
+        assert!(frames[4].contains("Trợ giúp · Tập và chương"));
+        assert!(frames[4].contains("Esc: Đóng trợ giúp"));
+        // Frame 5: Clicking "Esc: Đóng trợ giúp" closed help (blocked clicks/wheel did not redraw).
+        assert!(!frames[5].contains("Trợ giúp · Tập và chương"));
+        assert!(frames[5].contains("Chưa có nguồn"));
+        // Frame 6: <80x24 showed size warning and ignored clicks; Frame 7 restored Tập và chương.
+        assert!(frames[6].contains("79×24 quá nhỏ"));
+        assert!(frames[7].contains("Chưa có nguồn"));
+    }
+
+    #[test]
+    fn tc22b_shell_body_wheel_scrolls_and_clamps_under_pointer() {
+        let fake = FakeTerminal::new()
+            .with_workspace_rendering()
+            .with_size(80, 24)
+            .with_events([
+                // Click Navigation row for Skills (index 5 -> inside navigation inner.y = 14 + 1 + 5 = 20).
+                mouse_click(5, 20),
+                // Wheel down over navigation (outside body) -> ignored.
+                mouse_wheel(5, 18, true),
+                // Wheel down over body (row 6, col 10) -> scrolls body if scrollable, clamped cleanly.
+                mouse_wheel(10, 6, true),
+                // FocusLost does not break subsequent input.
+                Event::FocusLost,
+                Event::FocusGained,
+                key(KeyCode::Char('c'), KeyModifiers::CONTROL),
+            ]);
+        let frames = fake.frames.clone();
+        assert!(run_shell_with_driver_and_workspace(fake, None, None, None).is_ok());
+        let frames = frames.borrow();
+        assert!(frames[1].contains("Skills và ngữ cảnh"));
+        assert!(frames.last().unwrap().contains("Skills và ngữ cảnh"));
     }
 }

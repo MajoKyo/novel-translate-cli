@@ -97,6 +97,7 @@ impl ViewerFrame {
             (Action::PreviousImage, "[← Trước]"),
             (Action::NextImage, "[→ Tiếp]"),
             (Action::Back, "[Esc Trở về]"),
+            (Action::Help, "[F1 Giúp]"),
         ];
         if let Some(image) = self.resource.image {
             controls.extend([
@@ -187,6 +188,9 @@ impl ViewerFrame {
         };
         Paragraph::new(hint).render(Rect::new(area.x, area.bottom() - 1, area.width, 1), buffer);
         if state.help_open() {
+            let footer = Rect::new(area.x, area.bottom() - 1, area.width, 1);
+            Clear.render(footer, buffer);
+            Paragraph::new("Esc: Đóng trợ giúp · Ctrl+C: Thoát").render(footer, buffer);
             Clear.render(body, buffer);
             Paragraph::new("Xem ảnh EPUB\n\n←/→: ảnh trước/tiếp theo thứ tự toàn tập, giữ ở hai biên.\nEsc: trở về đúng control, hàng và vị trí nguyên tác nơi mở.\nO: mở thư mục chứa ảnh. S: lưu bản sao (hành động riêng).\nU: các vị trí trong nguyên tác. G: đến lần xuất hiện đã chọn.\n\nF1 mở trợ giúp; Esc đóng trợ giúp trước. Ctrl+C thoát ứng dụng.\nẢnh lỗi/terminal thiếu Sixel vẫn cho phép tiến/lùi và trở về.")
                 .wrap(Wrap { trim: false }).block(Block::default().borders(Borders::ALL).title("Trợ giúp ảnh"))
