@@ -132,6 +132,23 @@ impl SnapshotDraft {
         self.budget.remaining_bytes()
     }
 
+    /// Reclaim working-memory budget for eager parser inputs that the caller
+    /// has already dropped after capture, keeping only this draft's live
+    /// records plus `remaining_external_bytes`.
+    pub(crate) fn release_inputs(
+        &mut self,
+        remaining_external_bytes: usize,
+    ) -> Result<(), CodecError> {
+        let mut live = super::super::memory::working(&self.source, remaining_external_bytes)?;
+        live = super::super::memory::working(&self.inventory, live)?;
+        live = super::super::memory::working(&self.source_index, live)?;
+        live = super::super::memory::working(&self.mapping, live)?;
+        live = super::super::memory::working(&self.resources, live)?;
+        live = super::super::memory::working(&self.diagnostics, live)?;
+        self.budget = Budget::new(live)?;
+        Ok(())
+    }
+
     pub(crate) fn reserve_scope_evaluation(&mut self, bytes: usize) -> Result<(), CodecError> {
         self.budget.charge(bytes, 0)
     }

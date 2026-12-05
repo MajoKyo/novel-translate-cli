@@ -151,6 +151,88 @@ pub(crate) fn picker_hit(area: Rect, state: &AppState, column: u16, row: u16) ->
     workspace_control_position(area, state, column, row).is_some_and(|(y, x)| y == 0 && x < width)
 }
 
+pub(crate) fn body_contains(area: Rect, column: u16, row: u16) -> bool {
+    if !terminal_size_supported(area) {
+        return false;
+    }
+    let inner = Block::default()
+        .borders(Borders::ALL)
+        .inner(body_area(area));
+    inner.contains((column, row).into())
+}
+
+pub(crate) fn navigation_hit(
+    area: Rect,
+    state: &AppState,
+    column: u16,
+    row: u16,
+) -> Option<Screen> {
+    if !terminal_size_supported(area) || state.help_open() {
+        return None;
+    }
+    let (_, navigation_area, _, _) = layout_areas(area);
+    let inner = Block::default()
+        .borders(Borders::ALL)
+        .inner(navigation_area);
+    if !inner.contains((column, row).into()) {
+        return None;
+    }
+    Screen::ALL.get(usize::from(row - inner.y)).copied()
+}
+
+pub(crate) fn help_close_hit(area: Rect, column: u16, row: u16) -> bool {
+    if !terminal_size_supported(area) {
+        return false;
+    }
+    let (_, _, _, footer_area) = layout_areas(area);
+    let end = footer_area
+        .x
+        .saturating_add("Esc: Đóng trợ giúp".cell_width())
+        .min(footer_area.right());
+    row == footer_area.y && column >= footer_area.x && column < end
+}
+
+pub(crate) fn footer_help_hit(
+    area: Rect,
+    state: &AppState,
+    workspace: Option<&WorkspaceFormSnapshot>,
+    volumes_visible: bool,
+    input_form_active: bool,
+    column: u16,
+    row: u16,
+) -> bool {
+    if !terminal_size_supported(area) || state.help_open() {
+        return false;
+    }
+    let (_, _, _, footer_area) = layout_areas(area);
+    if row != footer_area.y {
+        return false;
+    }
+    let text = if input_form_active {
+        "Tab chọn ô/nút · Enter kích hoạt · Esc trở về · F1 trợ giúp".to_owned()
+    } else if volumes_visible {
+        footer_text(state, area.width).to_string()
+    } else if state.current_screen() == Screen::Overview {
+        workspace.map_or_else(
+            || footer_text(state, area.width).to_string(),
+            |workspace| workspace.footer_text().to_owned(),
+        )
+    } else {
+        footer_text(state, area.width).to_string()
+    };
+    ["F1: Trợ giúp", "F1 Trợ giúp", "F1 trợ giúp"]
+        .into_iter()
+        .find_map(|label| {
+            let offset = text.find(label)?;
+            let start = footer_area.x.saturating_add(text[..offset].cell_width());
+            let end = start
+                .saturating_add(label.cell_width())
+                .min(footer_area.right());
+            Some(column >= start && column < end)
+        })
+        .unwrap_or(false)
+}
+
 pub(crate) fn capture_scroll_anchor(state: &mut AppState, area: Rect, volumes: Option<&str>) {
     if !terminal_size_supported(area) {
         return;

@@ -472,12 +472,23 @@ fn storage_error(error: ImportWriteError) -> BookError {
 }
 
 fn flow_error(error: ImportFlowError) -> BookError {
+    use novel_translate::import_codec::{CodecError, ResourceFileError, SnapshotStageError};
     match error {
         ImportFlowError::Storage(ImportWriteError::Generation(
             GenerationCommitError::StaleGeneration | GenerationCommitError::OperationConflict,
         ))
         | ImportFlowError::InvalidWorkspace => BookError::Stale,
         ImportFlowError::Capture(CaptureError::PermissionDenied) => BookError::SourcePermission,
+        ImportFlowError::Storage(ImportWriteError::ResourceLimit)
+        | ImportFlowError::Source(
+            nt_application::volume_import::CapturedSourceError::ResourceLimit,
+        )
+        | ImportFlowError::Codec(CodecError::ResourceLimit)
+        | ImportFlowError::Scope(nt_application::source_scope::ScopeError::ResourceLimit)
+        | ImportFlowError::Stage(
+            SnapshotStageError::Codec(CodecError::ResourceLimit)
+            | SnapshotStageError::Resources(ResourceFileError::Codec(CodecError::ResourceLimit)),
+        ) => BookError::ReadLimit,
         ImportFlowError::Archive(_)
         | ImportFlowError::Capture(_)
         | ImportFlowError::Blocked(_)

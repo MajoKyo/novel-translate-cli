@@ -15,8 +15,8 @@ const MAX_DEPTH: usize = 128;
 const MAX_STRING: usize = 32 * 1024 * 1024;
 const MAX_KEY: usize = 128;
 const MAX_FIELDS: usize = 64;
-const OBJECT_BYTES: usize = 1024;
-const ADJACENT_TAG_BYTES: usize = 256;
+const OBJECT_BYTES: usize = 256;
+const ADJACENT_TAG_BYTES: usize = 64;
 
 #[derive(Clone, Copy)]
 pub(super) struct Limits {
@@ -425,7 +425,7 @@ mod tests {
         let expected = vec![Entry::Accepted { position: 42 }; 16];
         let encoded = serde_json::to_vec(&expected).unwrap();
         let limit = Limits {
-            working: BUFFER + 26_000,
+            working: BUFFER + 10_000,
             ..Limits::default()
         };
         assert_eq!(

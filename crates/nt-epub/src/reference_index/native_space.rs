@@ -183,7 +183,11 @@ pub(crate) fn xml_document(
     };
     hold(
         structures
-            .saturating_add(namespace_order_bytes(namespace_markers))
+            .saturating_add(namespace_order_bytes_for_text(
+                text,
+                namespace_markers,
+                internal_entities,
+            ))
             .saturating_add(bytes.saturating_mul(8))
             .saturating_add(16 * 1024),
     )
@@ -199,6 +203,151 @@ fn namespace_order_bytes(declarations: usize) -> usize {
         .saturating_mul(declarations.saturating_add(1))
         .saturating_add(1);
     indices.saturating_mul(8).saturating_add(64)
+}
+
+fn namespace_order_bytes_for_text(
+    text: &str,
+    declarations: usize,
+    internal_entities: bool,
+) -> usize {
+    if declarations == 0 {
+        return namespace_order_bytes(0);
+    }
+    if internal_entities {
+        return namespace_order_bytes(declarations);
+    }
+    namespace_tree_order_indices(text)
+        .saturating_mul(8)
+        .saturating_add(64)
+}
+
+fn namespace_tree_order_indices(text: &str) -> usize {
+    let bytes = text.as_bytes();
+    let mut stack: Vec<(&[u8], usize)> = Vec::new();
+    let mut active_decls = 0usize;
+    let mut indices = 1usize; // built-in xml binding
+    let mut cursor = 0usize;
+
+    while cursor < bytes.len() {
+        let Some(rel) = bytes[cursor..].iter().position(|&b| b == b'<') else {
+            break;
+        };
+        cursor += rel;
+        if bytes[cursor..].starts_with(b"<!--") {
+            cursor += 4;
+            if let Some(end) = bytes[cursor..].windows(3).position(|w| w == b"-->") {
+                cursor += end + 3;
+            } else {
+                break;
+            }
+            continue;
+        }
+        if bytes[cursor..].starts_with(b"<![CDATA[") {
+            cursor += 9;
+            if let Some(end) = bytes[cursor..].windows(3).position(|w| w == b"]]>") {
+                cursor += end + 3;
+            } else {
+                break;
+            }
+            continue;
+        }
+        if bytes[cursor..].starts_with(b"<?") {
+            cursor += 2;
+            if let Some(end) = bytes[cursor..].windows(2).position(|w| w == b"?>") {
+                cursor += end + 2;
+            } else {
+                break;
+            }
+            continue;
+        }
+        if bytes[cursor..].starts_with(b"<!") {
+            cursor += 2;
+            let mut quote: Option<u8> = None;
+            while cursor < bytes.len() {
+                let b = bytes[cursor];
+                cursor += 1;
+                if let Some(q) = quote {
+                    if b == q {
+                        quote = None;
+                    }
+                } else if b == b'"' || b == b'\'' {
+                    quote = Some(b);
+                } else if b == b'>' {
+                    break;
+                }
+            }
+            continue;
+        }
+        if bytes[cursor..].starts_with(b"</") {
+            cursor += 2;
+            let name_start = cursor;
+            while cursor < bytes.len()
+                && !bytes[cursor].is_ascii_whitespace()
+                && bytes[cursor] != b'>'
+            {
+                cursor += 1;
+            }
+            let close_name = &bytes[name_start..cursor];
+            if let Some(end) = bytes[cursor..].iter().position(|&b| b == b'>') {
+                cursor += end + 1;
+            } else {
+                break;
+            }
+            if stack
+                .last()
+                .is_some_and(|&(open_name, _)| open_name == close_name)
+                && let Some((_, decls)) = stack.pop()
+            {
+                active_decls = active_decls.saturating_sub(decls);
+            }
+            continue;
+        }
+
+        cursor += 1;
+        let name_start = cursor;
+        while cursor < bytes.len()
+            && !bytes[cursor].is_ascii_whitespace()
+            && bytes[cursor] != b'>'
+            && bytes[cursor] != b'/'
+        {
+            cursor += 1;
+        }
+        let open_name = &bytes[name_start..cursor];
+        let attrs_start = cursor;
+        let mut quote: Option<u8> = None;
+        while cursor < bytes.len() {
+            let b = bytes[cursor];
+            if let Some(q) = quote {
+                if b == q {
+                    quote = None;
+                }
+            } else if b == b'"' || b == b'\'' {
+                quote = Some(b);
+            } else if b == b'>' {
+                break;
+            }
+            cursor += 1;
+        }
+        let tag_end = cursor;
+        if cursor < bytes.len() {
+            cursor += 1;
+        }
+        let attrs_slice = &text[attrs_start..tag_end];
+        let trimmed = attrs_slice.trim_end_matches(|c: char| c.is_ascii_whitespace());
+        let self_closing = trimmed.ends_with('/');
+        let decls = attrs_slice.matches("xmlns").count();
+        if decls > 0 {
+            active_decls = active_decls.saturating_add(decls);
+            indices = indices.saturating_add(active_decls.saturating_add(1));
+        }
+        if self_closing {
+            active_decls = active_decls.saturating_sub(decls);
+        } else if !open_name.is_empty() {
+            stack.push((open_name, decls));
+        }
+    }
+
+    indices
 }
 
 pub(crate) fn retain_xml_projection(document: &Document<'_>) -> Result<(), Limit> {
@@ -334,9 +483,9 @@ mod tests {
         let namespaces = "<root xmlns='urn:book'><section xmlns:i='urn:image' /></root>";
         let markers = namespaces.matches("xmlns").count();
         let baseline = namespace_order_bytes(0);
-        let required = namespace_order_bytes(markers);
+        let required = namespace_order_bytes_for_text(namespaces, markers, false);
         assert_eq!(baseline, 72);
-        assert_eq!(required, baseline + 6 * 8);
+        assert_eq!(required, baseline + 5 * 8);
         // Equal-size inputs with the same '<' and '=' counts, where only the
         // namespaces create extra table entries in the real parser.
         let attributes = namespaces
@@ -369,6 +518,39 @@ mod tests {
                 xml_document(namespaces, namespaces.len(), markers, false).is_ok()
             })
             .unwrap()
+        );
+    }
+
+    #[test]
+    fn sibling_kobo_xmlns_spans_scale_linearly_while_nested_xmlns_stays_quadratic() {
+        let mut sibling_doc = String::from(
+            r#"<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body>"#,
+        );
+        for index in 0..4_000 {
+            sibling_doc.push_str(&format!(
+                r#"<span xmlns="http://www.w3.org/1999/xhtml" id="kobo.{index}.1">文</span>"#
+            ));
+        }
+        sibling_doc.push_str("</body></html>");
+        let sibling_markers = sibling_doc.matches("xmlns").count();
+        let sibling_bytes = namespace_order_bytes_for_text(&sibling_doc, sibling_markers, false);
+        assert!(
+            sibling_bytes < 256 * 1024,
+            "sibling xmlns spans must stay O(N), got {sibling_bytes} bytes"
+        );
+
+        let mut nested_doc = String::new();
+        for index in 0..500 {
+            nested_doc.push_str(&format!(r#"<e xmlns:p{index}="urn:{index}">"#));
+        }
+        for _ in 0..500 {
+            nested_doc.push_str("</e>");
+        }
+        let nested_markers = nested_doc.matches("xmlns").count();
+        let nested_bytes = namespace_order_bytes_for_text(&nested_doc, nested_markers, false);
+        assert!(
+            nested_bytes > 900_000,
+            "nested xmlns declarations must retain quadratic bound, got {nested_bytes} bytes"
         );
     }
 }

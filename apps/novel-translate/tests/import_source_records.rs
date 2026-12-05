@@ -108,6 +108,7 @@ fn captured_epub2_and_epub3_seal_the_full_snapshot_and_exact_writer_references()
             source_images: &source_images,
             volume: &volume,
             epub: Digest(*original.hash.as_bytes()),
+            source_layout: novel_translate::import_codec::SourceImageLayout::Legacy,
         };
         let draft = SnapshotDraft::capture(
             SnapshotInputs {

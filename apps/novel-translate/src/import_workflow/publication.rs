@@ -73,25 +73,42 @@ pub(super) fn prepare_staged_registration(
     target: ImportTarget,
     staged: StagedVolume,
     display_title: Option<String>,
+    folder_name: String,
 ) -> Result<PreparedImport, ImportFlowError> {
     prepare_staged_change(
         workspace,
         target,
         staged,
-        ChangeKind::Registration { display_title },
+        ChangeKind::Registration {
+            display_title,
+            folder_name,
+        },
     )
 }
 
-pub(super) fn registration_mode(
+pub(super) fn registration_info(
     workspace: &Path,
     target: &ImportTarget,
-) -> Result<ScopeMode, ImportFlowError> {
+) -> Result<(ScopeMode, String), ImportFlowError> {
     let mut reader = SqliteVolumeImportReader::open(workspace)?;
     let snapshot = reader.begin_snapshot()?;
     validate_parent(&snapshot, target)?;
     let mode = vacant_volume_mode(&snapshot, target)?;
+    let folder = snapshot.next_volume_folder()?;
     snapshot.finish()?;
-    Ok(mode)
+    Ok((mode, folder))
+}
+
+pub(super) fn existing_volume_folder(
+    workspace: &Path,
+    target: &ImportTarget,
+) -> Result<Option<String>, ImportFlowError> {
+    let mut reader = SqliteVolumeImportReader::open(workspace)?;
+    let snapshot = reader.begin_snapshot()?;
+    validate_parent(&snapshot, target)?;
+    let folder = snapshot.volume_folder(&target.volume)?;
+    snapshot.finish()?;
+    Ok(folder)
 }
 
 fn vacant_volume_mode(
@@ -107,8 +124,13 @@ fn vacant_volume_mode(
 
 enum ChangeKind {
     Import,
-    Registration { display_title: Option<String> },
-    Scope { default_delta: Option<ScopeMode> },
+    Registration {
+        display_title: Option<String>,
+        folder_name: String,
+    },
+    Scope {
+        default_delta: Option<ScopeMode>,
+    },
 }
 
 fn validate_parent(
@@ -197,10 +219,15 @@ fn prepare_staged_change(
     if expected_refs != objects {
         return Err(ImportFlowError::InvalidSnapshot);
     }
+    let verify_folder = match &kind {
+        ChangeKind::Registration { folder_name, .. } => Some(folder_name.clone()),
+        ChangeKind::Import | ChangeKind::Scope { .. } => snapshot.volume_folder(&target.volume)?,
+    };
     drop(verify_import_record(
         workspace,
         &snapshot,
         &target.volume,
+        verify_folder.as_deref(),
         &state,
         &resources,
         record,
@@ -229,8 +256,12 @@ fn prepare_staged_change(
         objects,
     )
     .map_err(ImportFlowError::from)?;
-    let request = if let ChangeKind::Registration { display_title } = kind {
-        request.with_registration(display_title)?
+    let request = if let ChangeKind::Registration {
+        display_title,
+        folder_name,
+    } = kind
+    {
+        request.with_folder_registration(display_title, folder_name)?
     } else {
         request
     };

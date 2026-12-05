@@ -2249,7 +2249,7 @@ fn materialize_tokens(
                         segment_cursor += 1;
                     }
                     let unit_index = units.len();
-                    let mut spans = Vec::new();
+                    let mut spans = Vec::with_capacity(1);
                     let mut metadata_ids = HashSet::new();
                     for (segment_start, segment_end, locator, segment_metadata) in
                         &segments[segment_cursor..]
@@ -2285,6 +2285,8 @@ fn materialize_tokens(
             }
         }
     }
+
+    units.shrink_to_fit();
 
     let inline_metadata = metadata
         .into_iter()

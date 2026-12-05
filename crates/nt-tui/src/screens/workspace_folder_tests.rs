@@ -438,3 +438,36 @@ fn overview_keeps_import_as_the_first_control_when_a_workspace_is_open() {
     h.key(KeyCode::BackTab);
     assert!(h.form.import_focused());
 }
+
+#[test]
+fn tc22a_tc22e_workspace_form_cancel_button_and_disabled_confirm_clicks() {
+    use ratatui::buffer::CellWidth;
+    let mut h = Harness::new();
+
+    // Open Create form via click on [Tạo workspace] (row 0, col 4).
+    assert!(h.form.click(0, 4));
+    assert_eq!(
+        h.form.status,
+        FormStatus::Editing(WorkspaceOperation::Create)
+    );
+    // Disabled Confirm on row 1 before path is selected does nothing.
+    assert!(!h.form.click(1, 4));
+    // Blank columns on row 0 do nothing.
+    assert!(!h.form.click(0, 60));
+
+    // Clicking [Hủy] on row 0 dismisses the form without calling create/open.
+    let cancel_col = "Chọn nơi lưu…".cell_width().saturating_add(6);
+    assert!(h.form.snapshot().body().contains("[Hủy]"));
+    assert!(h.form.click(0, cancel_col));
+    assert_eq!(h.form.status, FormStatus::Idle);
+    assert!(h.form.path.is_none());
+    assert!(h.calls.try_recv().is_err());
+
+    // Open form [Hủy] works identically.
+    assert!(h.form.click(1, 4));
+    assert_eq!(h.form.status, FormStatus::Editing(WorkspaceOperation::Open));
+    let open_cancel_col = "Chọn workspace…".cell_width().saturating_add(6);
+    assert!(h.form.click(0, open_cancel_col));
+    assert_eq!(h.form.status, FormStatus::Idle);
+    assert!(h.calls.try_recv().is_err());
+}

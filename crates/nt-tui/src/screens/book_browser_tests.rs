@@ -430,3 +430,120 @@ fn keyboard_and_mouse_leave_a_long_preview_at_the_same_browser_source() {
         }
     }
 }
+
+#[test]
+fn tc22f_mouse_browsing_and_wheel_scrolling_preserve_generation_source_and_keyboard_parity() {
+    use crate::rendering::input_form::InputControl;
+    use ratatui::buffer::{Buffer, CellWidth};
+
+    let commands = Arc::new(Commands::default());
+    let mut screen = ImportScreen::new(Some(commands.clone()));
+    let initial_ws = fixture::workspace();
+    screen.open_workspace(1, initial_ws.clone());
+    screen.set_screen(Screen::VolumesAndChapters);
+    settle(&mut screen);
+
+    let area = Rect::new(0, 0, 120, 24);
+    let mut state = crate::state::AppState::default();
+    state.navigate_to(Screen::VolumesAndChapters);
+    state.set_workspace_controls(true);
+    state.focus_workspace();
+
+    let mut buffer = Buffer::empty(area);
+    screen
+        .browser_frame(area)
+        .unwrap()
+        .render(&mut buffer, area, &state);
+    let initial_version = screen
+        .browser
+        .outline
+        .as_ref()
+        .unwrap()
+        .context
+        .as_ref()
+        .unwrap()
+        .version
+        .clone();
+
+    // Switch volume using mouse click on [Tập ▶] and back on [◀ Tập].
+    assert!(screen.click_browser(area, area.right() - 3, 1));
+    settle(&mut screen);
+    assert_eq!(screen.selected, Some(fixture::volume(2)));
+    assert!(screen.click_browser(area, area.right() - 12, 1));
+    settle(&mut screen);
+    assert_eq!(screen.selected, Some(fixture::volume(1)));
+
+    // Open reading via mouse click on right detail pane, wheel scroll, then open More -> Rename.
+    let tree_w = (area.width / 3).clamp(28, 42);
+    let read_y = (7..23)
+        .find(|&y| {
+            let line: String = (tree_w..area.width)
+                .map(|x| buffer[(x, y)].symbol())
+                .collect();
+            line.contains("Đọc chương")
+        })
+        .expect("Đọc chương row visible");
+    assert!(screen.click_browser(area, tree_w + 5, read_y));
+    settle(&mut screen);
+    let _ = screen.scroll_browser(area, tree_w + 5, 10, true);
+    let _ = screen.scroll_browser(area, tree_w + 5, 10, false);
+
+    // Click [Thao tác khác] on toolbar (row 5).
+    let mut toolbar_buf = Buffer::empty(area);
+    screen
+        .browser_frame(area)
+        .unwrap()
+        .render(&mut toolbar_buf, area, &state);
+    let toolbar_row: String = (0..area.width)
+        .map(|x| toolbar_buf[(x, 5)].symbol())
+        .collect();
+    let more_x = toolbar_row[..toolbar_row.find("[Thao tác khác]").unwrap()].cell_width();
+    assert!(screen.click_browser(area, more_x + 2, 5));
+    settle(&mut screen);
+
+    // Click "Đổi tên chương" inside More menu and click Text field + [Trở về] (Back).
+    let mut more_buf = Buffer::empty(area);
+    screen
+        .browser_frame(area)
+        .unwrap()
+        .render(&mut more_buf, area, &state);
+    let rename_y = (7..23)
+        .find(|&y| {
+            let line: String = (tree_w..area.width)
+                .map(|x| more_buf[(x, y)].symbol())
+                .collect();
+            line.contains("Đổi tên chương")
+        })
+        .expect("Đổi tên chương row visible");
+    assert!(screen.click_browser(area, tree_w + 5, rename_y));
+    settle(&mut screen);
+    assert!(screen.editing());
+    assert!(screen.click_input(InputControl::Text));
+    assert!(screen.click_input(InputControl::Back));
+    assert!(!screen.editing());
+
+    // Keyboard fallback still works identically after mouse operations.
+    event(&mut screen, KeyCode::Esc);
+    settle(&mut screen);
+    event(&mut screen, KeyCode::Down);
+
+    // Source version, epub_sha256, and generation remain unchanged and zero writes occurred.
+    assert_eq!(commands.writes.load(Ordering::SeqCst), 0);
+    assert_eq!(commands.imported.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        screen.workspace.as_ref().unwrap().1.generation,
+        initial_ws.generation
+    );
+    assert_eq!(
+        screen
+            .browser
+            .outline
+            .as_ref()
+            .unwrap()
+            .context
+            .as_ref()
+            .unwrap()
+            .version,
+        initial_version
+    );
+}

@@ -6,7 +6,7 @@ pub use payload_io::{ImportDigestSink, stage_import_payload};
 #[path = "import_registration.rs"]
 mod volume_registration;
 pub(crate) use volume_registration::{
-    check_registration, register_volume, verify_registration_replay,
+    check_registration, register_volume, verify_registration_replay, volume_folder_for,
 };
 
 use std::collections::BTreeSet;
@@ -687,31 +687,29 @@ pub(crate) fn pin_active_with_budget(
         if !original_present {
             return Err(corrupt());
         }
+        let folder = volume_folder_for(connection, series, &volume)?;
         for resource in read_resources(connection, series, &at, &volume, budget)? {
             if let Some(relative) = &resource.source_relative_path {
-                let expected = FileImportSourceStore::source_relative_path(
+                if !FileImportSourceStore::is_valid_source_relative_path(
                     &volume,
+                    folder.as_deref(),
                     state.epub_sha256,
                     &resource.canonical_path,
+                    relative,
                 )
-                .map_err(object_error)?;
-                if relative != &expected {
+                .map_err(object_error)?
+                {
                     return Err(corrupt());
                 }
                 budget.add(
-                    expected
+                    relative
                         .len()
                         .checked_mul(8)
                         .and_then(|bytes| bytes.checked_add(512))
                         .ok_or(ImportWriteError::ResourceLimit)?,
                 )?;
                 let pin = source_store
-                    .open_verified(
-                        &volume,
-                        state.epub_sha256,
-                        &resource.canonical_path,
-                        resource.object,
-                    )
+                    .open_verified_at(relative, resource.object)
                     .map_err(object_error)?;
                 pins.sources
                     .try_reserve_exact(1)

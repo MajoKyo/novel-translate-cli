@@ -217,6 +217,14 @@ impl FileImportSourceStore {
         })
     }
 
+    pub fn validate_folder_name(folder: &str) -> Result<(), ObjectStoreError> {
+        if nt_domain::volume_import::is_valid_volume_folder_name(folder) {
+            Ok(())
+        } else {
+            Err(ObjectStoreError::UnsupportedFilesystem)
+        }
+    }
+
     pub fn source_relative_path(
         volume: &VolumeId,
         epub_sha256: [u8; 32],
@@ -230,6 +238,46 @@ impl FileImportSourceStore {
         ))
     }
 
+    pub fn volume_source_relative_path(
+        folder: &str,
+        canonical_path: &str,
+    ) -> Result<String, ObjectStoreError> {
+        Self::validate_folder_name(folder)?;
+        validate_relative_path(canonical_path)?;
+        Ok(format!("volumes/{folder}/images/source/{canonical_path}"))
+    }
+
+    pub fn revision_source_relative_path(
+        folder: &str,
+        epub_sha256: [u8; 32],
+        canonical_path: &str,
+    ) -> Result<String, ObjectStoreError> {
+        Self::validate_folder_name(folder)?;
+        validate_relative_path(canonical_path)?;
+        let snapshot = ObjectHash::from_bytes(epub_sha256).to_hex();
+        Ok(format!(
+            "volumes/{folder}/s/{}/images/source/{canonical_path}",
+            &snapshot[..12]
+        ))
+    }
+
+    pub fn is_valid_source_relative_path(
+        volume: &VolumeId,
+        folder: Option<&str>,
+        epub_sha256: [u8; 32],
+        canonical_path: &str,
+        candidate: &str,
+    ) -> Result<bool, ObjectStoreError> {
+        if let Some(folder) = folder
+            && (candidate == Self::volume_source_relative_path(folder, canonical_path)?
+                || candidate
+                    == Self::revision_source_relative_path(folder, epub_sha256, canonical_path)?)
+        {
+            return Ok(true);
+        }
+        Ok(candidate == Self::source_relative_path(volume, epub_sha256, canonical_path)?)
+    }
+
     /// Materialize into a newly created inode, never into the object-store inode.
     /// A pre-existing destination is only reused when its verified bytes match.
     pub fn materialize(
@@ -241,6 +289,20 @@ impl FileImportSourceStore {
         source: &mut dyn Read,
     ) -> Result<PinnedImportSource, ObjectStoreError> {
         let relative = Self::source_relative_path(volume, epub_sha256, canonical_path)?;
+        self.materialize_at(&relative, expected, source)
+    }
+
+    pub fn materialize_at(
+        &self,
+        relative: &str,
+        expected: ObjectReference,
+        source: &mut dyn Read,
+    ) -> Result<PinnedImportSource, ObjectStoreError> {
+        validate_relative_path(relative)?;
+        if !relative.starts_with("volumes/") {
+            return Err(ObjectStoreError::UnsupportedFilesystem);
+        }
+        let relative = relative.to_owned();
         let (parent, name) = split_relative(&relative)?;
         let (directory, pins) = self.pin_parent(parent, true)?;
         ensure_exact_case(&directory, name)?;
@@ -306,6 +368,19 @@ impl FileImportSourceStore {
         expected: ObjectReference,
     ) -> Result<PinnedImportSource, ObjectStoreError> {
         let relative = Self::source_relative_path(volume, epub_sha256, canonical_path)?;
+        self.open_verified_at(&relative, expected)
+    }
+
+    pub fn open_verified_at(
+        &self,
+        relative: &str,
+        expected: ObjectReference,
+    ) -> Result<PinnedImportSource, ObjectStoreError> {
+        validate_relative_path(relative)?;
+        if !relative.starts_with("volumes/") {
+            return Err(ObjectStoreError::UnsupportedFilesystem);
+        }
+        let relative = relative.to_owned();
         let (parent, name) = split_relative(&relative)?;
         let (directory, pins) = self.pin_parent(parent, false)?;
         ensure_exact_case(&directory, name)?;

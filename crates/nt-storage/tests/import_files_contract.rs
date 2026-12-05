@@ -229,3 +229,74 @@ fn traversal_reserved_names_and_junctions_cannot_reach_outside_root() {
     assert_eq!(fs::read(sentinel).unwrap(), b"unchanged");
     fs::remove_dir(junction).unwrap();
 }
+
+#[test]
+fn short_volume_folder_and_revision_paths_validate_materialize_and_reject_unsafe_names() {
+    let temp = Temp::new();
+    let root = temp.0.join("series");
+    create_workspace(&SqliteWorkspaceRepository, &root).unwrap();
+    let store = FileObjectStore::new(&root).unwrap();
+    let bytes = b"short volume folder cover image";
+    let object = store.put(&mut &bytes[..]).unwrap();
+    let images = FileImportSourceStore::new(&root).unwrap();
+
+    let primary =
+        FileImportSourceStore::volume_source_relative_path("vol-01", "OEBPS/Images/cover.png")
+            .unwrap();
+    assert_eq!(
+        primary,
+        "volumes/vol-01/images/source/OEBPS/Images/cover.png"
+    );
+    let revision = FileImportSourceStore::revision_source_relative_path(
+        "vol-01",
+        [0xab; 32],
+        "OEBPS/Images/cover.png",
+    )
+    .unwrap();
+    assert_eq!(
+        revision,
+        "volumes/vol-01/s/abababababab/images/source/OEBPS/Images/cover.png"
+    );
+
+    let mut input = store.open_verified(object.hash).unwrap();
+    let pinned = images.materialize_at(&primary, object, &mut input).unwrap();
+    assert_eq!(pinned.relative_path, primary);
+    assert_eq!(fs::read(root.join(&primary)).unwrap(), bytes);
+    drop(pinned);
+    let reopened = images.open_verified_at(&primary, object).unwrap();
+    assert_eq!(reopened.relative_path, primary);
+    drop(reopened);
+
+    assert!(
+        FileImportSourceStore::is_valid_source_relative_path(
+            &volume(),
+            Some("vol-01"),
+            [0xab; 32],
+            "OEBPS/Images/cover.png",
+            &primary,
+        )
+        .unwrap()
+    );
+    assert!(
+        FileImportSourceStore::is_valid_source_relative_path(
+            &volume(),
+            Some("vol-01"),
+            [0xab; 32],
+            "OEBPS/Images/cover.png",
+            &revision,
+        )
+        .unwrap()
+    );
+
+    for bad_folder in ["", "..", "vol/01", "VOL-01", "con", "nul", "com1", "vol 1"] {
+        assert!(
+            FileImportSourceStore::validate_folder_name(bad_folder).is_err(),
+            "{bad_folder}"
+        );
+    }
+    assert!(
+        images
+            .open_verified_at("outside/vol-01/images/source/a.png", object)
+            .is_err()
+    );
+}

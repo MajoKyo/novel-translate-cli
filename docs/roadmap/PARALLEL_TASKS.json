@@ -13,7 +13,7 @@
     "M1"
   ],
   "milestones": {
-    "M2": "P02-T21",
+    "M2": "P02-T22",
     "M3": "P03-T15",
     "M4": "P04-T13",
     "M5": "P05-T16",
@@ -424,6 +424,23 @@
       "checkpoint": "P02-CP11",
       "parallelExamples": [],
       "status": "Hoàn tất kỹ thuật và bàn giao: CP11published/postchecked PR31mergee3da9404/head7b37e43e/treee339/receipt21D7D327; B06technicalM2Đạt4F13596A and B07deliveryĐạtC30F08C7. Final201inputs14B0FB9C/source315exact, audit169rows=156technicalproved+13ownerpending. MasterUT01–12/explicitM2acceptancepending, phaseopen"
+    },
+    {
+      "id": "P02-T22",
+      "phase": "P02",
+      "title": "Hoàn thiện click và con lăn trong luồng Phase 02",
+      "dependencies": [
+        "P02-T21"
+      ],
+      "checks": [
+        "V-06",
+        "V-07",
+        "V-10",
+        "V-00"
+      ],
+      "checkpoint": "P02-CP12",
+      "parallelExamples": [],
+      "status": "Đã triển khai và đạt kiểm tự động TC22a–f/V-00; Owner duyệt T22 ngày 05/12/2026 và miễn B review cho lượt công bố gộp (cùng thư mục tập gọn vol-XX schema v5, hạn mức bộ nhớ nhiều tập và Kobo EPUB). Phase 02 / M2 vẫn mở chờ V-10/UT01–15 và nghiệm thu đóng phase."
     },
     {
       "id": "P03-T01",
@@ -2809,7 +2826,7 @@
       "dependencies": [
         "P02-CP10"
       ],
-      "final": true,
+      "final": false,
       "checks": [
         {
           "task": "P02-T21",
@@ -2824,6 +2841,31 @@
         }
       ],
       "status": "Đã công bố/hậu kiểm và sẵn sàng MasterUT: receipt21D7D327/PR31mergee3da9404/head7b37e43e/treee339; B06fullM2technicalĐạt/B07deliveryĐạtC30F08C7. AllCI/firewall/bot/packagegatespass. Final201bundle14B0FB9C +guide/launcher approved; ownerUT01–12/phaseacceptancepending. Cleanupretentionrecorded, no phasecomplete"
+    },
+    {
+      "id": "P02-CP12",
+      "phase": "P02",
+      "title": "Tương tác chuột cho workspace, tập, chương và ảnh",
+      "tasks": [
+        "P02-T22"
+      ],
+      "dependencies": [
+        "P02-CP11"
+      ],
+      "final": true,
+      "checks": [
+        {
+          "task": "P02-T22",
+          "groups": [
+            "V-06",
+            "V-07",
+            "V-10",
+            "V-00"
+          ],
+          "scope": "P02-AC22, TC22a–f theo §19. Click/wheel đúng vùng tại 80×24 và từ 120 cột, ảnh/locator và quay lại, modal/focus/resize, hồi quy bàn phím và dữ liệu; tự động TC22a–f/V-00 đã đạt, V-10/UT13–15 tiếp tục theo dõi khi Phase 02 còn mở."
+        }
+      ],
+      "status": "Đã triển khai, Owner duyệt T22 và miễn B review cho lượt công bố gộp ngày 05/12/2026 (cùng schema v5 vol-XX, nhập nhiều tập và Kobo EPUB); Phase 02 / M2 vẫn mở chờ nghiệm thu cuối."
     },
     {
       "id": "P03-CP01",
