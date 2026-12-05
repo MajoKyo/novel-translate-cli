@@ -1,18 +1,18 @@
 # ROADMAP — KẾ HOẠCH TRIỂN KHAI RUST
 
-**Phiên bản:** 2.0 · **Ngày:** 12/11/2026  
-**Trạng thái:** M0-r03 và M1-r01 đã B Đạt trên Windows; PR Phase 01 đã merge vào rewrite/rust. Phase 02–09 chưa triển khai; [kế hoạch song song v2 và dọn Go đã B r04 Đạt](evidence/planning/P02-P09-parallel-v2.review-r04.md). Bước nhận việc theo PLAN.
-**Căn cứ:** [36 quyết định](../spec/DESIGN_DECISIONS_36.md), [thiết kế Bước 9](../desgin/IMPLEMENTATION_ROADMAP_STEP9.md) và [quy tắc repo](../../AGENTS.md).
+**Cập nhật vận hành 04/12/2026.** Thẻ phase, AC/TC và cổng xác định phạm vi nghiệm thu. Dùng PLAN nội bộ và receipt cho trạng thái thực.
+M0 và M1 đã được B duyệt trong phạm vi Windows. Xem [tình trạng bàn giao](#8-phạm-vi-hiện-đã-thực-hiện).
+**Căn cứ:** [36 quyết định](../spec/DESIGN_DECISIONS_36.md), [thiết kế Bước 9](../design/IMPLEMENTATION_ROADMAP_STEP9.md) và [quy tắc repo](../../AGENTS.md).
 
-Theo yêu cầu của người dùng, kế hoạch được lập từ đặc tả và thiết kế; code hiện tại không được dùng làm chuẩn, đầu vào tái sử dụng hoặc căn cứ đánh dấu hoàn thành. Các tài liệu này nằm trong `docs/`, là tài liệu nội bộ được loại khỏi Git.
+Lập kế hoạch từ yêu cầu và thiết kế đã duyệt. Đối chiếu implementation và test để xác minh mức đáp ứng. Tài liệu chia sẻ nằm trong Git. PLAN và evidence được giữ riêng.
 
 ## 1. Cách dùng bộ kế hoạch
 
-- Bắt đầu tại [PLAN.md](../../PLAN.md) để nhận task hiện hành; [AGENTS.md](../../AGENTS.md) quy định cách thực thi, kiểm chứng và cập nhật tiến độ.
+- Bắt đầu ở [bản đồ](../README.md), dòng PLAN nội bộ và [AGENTS](../../AGENTS.md).
 - Mỗi phase có 16 mục: thông tin; mục tiêu/demo; phạm vi; điều kiện bắt đầu; nguồn/bất biến; ADR; thiết kế; dữ liệu/lỗi/recovery; TUI/CLI; gói việc; task; AC; ma trận test; review code; exit gate; bàn giao.
-- Có **10 phase, 136 task** trong bản kế hoạch ban đầu. Đây là phân rã để giao việc và rà soát; chi tiết task tương lai có thể được điều chỉnh theo bằng chứng của phase trước.
-- Trước mỗi task, đọc đầu ra dependency đã công bố theo [lịch song song](PARALLEL_EXECUTION.md) và [graph task](PARALLEL_TASKS.json), giải quyết quyết định thực sự chặn task và điều chỉnh chi tiết triển khai nếu cần. Yêu cầu đã chốt không đổi ngầm.
-- Mỗi chat nhận một phase; từng lượt một task hoặc nhóm 2–3 task gắn chặt được điều phối ghi trước trong PLAN. Mỗi checkpoint có 1–3 task; commit/push ngay khi đủ checks và B review bản ghép Đạt. Theo [quy trình hai model](REVIEW_WORKFLOW.md), A triển khai/test/tự review; B review độc lập; A sửa và B kiểm tra lại. Chưa có B Đạt và đủ bằng chứng thì chưa đóng task/nhóm hoặc chuyển phần phụ thuộc ngoài nhóm.
+- Phase 00–01 có 24 task. [Graph Phase 02–09](PARALLEL_TASKS.json) có 121 task và 69 CP, gồm cả CP gỡ Go riêng. Bảng dưới đếm các task chức năng theo phase.
+- Đọc thẻ task, dependency trực tiếp và quyết định còn mở. Kiểm receipt của đầu vào theo [quy trình thực hiện](../workflows/DEVELOPMENT.md).
+- Tích hợp từng CP và [công bố, hậu kiểm, dọn](../workflows/GIT.md) ngay khi đủ điều kiện. A kiểm bản tích hợp và B review một lượt cho mỗi CP theo [quy trình checkpoint](../workflows/DEVELOPMENT.md#review).
 - Tên module/package/test/command kiểm chứng là mục tiêu cần tạo khi triển khai. Lệnh exit 0 với 0 ca liên quan không được ghi đạt.
 - Tiến độ cập nhật bằng bằng chứng. Kế hoạch viết xong không đồng nghĩa ADR đã chốt hoặc sản phẩm đã có chức năng.
 
@@ -22,7 +22,7 @@ Theo yêu cầu của người dùng, kế hoạch được lập từ đặc t�
 |---|---|---|---|---|---:|
 | [00](phases/PHASE-00.md) | Quyết định kiến trúc | M0-01 cho nền tảng; M0-02 cho storage/import | Không có | Contract UI-01 | 10 |
 | [01](phases/PHASE-01.md) | Nền tảng Rust/CLI/TUI | Build/test/lint, boundaries và shell dùng được | M0-01 | UI-01 | 14 |
-| [02](phases/PHASE-02.md) | Workspace và EPUB | Import → commit → reopen đúng source/mapping | M1 + M0-02 | UI-02/03 | 13 |
+| [02](phases/PHASE-02.md) | Workspace và EPUB | Import → commit → reopen đúng source/mapping | M1 + M0-02 | UI-02/03 | 21 |
 | [03](phases/PHASE-03.md) | Revision và context | Revision/Skill/dependency, sửa tay, approval và reuse có recovery | M2 | UI-04; terms CLI | 15 |
 | [04](phases/PHASE-04.md) | Dịch–Review giả lập | Nhiều lượt, source-only, chapter gate, checkpoint tối thiểu | M3 | UI-05 | 13 |
 | [05](phases/PHASE-05.md) | Model và Coordinator | Attempt/tiền/quyền chạy/recovery an toàn | M4 + ADR money/IPC | UI-06/07 | 16 |
@@ -31,7 +31,7 @@ Theo yêu cầu của người dùng, kế hoạch được lập từ đặc t�
 | [08](phases/PHASE-08.md) | TUI/CLI hoàn chỉnh | Tám màn và commands cùng core, keyboard/resize/non-interactive | M2–M7 | UI-14/15; tích hợp UI trước | 12 |
 | [09](phases/PHASE-09.md) | Nghiệm thu/release | Recovery/compatibility/security/quality và artifact có bằng chứng | M1–M8 | Nghiệm thu toàn bộ | 12 |
 
-**Phase 00/01 đã Đạt trong phạm vi Windows; Phase 02–09 chưa bắt đầu.** Bằng chứng chi tiết ở mục 16 của từng file.
+Mốc kỹ thuật, tình trạng công bố và kết quả nghiệm thu người dùng được ghi riêng.
 
 ## 3. Thứ tự nghiệm thu và các điểm bàn giao
 
@@ -39,10 +39,10 @@ Theo yêu cầu của người dùng, kế hoạch được lập từ đặc t�
 Phase 00: M0-01 → Phase 01
           M0-02 + M1 → Phase 02
 Nghiệm thu đầy đủ: M2 → M3 → M4 → M5 → M6 → M7 → M8 → M9
-Code song song: mở từng task qua checkpoint trong PARALLEL_TASKS.json
+Nhận task đủ dependency qua checkpoint trong PARALLEL_TASKS.json
 ```
 
-Đầu vào cột milestone ở §2 là nền hoàn chỉnh để nghiệm thu; điều kiện bắt đầu task sớm được ghi tại §4/§11 từng phase và graph v2. Sau bổ sung [Phase 02 §17](phases/PHASE-02.md#p02-ux-followup) ngày 21/11/2026, graph có 117 task/66 checkpoint từ nền 112/64, mỗi checkpoint 1–3 task; không chờ hết phase mới push. M2 nhận T18/CP09 và nghiệm thu Master; các cổng nhận sớm CP05/CP06 giữ nguyên. Các chat dùng worktree riêng, một điều phối PLAN/shared files và B gpt-6.1-sol/max riêng theo [quy trình](PARALLEL_EXECUTION.md).
+Cột đầu vào ở §2 là điều kiện nghiệm thu milestone. Từng task có thể nhận sớm theo §4/§11 của phase và graph. M2 nhận T21/CP11 cùng nghiệm thu Owner sau các bổ sung [§17](phases/PHASE-02.md#p02-ux-followup) và [§18](phases/PHASE-02.md#p02-terminal-images). Các cổng mở sớm CP05/CP06 vẫn áp dụng.
 
 M0-01 chốt đủ nền tảng, CLI/terminal/API và chiến lược test. M0-02 chốt storage, identity/offset và generation/migration. Phase 01 có thể bắt đầu khi M0-01 đủ; không cần đợi quyết định IPC/export của các phase sau.
 
@@ -58,7 +58,7 @@ M0-01 chốt đủ nền tảng, CLI/terminal/API và chiến lược test. M0-0
 | P07 → P08 | Bundle/Preview/export history và các use case UI | UI có thể tự bỏ readiness/safety gate |
 | P02–P08 → P09 | Regression suites, fixtures, protocol versions, known limitations | CI fake xanh chứng minh chất lượng model thật hoặc feature parity |
 
-Phase 08 tích hợp UI đã làm theo tính năng. Kiểm thử hệ thống ở Phase 09 không thay kiểm thử trong từng task/phase.
+Phase 08 tích hợp UI đã làm theo tính năng. Kiểm thử hệ thống ở Phase 09 bổ sung cho các ca của từng task đã chạy ở checkpoint và các cổng phase.
 
 ## 4. Thời điểm giải quyết quyết định kỹ thuật
 
@@ -76,22 +76,22 @@ Các bản ghi ADR và prototype chỉ chốt phần được ghi rõ trong ph�
 
 ### 4.1. Lịch đầy đủ TD/DB/W7
 
-Cột owner/hạn giữ mốc consumer được giao từ M0 để truy vết. Các consumer P01 đã được kiểm trong [M1-r01 trên Windows](evidence/phase-01/M1.review-r01.md); không mở lại việc P01 đã Đạt chỉ vì bảng còn ghi hạn trước P01. Consumer mới ở P02–P09 vẫn phải kiểm riêng, và những quyết định ghi mở/hoãn vẫn chưa được chốt.
+Cột owner/hạn giữ mốc consumer được giao từ M0 để truy vết. Các consumer P01 đã được kiểm trong M1-r01 trên Windows (‘phase-01/M1.review-r01.md’ trong evidence); không mở lại việc P01 đã Đạt chỉ vì bảng còn ghi hạn trước P01. Consumer mới ở P02–P09 vẫn phải kiểm riêng, và những quyết định ghi mở/hoãn vẫn chưa được chốt.
 
 | ID | Trạng thái hiện tại, trong phạm vi nào | Owner nhận / hạn chốt | Tác động tới cổng sớm |
 |---|---|---|---|
 | TD-01 | Đã chọn Rust Stable 1.99.1, pin, MSRV 1.88, Edition 2024 cho Windows; Linux native hoãn theo người dùng | P01-T02; P01-T13 trước khi nhận lại hỗ trợ Linux | Không chặn M0-01 Windows; Linux chưa được tuyên bố hỗ trợ |
 | TD-02 | Mở: Tokio chưa được chọn vì Phase 01 chưa có async consumer | P05-T02 trước khi chọn async provider transport/runtime | Không chặn P01; provider gateway chưa bắt đầu |
-| TD-03 | Đã chọn Ratatui/Crossterm theo version/features ADR-001 | P01-T06 trước khi nối event/terminal adapter thật | M1 đã Đạt trên Windows: implementation và terminal thật đã được B kiểm; xem [M1 §3.2](evidence/phase-01/M1.review-r01.md). UI nghiệp vụ ở phase sau kiểm riêng |
+| TD-03 | Đã chọn Ratatui/Crossterm theo version/features ADR-001 | P01-T06 trước khi nối event/terminal adapter thật | M1 đã Đạt trên Windows: implementation và terminal thật đã được B kiểm; xem M1 §3.2 (‘phase-01/M1.review-r01.md’ trong evidence). UI nghiệp vụ ở phase sau kiểm riêng |
 | TD-04 | Đã chọn Clap cho parser tại app boundary | P01-T04 trước parser sản phẩm | Không chặn M0-01 ngoài contract đã review |
 | TD-05 | Spike chọn Rusqlite + worker được B Đạt trên Windows; production adapter/chính sách concurrency chưa được nghiệm thu | P02-T01/T03 trước schema/write adapter; prototype worker/recovery tại đây | Chỉ là baseline cho M0-02; P02 chưa bắt đầu |
 | TD-06 | Đã chọn Serde/serde_json ở DTO boundary, không serialize Domain mặc định | P01-T04 trước CLI JSON DTO | Không chặn M0-01 ngoài contract đã review |
 | TD-07 | Đã chọn thiserror cho lỗi có kiểu và anyhow tại binary boundary | P01-T05 trước error/diagnostic consumer | Không chặn M0-01 ngoài contract đã review |
 | TD-08 | Mở: reqwest chưa được chọn cho HTTP/provider | P05-T02 trước provider transport; ghi version/features và test adapter | Không chặn P01/P02 |
-| TD-09 | Đã chọn tracing/subscriber căn bản; sink, filter và redaction phải được kiểm tại consumer | P01-T05/T06 trước diagnostic sink TUI/CLI | M1 đã kiểm diagnostic/redaction/sentinel trên Windows; xem [review M1](evidence/phase-01/M1.review-r01.md). Consumer mới phải kiểm lại phần ảnh hưởng |
+| TD-09 | Đã chọn tracing/subscriber căn bản; sink, filter và redaction phải được kiểm tại consumer | P01-T05/T06 trước diagnostic sink TUI/CLI | M1 đã kiểm diagnostic/redaction/sentinel trên Windows; xem review M1 (‘phase-01/M1.review-r01.md’ trong evidence). Consumer mới phải kiểm lại phần ảnh hưởng |
 | TD-10 | Mở: Windows Named Pipes chỉ là đề xuất, chưa có transport được duyệt | P05-T09 trước IPC contract/prototype; P05-T16 kiểm đa tiến trình/recovery trước đóng M5 | Không chặn P01–P04 |
 | TD-11 | Mở: Coordinator process riêng/on-demand chỉ là đề xuất | P05-T09 trước khi chọn process lifecycle/lock/queue; P05-T16 kiểm recovery | Không chặn P01–P04 |
-| TD-12 | Đã chốt nguyên tắc Application ports, adapter implementations theo ADR-008 | P01-T03 kiểm graph/API package thực | M1 đã kiểm architecture_boundaries 10/10 trên graph sản phẩm; xem [M1 §3.1](evidence/phase-01/M1.review-r01.md). Kiểm lại khi thêm consumer |
+| TD-12 | Đã chốt nguyên tắc Application ports, adapter implementations theo ADR-008 | P01-T03 kiểm graph/API package thực | M1 đã kiểm architecture_boundaries 10/10 trên graph sản phẩm; xem M1 §3.1 (‘phase-01/M1.review-r01.md’ trong evidence). Kiểm lại khi thêm consumer |
 | TD-13 | Đã chốt Domain không nhận async/framework/IO theo ADR-001/008 | P01-T03 kiểm dependency graph; kiểm lại khi thêm consumer P05 | Không chặn M0-01 |
 | TD-14 | Đã chốt typed contracts/errors và ranh giới P01; version compatibility cụ thể vẫn thuộc TD-15 | P01-T03/T04 trước public API/CLI contract | Không chặn M0-01 ngoài contract đã review |
 | TD-15 | Mở theo từng boundary: không có một version scheme chung đã được chốt | P01-T04 trước JSON schema evolution; P02-T01/T03 trước persisted schema; P05-T09 trước IPC | Không chặn phase trước consumer; mỗi boundary phải có version check/migration phù hợp |
@@ -157,7 +157,7 @@ ADR-001/008 và các phần kỹ thuật P00-T03–T05 được B review Đạt 
 
 ## 5. Truy vết 36 quyết định
 
-Bảng xác định task chủ đạo; bất biến xuyên phase vẫn áp dụng ở mọi consumer. AC và fixture cụ thể nằm trong file phase. Cột "Nghiệm thu / kiểm tra" ghi cặp AC · TC tại phase chủ đạo đã được rà khớp tồn tại (khớp tiêu đề mục 12–13 của từng phase); PHASE-01 dùng `AC-xx · TC-xx`, các phase khác dùng `Pxx-ACxx · Pxx-TCxx`. Ký hiệu (a)–(h) xem "Ghi chú rà truy vết" cuối mục. Cập nhật lượt r02–r03 (07/11/2026): các hàng Q02, Q05, Q08, Q13, Q31, Q32, Q35 mở rộng theo finding F01–F07 của review B (r01: Cần sửa); r03 đóng thêm ranh giới người dùng của F01; xem [báo cáo r02](evidence/phase-00/P00-T01.handoff-r02.md) và [báo cáo r03](evidence/phase-00/P00-T01.handoff-r03.md).
+Bảng xác định task chủ đạo; bất biến xuyên phase vẫn áp dụng ở mọi consumer. AC và fixture cụ thể nằm trong file phase. Cột "Nghiệm thu / kiểm tra" ghi cặp AC · TC tại phase chủ đạo đã được rà khớp tồn tại (khớp tiêu đề mục 12–13 của từng phase); PHASE-01 dùng `AC-xx · TC-xx`, các phase khác dùng `Pxx-ACxx · Pxx-TCxx`. Ký hiệu (a)–(h) xem "Ghi chú rà truy vết" cuối mục. Cập nhật lượt r02–r03 (07/11/2026): các hàng Q02, Q05, Q08, Q13, Q31, Q32, Q35 mở rộng theo finding F01–F07 của review B (r01: Cần sửa); r03 đóng thêm ranh giới người dùng của F01; xem báo cáo r02 (‘phase-00/P00-T01.handoff-r02.md’ trong evidence) và báo cáo r03 (‘phase-00/P00-T01.handoff-r03.md’ trong evidence).
 
 | Quyết định | Chủ đề | Task chủ đạo | Nghiệm thu / kiểm tra |
 |---|---|---|---|
@@ -202,9 +202,9 @@ Bảng xác định task chủ đạo; bất biến xuyên phase vẫn áp dụn
 
 **Lượt r01** — chuỗi Q → task → AC/TC đã được kiểm chứng tự động ngày 07/11/2026: mọi link task trong bảng đều trỏ đúng phase và tồn tại; mọi AC/TC tham chiếu trong task card tồn tại trong mục 12 (AC) / mục 13 (test matrix) của phase tương ứng; mọi anchor `#decision-01`…`#decision-36` tồn tại trong [S-Q](../spec/DESIGN_DECISIONS_36.md); mọi link tương đối trong ROADMAP.md và PHASE-00.md phân giải được tới file/anchor thật. Không phát hiện yêu cầu sản phẩm bị đổi ngầm so với S-Q; các sai lệch đều được ghi chú (a)–(g) thay vì chỉnh âm thầm. Số liệu đếm: **103 lượt link trong 36 hàng; 122 trong toàn §5; 124 trong toàn ROADMAP** (regex kiểm mã r01 không nhận dạng dạng `AC-xx`/`TC-xx` của PHASE-01 — hạn chế đã biết; review B tự xác minh lại bằng phép kiểm riêng, xem báo cáo B r01 §2).
 
-**Lượt r02 (sau review B **Cần sửa**, 7 finding F01–F07, 07/11/2026)** — đã xử lý từng finding; chi tiết và câu trả lời từng ID xem [báo cáo r02](evidence/phase-00/P00-T01.handoff-r02.md). Thay đổi truy vết: Q02 → TC08 của [P02-T08](phases/PHASE-02.md#p02-t08) nay gồm tái dùng/đối chiếu lại theo hash EPUB + version mapping (F02); Q05 → owner [P04-T02](phases/PHASE-04.md#p04-t02) (F01, xem (b)); Q08 → AC12/TC12 của [P03-T12](phases/PHASE-03.md#p03-t12) gồm gắn lại đơn vị nguồn khi marker thiếu/trùng (F03); Q13 → thêm [P06-T02](phases/PHASE-06.md#p06-t02) hash check Skill trước lượt chưa gửi, lượt đã gửi giữ nền cũ (F04); Q31 → thêm [P07-T13](phases/PHASE-07.md#p07-t13) Stale → reload (F05); Q32 → thêm [P07-T15](phases/PHASE-07.md#p07-t15) reader tại M7, phân biệt validation trước publish (P07-T07) và nghiệm thu release (P09-T09) (F06); Q35 → thêm [P04-T12](phases/PHASE-04.md#p04-t12) và [P08-T10](phases/PHASE-08.md#p08-t10) cho Reviewer → Editor → quay lại đúng thẻ (F07). Các finding F02–F07 chỉ bổ sung AC/TC/hàng truy vết cho hành vi đã chốt trong S-Q; không đổi yêu cầu, không đổi AC nào theo hướng nới lỏng.
+**Lượt r02 (sau review B **Cần sửa**, 7 finding F01–F07, 07/11/2026)** — đã xử lý từng finding; chi tiết và câu trả lời từng ID xem báo cáo r02 (‘phase-00/P00-T01.handoff-r02.md’ trong evidence). Thay đổi truy vết: Q02 → TC08 của [P02-T08](phases/PHASE-02.md#p02-t08) nay gồm tái dùng/đối chiếu lại theo hash EPUB + version mapping (F02); Q05 → owner [P04-T02](phases/PHASE-04.md#p04-t02) (F01, xem (b)); Q08 → AC12/TC12 của [P03-T12](phases/PHASE-03.md#p03-t12) gồm gắn lại đơn vị nguồn khi marker thiếu/trùng (F03); Q13 → thêm [P06-T02](phases/PHASE-06.md#p06-t02) hash check Skill trước lượt chưa gửi, lượt đã gửi giữ nền cũ (F04); Q31 → thêm [P07-T13](phases/PHASE-07.md#p07-t13) Stale → reload (F05); Q32 → thêm [P07-T15](phases/PHASE-07.md#p07-t15) reader tại M7, phân biệt validation trước publish (P07-T07) và nghiệm thu release (P09-T09) (F06); Q35 → thêm [P04-T12](phases/PHASE-04.md#p04-t12) và [P08-T10](phases/PHASE-08.md#p08-t10) cho Reviewer → Editor → quay lại đúng thẻ (F07). Các finding F02–F07 chỉ bổ sung AC/TC/hàng truy vết cho hành vi đã chốt trong S-Q; không đổi yêu cầu, không đổi AC nào theo hướng nới lỏng.
 
-**Lượt r03 (sau review B r02 **Cần sửa**, còn duy nhất F01, 07/11/2026; chi tiết xem [báo cáo r03](evidence/phase-00/P00-T01.handoff-r03.md))** — F01 được đóng thêm ranh giới người dùng: [P05-T13](phases/PHASE-05.md#p05-t13) (UI-06 — màn hình Tasks) hiển thị vị trí Chương · Block ID · nguyên nhân từ core, chỉnh điểm chia/giới hạn tại màn hình và lập lại lượt qua core (P05-AC13 · TC13); [P05-T15](phases/PHASE-05.md#p05-t15) (CLI) trả issue có vị trí + next_action, exit 7 (P05-AC15 · TC15). Màn hình/control/trình bày chi tiết là lựa chọn triển khai; F02–F07 giữ nguyên Đóng. Không đổi yêu cầu/AC theo hướng nới lỏng.
+**Lượt r03 (sau review B r02 **Cần sửa**, còn duy nhất F01, 07/11/2026; chi tiết xem báo cáo r03 (‘phase-00/P00-T01.handoff-r03.md’ trong evidence))** — F01 được đóng thêm ranh giới người dùng: [P05-T13](phases/PHASE-05.md#p05-t13) (UI-06 — màn hình Tasks) hiển thị vị trí Chương · Block ID · nguyên nhân từ core, chỉnh điểm chia/giới hạn tại màn hình và lập lại lượt qua core (P05-AC13 · TC13); [P05-T15](phases/PHASE-05.md#p05-t15) (CLI) trả issue có vị trí + next_action, exit 7 (P05-AC15 · TC15). Màn hình/control/trình bày chi tiết là lựa chọn triển khai; F02–F07 giữ nguyên Đóng. Không đổi yêu cầu/AC theo hướng nới lỏng.
 
 - (a) **Q01 — yêu cầu phụ trợ “chữ trong bitmap đi qua luồng ảnh” và nhận/lưu phạm vi.** Phạm vi lưu và hiệu lực trước lượt dịch đầu được nhận bởi [P02-T12](phases/PHASE-02.md#p02-t12) (UI-03: lưu scope đúng đối tượng, P02-AC12 · TC12 — đã bổ sung vào hàng Q01) và [P06-T13](phases/PHASE-06.md#p06-t13) (hiển thị cấu hình hiệu lực, P06-AC13 · TC13). Nhánh “chữ trong bitmap” thuộc pipeline ảnh Phase 07 ([P07-T02](phases/PHASE-07.md#p07-t02)/[P07-T03](phases/PHASE-07.md#p07-t03), Q30); ghi chú để không bị coi là thiếu — không tạo task mới.
 - (b) **Q05 — phụ trợ “hiển thị vị trí để chỉnh điểm chia hoặc giới hạn” cho block không có chỗ ngắt an toàn — ĐÃ ĐÓNG CHUỖI (r02 lõi, r03 ranh giới người dùng; finding F01).** [P04-T02](phases/PHASE-04.md#p04-t02) (P04-AC02 · TC02) sở hữu lõi: chặn gửi, diagnostic kèm vị trí nguồn (XHTML path/block ID/range), re-plan chỉ qua điểm chia/giới hạn người dùng cấp, protected inline không bị cắt; fixture “một block vượt trần, mọi điểm cắt đều trong vùng protected/inline”. **Ranh giới người dùng (r03):** [P05-T13](phases/PHASE-05.md#p05-t13) (UI-06, P05-AC13 · TC13) — màn hình Tasks hiển thị Chương · Block ID · nguyên nhân, chỉnh điểm chia/giới hạn tại màn hình, lập lại lượt qua core; [P05-T15](phases/PHASE-05.md#p05-t15) (CLI, P05-AC15 · TC15) — issue vị trí + next_action, exit 7. Cách trình bày chi tiết là lựa chọn triển khai.
@@ -240,15 +240,21 @@ Nhờ Research đề xuất phân loại được nối ở P06 sau import; impo
 - Parser/DB/filesystem/IPC/terminal/EPUBCheck cần kiểm adapter thật tại boundary phù hợp; không thay mọi phép kiểm bằng mock.
 - Báo riêng automated, terminal/reader manual và live model evaluation. Cờ offline của Cargo không tự chặn network do test mở; harness/transport phải được cô lập.
 - Bộ Rust bắt buộc theo AGENTS.md chạy trước PR Rust; schema/layout/command/platform thay đổi có migration hoặc README tương ứng.
-- Bằng chứng ở `docs/roadmap/evidence/phase-XX/`, đã redaction. [Bàn giao A](templates/TASK_HANDOFF.md) và [review B](templates/TASK_REVIEW.md) là hai báo cáo riêng theo lượt, gắn baseline/candidate, phiên bản yêu cầu, lệnh/số ca/kết quả, phần chưa chạy và findings. Giữ báo cáo cũ khi có bản sửa.
-- B tự đối chiếu AC, code và test, chạy kiểm chứng liên quan, ghi Đạt / Cần sửa / Chưa đủ bằng chứng. A phase cập nhật evidence riêng, điều phối cập nhật PLAN trung tâm; không tự thay kết luận B. Trạng thái Chờ review không đồng nghĩa hoàn thành.
-- Cuối phase hoặc cổng M0 có [review tích hợp riêng](templates/PHASE_REVIEW.md) của B trên candidate cuối. Kiểm tra bắt buộc chưa đủ giữ chưa xác minh; kết luận trên bản cũ không tự áp dụng cho bản đã thay đổi.
+- Bằng chứng ở `docs/roadmap/evidence/phase-XX/`, đã redaction. [Bàn giao A](../workflows/templates/HANDOFF.md) và [review B](../workflows/templates/REVIEW.md) là hai báo cáo riêng theo lượt, gắn baseline/candidate, phiên bản yêu cầu, lệnh/số ca/kết quả, phần chưa chạy và findings. Giữ báo cáo cũ khi có bản sửa.
+- B kiểm độc lập và ghi một verdict Đạt, Cần sửa hoặc Chưa đủ bằng chứng. A cập nhật PLAN theo đúng kết luận và candidate.
+- Cuối phase hoặc cổng M0 có [review tích hợp riêng](../workflows/templates/REVIEW.md) của B trên candidate cuối. Kiểm tra bắt buộc chưa đủ giữ chưa xác minh; kết luận trên bản cũ không tự áp dụng cho bản đã thay đổi.
 
 ## 8. Phạm vi hiện đã thực hiện
 
-Phase 00 M0-r03 và Phase 01 M1-r01 đã B Đạt trên Windows; [review M1](evidence/phase-01/M1.review-r01.md). PR #1 đã merge; commit/baseline và giới hạn đối chiếu ghi trong [PLAN](../../PLAN.md). Phase 02 T01–T13 và CP01–CP07 đã công bố theo [sổ trạng thái](phases/PHASE-02.md#161-sổ-trạng-thái), đang nhận T14–T18/CP08–CP09 sau khi Master dùng thử; M2 chưa đóng. Lịch hiện hành 117 task/66 checkpoint giữ các task IDs/AC/TC, bài tự test và cổng mở từng phần, không suy các phase khác đã thực hiện. Bản v0.1 và nền lịch v2 112/64 giữ trong lịch sử/evidence.
+Phase 00 và 01 đã được B duyệt trong phạm vi Windows. Phase 02 đã công bố và hậu kiểm đến [CP11](phases/PHASE-02.md#p02-cp11). M2 chờ UT01–12 và Owner nghiệm thu. P09-T02 còn cần kiểm nghĩa của con người. Đối chiếu PLAN khi nhận việc.
 
-Bước tiếp là giao chat P02 và P09 chuẩn bị theo kế hoạch đã B Đạt, rồi mở P03/P07 theo P02-CP05. Dọn Go dần theo [PLAN §8](../../PLAN.md#go-retirement-plan), trên phạm vi được điều phối cấp và có review bản sau dọn; dữ liệu người dùng giữ nguyên. GO-FINAL là việc bắt buộc để đạt mục tiêu chỉ Rust. Lượt lập kế hoạch chưa xóa code; merge checkpoint vào rewrite/rust theo ủy quyền ngày 14/11/2026 và [quy trình merge](MERGE_WORKFLOW.md); publish release vẫn do người dùng quyết định.
+<a id="go-retirement-plan"></a>
 
 
-Quy trình hiện hành: [MERGE_WORKFLOW](MERGE_WORKFLOW.md). CP code chỉ mở dependency ngoài phase sau merge và hậu kiểm; docs-only dùng manifest/review. Phần đã nghiệm thu và merge được bảo vệ; áp dụng ngoại lệ conflict thuần test và yêu cầu phê duyệt core theo quy trình trên. AC, task và graph không đổi.
+## GO-FINAL sau M9
+
+[PR #29](https://github.com/MajoKyo/novel-translate-cli/pull/29) đã gỡ đường Go trên nhánh Rust. Các bảng chuyển đổi trong phase là phạm vi kiểm parity. Mốc Go trước khi gỡ là commit eea1d7fbf5b1d537b69becdeea6960bf5790289e. Giữ lịch sử, định dạng workspace và dữ liệu người dùng.
+
+- Kiểm từng khả năng thay thế, caller, lỗi, reopen/recovery và các ca manual, terminal, reader, provider, chất lượng và nền tảng theo phạm vi. Ghi bằng chứng còn hiệu lực và phần thiếu. Nếu phát hiện đường Go còn cần thì giữ đến khi có parity và kiểm caller, đăng ký CP riêng và review độc lập.
+- Sau M9 và parity được B duyệt, mở lượt GO-FINAL riêng. Rà source, fixture, module, script, Docker, CI, runtime và packaging. Xác minh hết phụ thuộc Go bằng build, test, chạy và đóng gói trong môi trường sạch không có Go trên mọi target cam kết. Ghi bằng chứng khi một kiểm Go đã hết đối tượng.
+- Xác nhận artifact và checksum cuối, kiểm tương thích, cập nhật dossier, chạy lại các gate bị ảnh hưởng, hoặc toàn bộ kiểm bắt buộc của M9 khi chưa khoanh được ảnh hưởng. B review riêng bản cuối. Công bố theo [Git](../workflows/GIT.md). Chỉ đóng mục tiêu Rust-only khi đủ bằng chứng, sổ tồn đọng đã xử lý và hậu kiểm đạt. Owner quyết định phát hành và chuyển đường release.

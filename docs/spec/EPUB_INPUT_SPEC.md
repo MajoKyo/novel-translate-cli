@@ -608,10 +608,10 @@ Bộ đếm/ước lượng token, dự trù đầu ra/reasoning, ưu tiên ranh
 - [EPUB 3.3 — W3C](https://www.w3.org/TR/epub-33/): cấu trúc container, package, manifest, spine và navigation.
 - [Stop reasons and fallback — Claude API](https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons): ví dụ provider phân biệt dừng vì giới hạn token/context với kết thúc thông thường.
 - [README](../../README.md): luồng sử dụng và bố trí workspace hiện có.
-- [EPUB reader](../../internal/translation/epub/reader.go), [domain types](../../internal/translation/domain/types.go): cấu trúc nguồn và mapping.
-- [Import nguồn](../../internal/translation/engine/source.go), [snapshot/revision nguồn](../../internal/translation/engine/source_revision.go): snapshot, hash và con trỏ nguồn.
-- [State store](../../internal/translation/state/store.go), [bản thảo chương](../../internal/translation/revision/edit.go): generation và đường dẫn dữ liệu.
-- [Runner](../../internal/translation/engine/runner.go), [chia block](../../internal/translation/engine/split.go), [cấu hình workspace](../../internal/translation/workspace/config.go): cơ chế hiện có cần đối chiếu khi triển khai.
+- [EPUB reader](https://github.com/MajoKyo/novel-translate-cli/blob/eea1d7fbf5b1d537b69becdeea6960bf5790289e/internal/translation/epub/reader.go), [domain types](https://github.com/MajoKyo/novel-translate-cli/blob/eea1d7fbf5b1d537b69becdeea6960bf5790289e/internal/translation/domain/types.go): cấu trúc nguồn và mapping.
+- [Import nguồn](https://github.com/MajoKyo/novel-translate-cli/blob/eea1d7fbf5b1d537b69becdeea6960bf5790289e/internal/translation/engine/source.go), [snapshot/revision nguồn](https://github.com/MajoKyo/novel-translate-cli/blob/eea1d7fbf5b1d537b69becdeea6960bf5790289e/internal/translation/engine/source_revision.go): snapshot, hash và con trỏ nguồn.
+- [State store](https://github.com/MajoKyo/novel-translate-cli/blob/eea1d7fbf5b1d537b69becdeea6960bf5790289e/internal/translation/state/store.go), [bản thảo chương](https://github.com/MajoKyo/novel-translate-cli/blob/eea1d7fbf5b1d537b69becdeea6960bf5790289e/internal/translation/revision/edit.go): generation và đường dẫn dữ liệu.
+- [Runner](https://github.com/MajoKyo/novel-translate-cli/blob/eea1d7fbf5b1d537b69becdeea6960bf5790289e/internal/translation/engine/runner.go), [chia block](https://github.com/MajoKyo/novel-translate-cli/blob/eea1d7fbf5b1d537b69becdeea6960bf5790289e/internal/translation/engine/split.go), [cấu hình workspace](https://github.com/MajoKyo/novel-translate-cli/blob/eea1d7fbf5b1d537b69becdeea6960bf5790289e/internal/translation/workspace/config.go): cơ chế hiện có cần đối chiếu khi triển khai.
 
 ## 13. Hợp đồng đã chốt ngày 04/11/2026
 

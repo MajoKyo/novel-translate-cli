@@ -1,6 +1,6 @@
 # PHASE 00 — QUYẾT ĐỊNH KIẾN TRÚC VÀ CHUẨN BỊ TRIỂN KHAI
 
-> **Draft 1.4 — 08/11/2026 · Hoàn thành trong phạm vi đã review.** P00-T01-r03, P00-T02-r02 và nhóm P00-T03–T10 hoàn thành sau review B độc lập Đạt; T02 giới hạn ở Windows, Linux native hoãn theo quyết định người dùng. M0-01-r01 và M0-02-r01 đều được review riêng Đạt trên Windows. Candidate toàn phase M0-r03 được B review **Đạt trên Windows**; M0-F01/F02 đóng. Xem [review cuối phase](../evidence/phase-00/M0.review-r03.md). Code hiện tại không là chuẩn thiết kế, đầu vào tái sử dụng hoặc bằng chứng hoàn thành.
+> **Draft 1.4 — 08/11/2026 · Hoàn thành trong phạm vi đã review.** P00-T01-r03, P00-T02-r02 và nhóm P00-T03–T10 hoàn thành sau review B độc lập Đạt; T02 giới hạn ở Windows, Linux native hoãn theo quyết định người dùng. M0-01-r01 và M0-02-r01 đều được review riêng Đạt trên Windows. Candidate toàn phase M0-r03 được B review **Đạt trên Windows**; M0-F01/F02 đóng. Xem review cuối phase (‘phase-00/M0.review-r03.md’ trong evidence). Code hiện tại không là chuẩn thiết kế, đầu vào tái sử dụng hoặc bằng chứng hoàn thành.
 >
 > Cấu trúc theo [Phase 01](PHASE-01.md). Task, đường dẫn module và tên test là kế hoạch ban đầu; rà lại trước khi giao việc khi contract của phase trước thay đổi. Không tự thay yêu cầu đã chốt để khớp implementation.
 
@@ -15,9 +15,9 @@
 | Gói giao diện | Chốt contract UI-01; chưa dựng giao diện |
 | Phân rã | 4 gói việc, 10 task |
 | Nhánh khi triển khai | rewrite/rust; giữ Go theo R-REPO |
-| Người thực hiện / rà soát | Model A triển khai / model B khác review độc lập; A hiện Codex GPT-6; B nhóm T09–T10 được phân công gpt-6.1-sol, phiên riêng sau khi candidate đóng băng |
+| Người thực hiện / rà soát | A triển khai, B độc lập do Owner chọn theo [quy trình](../../../AGENTS.md#independent-review). Lịch sử phân công T09–T10 và verdict ghi ở mục 16. |
 
-Xem [roadmap chung](../ROADMAP.md) và [phạm vi tại Bước 9](../../desgin/IMPLEMENTATION_ROADMAP_STEP9.md#phase-00). Tài liệu và bằng chứng nội bộ ở trong `docs/`, ngoài Git.
+Xem [roadmap chung](../ROADMAP.md) và [phạm vi tại Bước 9](../../design/IMPLEMENTATION_ROADMAP_STEP9.md#phase-00). Tài liệu và bằng chứng nội bộ ở trong `docs/`, ngoài Git.
 
 ## 2. Mục tiêu và demo cuối phase
 
@@ -51,12 +51,12 @@ Chỉ coi điều kiện là đạt khi có đầu ra kiểm chứng từ task/p
 | S-DATA | [Dữ liệu, revision và trạng thái](../../spec/DATA_MODEL_STATE_SPEC.md) |
 | S-TUI | [Hợp đồng TUI/CLI](../../spec/TUI_CLI_SPEC.md) |
 | S-SEC | [Bảo mật](../../spec/SECURITY_SPEC.md) |
-| D-RUST | [Bước 3 — Kiến trúc Rust](../../desgin/RUST_PROJECT_ARCHITECTURE.md) |
-| D-MODULE | [Bước 4 — Module và ownership](../../desgin/MODULE_DESIGN_STEP4.md) |
-| D-TECH | [Bước 5 — Nền tảng và contract](../../desgin/TECHNICAL_FOUNDATION_STEP5.md) |
-| D-DATA | [Bước 6 — Kiến trúc dữ liệu](../../desgin/DATA_ARCHITECTURE_STEP6.md) |
-| D-WORKFLOW | [Bước 7 — State machine và recovery](../../desgin/WORKFLOW_STATE_MACHINE_STEP7.md) |
-| D-ROADMAP | [Bước 9 — Roadmap](../../desgin/IMPLEMENTATION_ROADMAP_STEP9.md) |
+| D-RUST | [Bước 3 — Kiến trúc Rust](../../design/RUST_PROJECT_ARCHITECTURE.md) |
+| D-MODULE | [Bước 4 — Module và ownership](../../design/MODULE_DESIGN_STEP4.md) |
+| D-TECH | [Bước 5 — Nền tảng và contract](../../design/TECHNICAL_FOUNDATION_STEP5.md) |
+| D-DATA | [Bước 6 — Kiến trúc dữ liệu](../../design/DATA_ARCHITECTURE_STEP6.md) |
+| D-WORKFLOW | [Bước 7 — State machine và recovery](../../design/WORKFLOW_STATE_MACHINE_STEP7.md) |
+| D-ROADMAP | [Bước 9 — Roadmap](../../design/IMPLEMENTATION_ROADMAP_STEP9.md) |
 | R-REPO | [Quy tắc repo](../../../AGENTS.md) |
 
 Ký hiệu Qxx trong tài liệu là quyết định xx của S-Q. Hành vi đã chốt ưu tiên hơn phương án kỹ thuật còn đề xuất. Thư viện, tên bảng/trait và SQL nháp phải được rà theo consumer thực tế; không tự áp dụng DDL thiết kế vào workspace.
@@ -80,7 +80,7 @@ Ký hiệu Qxx trong tài liệu là quyết định xx của S-Q. Hành vi đã
 
 Lịch owner/hạn theo từng ID TD/DB/W7, cùng các mục mở trong ADR chưa mang ID, nằm tại [ROADMAP §4.1](../ROADMAP.md#decision-schedule). Mục được ghi “mở/hoãn” vẫn cần quyết định trước consumer; có owner không đồng nghĩa đã chốt.
 
-Đã có [ADR-001](../../decisions/ADR-001.md) và [ADR-008](../../decisions/ADR-008.md) ghi hướng công nghệ/bốn crate/shell. Candidate T02-r02 bổ sung compiler/MSRV/edition, thư viện/features và bằng chứng Windows; Linux hoãn theo quyết định người dùng 07/11/2026. T03 chốt API/ownership; T04 hoàn thiện CLI/terminal/runtime. Không hỏi lại các hướng đã chọn. Các quyết định khác vẫn cần đối chiếu trước consumer. Dùng ADR đã có nếu còn phù hợp; chỉ mở rộng phần mới. Chỉ phần thật sự thay đổi yêu cầu sản phẩm mới cần quyết định bổ sung. Task đang nhận và phạm vi thực thi theo [PLAN.md](../../../PLAN.md).
+Đã có [ADR-001](../../decisions/ADR-001.md) và [ADR-008](../../decisions/ADR-008.md) ghi hướng công nghệ/bốn crate/shell. Candidate T02-r02 bổ sung compiler/MSRV/edition, thư viện/features và bằng chứng Windows; Linux hoãn theo quyết định người dùng 07/11/2026. T03 chốt API/ownership; T04 hoàn thiện CLI/terminal/runtime. Không hỏi lại các hướng đã chọn. Các quyết định khác vẫn cần đối chiếu trước consumer. Dùng ADR đã có nếu còn phù hợp; chỉ mở rộng phần mới. Chỉ phần thật sự thay đổi yêu cầu sản phẩm mới cần quyết định bổ sung. Task đang nhận và phạm vi thực thi theo `PLAN.md` nội bộ.
 
 ## 7. Thiết kế triển khai
 
@@ -120,7 +120,7 @@ Thông báo sản phẩm dùng ngôn ngữ người dùng hiểu được; mã t
 
 **M0-01:** T01–T05 và phần bàn giao T10 cho Phase 01. Phase 01 có thể bắt đầu sau cổng này. **M0-02:** T06–T08 và phần bàn giao T10 cho Phase 02. T09 giữ lịch quyết định tương lai; không biến các ADR tương lai thành điều kiện của M0-01.
 
-Mỗi task gồm triển khai, test liên quan và tự rà soát. Task tích hợp cuối phase kiểm chứng giao tiếp xuyên thành phần; không dồn toàn bộ việc kiểm thử tới cuối. Có thể chia task bằng hậu tố a/b khi diff quá lớn, nhưng phải giữ đầy đủ dependency và AC của task gốc.
+Mỗi task gồm triển khai và viết các test liên quan. A chạy bộ kiểm nghiệm thu khi chốt checkpoint. Task tích hợp cuối phase kiểm chứng giao tiếp xuyên thành phần; không dồn toàn bộ việc kiểm thử tới cuối. Có thể chia task bằng hậu tố a/b khi diff quá lớn, nhưng phải giữ đầy đủ dependency và AC của task gốc.
 
 ## 11. Thẻ task cho AI
 
@@ -314,7 +314,7 @@ Test phải kiểm tra kết quả quan sát được ở boundary, cả ca thà
 
 ## 14. Rà soát chất lượng code
 
-Áp dụng [quy trình hai model](../REVIEW_WORKFLOW.md): A thực hiện task, kiểm thử và tự review rồi bàn giao **Chờ review**; B đối chiếu yêu cầu, kiểm bản bàn giao và tự chạy kiểm chứng phù hợp trong phiên riêng. B ghi báo cáo độc lập, không sửa source/test chính thức hoặc trạng thái PLAN. A xử lý findings; B kiểm tra lại trên candidate mới. Quy tắc này áp dụng cả task tài liệu/ADR/thử nghiệm của phase.
+Áp dụng [quy trình hai model](../../workflows/DEVELOPMENT.md): A thực hiện task, kiểm thử và tự review rồi bàn giao **Chờ review**; B đối chiếu yêu cầu, kiểm bản bàn giao và tự chạy kiểm chứng phù hợp trong phiên riêng. B ghi báo cáo độc lập, không sửa source/test chính thức hoặc trạng thái PLAN. A xử lý findings; B kiểm tra lại trên candidate mới. Quy tắc này áp dụng cả task tài liệu/ADR/thử nghiệm của phase.
 
 - Quyết định có dựa vào đặc tả và bằng chứng, hay chỉ chọn vì thư viện quen thuộc?
 - Có phân biệt hành vi sản phẩm với cấu trúc triển khai có thể thay đổi?
@@ -325,8 +325,8 @@ Rà thêm diff ngoài phạm vi, API công khai không có consumer, dependency 
 
 ## 15. Điều kiện đóng phase
 
-- [ ] Mọi task/nhóm trong phạm vi cổng có review B **Đạt** còn hiệu lực; đủ AC, kiểm tra bắt buộc và không còn finding chặn. A không tự duyệt phần mình triển khai.
-- [ ] B đã review bản tích hợp cuối theo [mẫu review phase](../templates/PHASE_REVIEW.md); candidate và căn cứ khớp, bằng chứng các task còn áp dụng hoặc đã được kiểm lại theo ảnh hưởng.
+- [ ] Tất cả task trong phạm vi cổng được bao phủ bởi verdict B **Đạt** còn hiệu lực trên các checkpoint tương ứng; đủ AC, kiểm tra bắt buộc và không còn finding chặn. A không tự duyệt phần mình triển khai.
+- [ ] B đã review bản tích hợp cuối theo [mẫu review phase](../../workflows/templates/REVIEW.md); candidate và căn cứ khớp, bằng chứng các task còn áp dụng hoặc đã được kiểm lại theo ảnh hưởng.
 
 M0-01 nhận review riêng cho T01–T05 và phần T10 bàn giao nền tảng; M0-02 nhận review riêng cho T06–T08 và phần T10 bàn giao storage. Đạt một cổng sớm không đóng toàn T10 hoặc Phase 00; các checkbox toàn phase bên dưới áp dụng khi đóng toàn M0.
 
@@ -340,7 +340,7 @@ M0-01 nhận review riêng cho T01–T05 và phần T10 bàn giao nền tảng; 
 
 ## 16. Bàn giao và bằng chứng
 
-A dùng [mẫu bàn giao task](../templates/TASK_HANDOFF.md); B dùng [mẫu review task](../templates/TASK_REVIEW.md), và [mẫu review phase](../templates/PHASE_REVIEW.md) khi nghiệm thu cổng. Báo cáo nội bộ đặt theo lượt trong `docs/roadmap/evidence/phase-00/`: `P00-TYY.handoff-r01.md` và `P00-TYY.review-r01.md`; giữ lượt trước khi sửa. Hồ sơ cổng dùng ID M0-01/M0-02/M0 hoặc M1…M9 theo phạm vi. Các mẫu chưa phải bằng chứng thực thi.
+Mỗi checkpoint dùng một [handoff A](../../workflows/templates/HANDOFF.md) và một [review B](../../workflows/templates/REVIEW.md) theo revision trong `docs/roadmap/evidence/phase-00/`. Ghi kết quả từng task trong cùng hồ sơ. Giữ manifest, report và ID finding của các lượt trước. Hồ sơ cổng M0-01/M0-02/M0 ghi thêm exit gate và kết quả bắt buộc của milestone.
 
 Sổ task/cổng khi thực hiện ghi trạng thái, candidate, link báo cáo A, review B, finding còn mở và bước tiếp theo. A cập nhật sổ này cùng PLAN sau bàn giao/kết luận; B chỉ ghi báo cáo review. Thiếu review B hoặc kiểm tra bắt buộc thì chưa đánh dấu hoàn thành.
 
@@ -351,32 +351,34 @@ Sổ task/cổng khi thực hiện ghi trạng thái, candidate, link báo cáo 
 | Gói | Task | Trạng thái | Bằng chứng |
 |---|---|---|---|
 | P00-A | T01 | Hoàn thành | `docs/roadmap/evidence/phase-00/P00-T01.handoff-r03.md`; review B **Đạt**: `docs/roadmap/evidence/phase-00/P00-T01.review-r03.md` (candidate P00-T01-r03; r02: **Cần sửa** — `docs/roadmap/evidence/phase-00/P00-T01.review-r02.md`; r01: `docs/roadmap/evidence/phase-00/P00-T01.review-r01.md`; diff r02 → r03: `docs/roadmap/evidence/phase-00/P00-T01.diff-r03.patch`) |
-| P00-A | T02 | Hoàn thành (Windows) | Candidate `P00-T02-r02`; [handoff r02](../evidence/phase-00/P00-T02.handoff-r02.md); [review độc lập r02 — Đạt](../evidence/phase-00/P00-T02.review-r02-independent.md). Linux native hoãn theo người dùng. `P00-T02.review-r02.md` cùng-model được lưu lịch sử, không tính là review B. |
-| P00-A/B | T03–T05 | Hoàn thành | Candidate `P00-T03-T05-r01`; [handoff A r01](../evidence/phase-00/P00-T03-T05.handoff-r01.md), [review độc lập B r01 — Đạt](../evidence/phase-00/P00-T03-T05.review-r01.md), [manifest r01](../evidence/phase-00/P00-T03-T05.candidate-r01.sha256), SHA-256 manifest `E665235E6BBD80A9F37DBA5D0BCD558F43C86DFA8B34B6C6586879016DFBEAE4`. |
-| P00-C | T06–T08 | Hoàn thành | Candidate `P00-T06-T08-r04`: [handoff A](../evidence/phase-00/P00-T06-T08.handoff-r04.md), [review B — Đạt](../evidence/phase-00/P00-T06-T08.review-r04.md), [manifest](../evidence/phase-00/P00-T06-T08.candidate-r04.sha256). F01–F05 đóng. Review kỹ thuật r03 được giữ làm lịch sử, xem [báo cáo](../evidence/phase-00/P00-T06-T08.review-r03-technical.md). |
-| P00-D | T09–T10 | **Hoàn thành** | Candidate `P00-T09-T10-r02`: [handoff A](../evidence/phase-00/P00-T09-T10.handoff-r02.md), [review B r02 — Đạt](../evidence/phase-00/P00-T09-T10.review-r02.md), [manifest](../evidence/phase-00/P00-T09-T10.candidate-r02.sha256); [review r01 — Cần sửa](../evidence/phase-00/P00-T09-T10.review-r01.md) giữ lịch sử; F01–F03 đóng. Dossier: [M0-01 r02](../evidence/phase-00/P00-T10-M0-01.dossier-r02.md), [M0-02 r02](../evidence/phase-00/P00-T10-M0-02.dossier-r02.md). M0-01 và M0-02 đều đã Đạt tích hợp riêng. |
-| P00-M0 | M0-01 | **Hoàn thành — B Đạt** | Candidate `M0-01-r01`; [handoff A](../evidence/phase-00/M0-01.handoff-r01.md), [review B r01 — Đạt](../evidence/phase-00/M0-01.review-r01.md), [manifest](../evidence/phase-00/M0-01.candidate-r01.sha256). Phạm vi T01–T05 + dossier M0-01; bàn giao nền tảng Windows cho P01-T01. Phase 01 implementation/Linux chưa nghiệm thu. |
-| P00-M0 | M0-02 | **Hoàn thành — B Đạt** | Candidate `M0-02-r01`; [handoff A](../evidence/phase-00/M0-02.handoff-r01.md), [review B r01 — Đạt](../evidence/phase-00/M0-02.review-r01.md), [manifest](../evidence/phase-00/M0-02.candidate-r01.sha256). Phạm vi T06–T08 + dossier M0-02 trên Windows; Phase 02 vẫn cần M1. |
-| P00-M0 | Toàn phase M0 | **M0-r02: Cần sửa — B** | [Handoff](../evidence/phase-00/M0.handoff-r02.md), [manifest](../evidence/phase-00/M0.candidate-r02.sha256), [review B r02](../evidence/phase-00/M0.review-r02.md). M0-F01 đóng; M0-F02 mở vì manifest thiếu review r01 và 20 tệp evidence V-00/audit. A tạo lượt mới; phase chưa đóng. |
-| P00-M0 | Toàn phase M0 | **Hoàn thành — B Đạt trên Windows** | Candidate `M0-r03`; [handoff](../evidence/phase-00/M0.handoff-r03.md), [manifest](../evidence/phase-00/M0.candidate-r03.sha256), [review B — Đạt](../evidence/phase-00/M0.review-r03.md). M0-F01/F02 đóng; Linux native hoãn theo quyết định người dùng. |
+| P00-A | T02 | Hoàn thành (Windows) | Candidate `P00-T02-r02`; handoff r02 (‘phase-00/P00-T02.handoff-r02.md’ trong evidence); review độc lập r02 — Đạt (‘phase-00/P00-T02.review-r02-independent.md’ trong evidence). Linux native hoãn theo người dùng. `P00-T02.review-r02.md` cùng-model được lưu lịch sử, không tính là review B. |
+| P00-A/B | T03–T05 | Hoàn thành | Candidate `P00-T03-T05-r01`; handoff A r01 (‘phase-00/P00-T03-T05.handoff-r01.md’ trong evidence), review độc lập B r01 — Đạt (‘phase-00/P00-T03-T05.review-r01.md’ trong evidence), manifest r01 (‘phase-00/P00-T03-T05.candidate-r01.sha256’ trong evidence), SHA-256 manifest `E665235E6BBD80A9F37DBA5D0BCD558F43C86DFA8B34B6C6586879016DFBEAE4`. |
+| P00-C | T06–T08 | Hoàn thành | Candidate `P00-T06-T08-r04`: handoff A (‘phase-00/P00-T06-T08.handoff-r04.md’ trong evidence), review B — Đạt (‘phase-00/P00-T06-T08.review-r04.md’ trong evidence), manifest (‘phase-00/P00-T06-T08.candidate-r04.sha256’ trong evidence). F01–F05 đóng. Review kỹ thuật r03 được giữ làm lịch sử, xem báo cáo (‘phase-00/P00-T06-T08.review-r03-technical.md’ trong evidence). |
+| P00-D | T09–T10 | **Hoàn thành** | Candidate `P00-T09-T10-r02`: handoff A (‘phase-00/P00-T09-T10.handoff-r02.md’ trong evidence), review B r02 — Đạt (‘phase-00/P00-T09-T10.review-r02.md’ trong evidence), manifest (‘phase-00/P00-T09-T10.candidate-r02.sha256’ trong evidence); review r01 — Cần sửa (‘phase-00/P00-T09-T10.review-r01.md’ trong evidence) giữ lịch sử; F01–F03 đóng. Dossier: M0-01 r02 (‘phase-00/P00-T10-M0-01.dossier-r02.md’ trong evidence), M0-02 r02 (‘phase-00/P00-T10-M0-02.dossier-r02.md’ trong evidence). M0-01 và M0-02 đều đã Đạt tích hợp riêng. |
+| P00-M0 | M0-01 | **Hoàn thành — B Đạt** | Candidate `M0-01-r01`; handoff A (‘phase-00/M0-01.handoff-r01.md’ trong evidence), review B r01 — Đạt (‘phase-00/M0-01.review-r01.md’ trong evidence), manifest (‘phase-00/M0-01.candidate-r01.sha256’ trong evidence). Phạm vi T01–T05 + dossier M0-01; bàn giao nền tảng Windows cho P01-T01. Phase 01 implementation/Linux chưa nghiệm thu. |
+| P00-M0 | M0-02 | **Hoàn thành — B Đạt** | Candidate `M0-02-r01`; handoff A (‘phase-00/M0-02.handoff-r01.md’ trong evidence), review B r01 — Đạt (‘phase-00/M0-02.review-r01.md’ trong evidence), manifest (‘phase-00/M0-02.candidate-r01.sha256’ trong evidence). Phạm vi T06–T08 + dossier M0-02 trên Windows; Phase 02 vẫn cần M1. |
+| P00-M0 | Toàn phase M0 | **M0-r02: Cần sửa — B** | Handoff (‘phase-00/M0.handoff-r02.md’ trong evidence), manifest (‘phase-00/M0.candidate-r02.sha256’ trong evidence), review B r02 (‘phase-00/M0.review-r02.md’ trong evidence). M0-F01 đóng; M0-F02 mở vì manifest thiếu review r01 và 20 tệp evidence V-00/audit. A tạo lượt mới; phase chưa đóng. |
+| P00-M0 | Toàn phase M0 | **Hoàn thành — B Đạt trên Windows** | Candidate `M0-r03`; handoff (‘phase-00/M0.handoff-r03.md’ trong evidence), manifest (‘phase-00/M0.candidate-r03.sha256’ trong evidence), review B — Đạt (‘phase-00/M0.review-r03.md’ trong evidence). M0-F01/F02 đóng; Linux native hoãn theo quyết định người dùng. |
 
-Ghi chú nhóm T09–T10 (08/11/2026): A kiểm kê đủ 16 TD, 18 DB và 14 W7 ID; phân loại trạng thái, ghi owner/hạn trước consumer và đưa mục ADR ngoài ID vào lịch. B review r01 kết luận **Cần sửa** F01–F03; A cập nhật ADR-007/ADR-008 và walkthrough. B review r02 kết luận **Đạt**, đóng F01–F03; kiểm độc lập 48 ID, 13 hàng off-ID, 118 owner refs, 405 liên kết và 57/57 hash, handoff khớp đầu/cuối. M0-01-r01 và M0-02-r01 sau đó đều qua review tích hợp Đạt riêng; đóng toàn Phase 00 vẫn theo exit gate §15.
+Ghi chú nhóm T09–T10 (08/11/2026). Lượt này ghi A là Codex GPT-6 và phân công B dùng `gpt-6.1-sol`. A kiểm kê đủ 16 TD, 18 DB và 14 W7 ID; phân loại trạng thái, ghi owner/hạn trước consumer và đưa mục ADR ngoài ID vào lịch. B review r01 kết luận **Cần sửa** F01–F03; A cập nhật ADR-007/ADR-008 và walkthrough. B review r02 kết luận **Đạt**, đóng F01–F03; kiểm độc lập 48 ID, 13 hàng off-ID, 118 owner refs, 405 liên kết và 57/57 hash, handoff khớp đầu/cuối. M0-01-r01 và M0-02-r01 sau đó đều qua review tích hợp Đạt riêng; đóng toàn Phase 00 vẫn theo exit gate §15.
 
-Ghi chú T01 (07/11/2026): r01–r02 xử lý review B (Cần sửa, F01–F07); r03 nối Q05 từ lõi [P04-T02](PHASE-04.md#p04-t02) tới ranh giới người dùng [P05-T13](PHASE-05.md#p05-t13) và [P05-T15](PHASE-05.md#p05-t15). Review B r03 kết luận **Đạt** cho đúng candidate; F01 đóng, F02–F07 giữ Đóng, Q07 deferred không chặn P00-AC01. Xem [handoff r03](../evidence/phase-00/P00-T01.handoff-r03.md) và [review r03](../evidence/phase-00/P00-T01.review-r03.md).
+Ghi chú T01 (07/11/2026): r01–r02 xử lý review B (Cần sửa, F01–F07); r03 nối Q05 từ lõi [P04-T02](PHASE-04.md#p04-t02) tới ranh giới người dùng [P05-T13](PHASE-05.md#p05-t13) và [P05-T15](PHASE-05.md#p05-t15). Review B r03 kết luận **Đạt** cho đúng candidate; F01 đóng, F02–F07 giữ Đóng, Q07 deferred không chặn P00-AC01. Xem handoff r03 (‘phase-00/P00-T01.handoff-r03.md’ trong evidence) và review r03 (‘phase-00/P00-T01.review-r03.md’ trong evidence).
 
-Ghi chú T02 (07/11/2026): Windows 1.99.1 fmt/clippy/test/release và Windows MSRV 1.88.0 test đã chạy lại đạt trong tiền kiểm r01; model B độc lập tự chạy kiểm chứng tương ứng và xác nhận candidate r02. Người dùng quyết định “linux build sau, chỉ build win trước thôi”; Linux native được chuyển sang phần việc sau. T02 hoàn thành trong phạm vi này. [Handoff r02](../evidence/phase-00/P00-T02.handoff-r02.md) và [review độc lập r02 — Đạt](../evidence/phase-00/P00-T02.review-r02-independent.md) là bằng chứng hiện hành; [tiền kiểm r01](../evidence/phase-00/P00-T02.precheck-r01.md) lưu chi tiết của A.
+Ghi chú T02 (07/11/2026): Windows 1.99.1 fmt/clippy/test/release và Windows MSRV 1.88.0 test đã chạy lại đạt trong tiền kiểm r01; model B độc lập tự chạy kiểm chứng tương ứng và xác nhận candidate r02. Người dùng quyết định “linux build sau, chỉ build win trước thôi”; Linux native được chuyển sang phần việc sau. T02 hoàn thành trong phạm vi này. Handoff r02 (‘phase-00/P00-T02.handoff-r02.md’ trong evidence) và review độc lập r02 — Đạt (‘phase-00/P00-T02.review-r02-independent.md’ trong evidence) là bằng chứng hiện hành; tiền kiểm r01 (‘phase-00/P00-T02.precheck-r01.md’ trong evidence) lưu chi tiết của A.
 
-Ghi chú nhóm T03–T05 (07/11/2026): người dùng yêu cầu gom T03, T04, T05 để review một lần. Candidate `P00-T03-T05-r01` được B độc lập (gpt-6.1-sol, phiên review riêng) kết luận **Đạt** cho AC03/04/05, TC03/04/05 và V-01; 20/20 hash khớp, không finding chặn. Xem [handoff A](../evidence/phase-00/P00-T03-T05.handoff-r01.md), [review B](../evidence/phase-00/P00-T03-T05.review-r01.md). Đây là review tài liệu, không phải chứng minh implementation Phase 01 đã chạy. Sau verdict, PLAN đã đăng ký nhóm T06–T08 trước khi triển khai.
+Ghi chú nhóm T03–T05 (07/11/2026): người dùng yêu cầu gom T03, T04, T05 để review một lần. Candidate `P00-T03-T05-r01` được B độc lập (gpt-6.1-sol, phiên review riêng) kết luận **Đạt** cho AC03/04/05, TC03/04/05 và V-01; 20/20 hash khớp, không finding chặn. Xem handoff A (‘phase-00/P00-T03-T05.handoff-r01.md’ trong evidence), review B (‘phase-00/P00-T03-T05.review-r01.md’ trong evidence). Đây là review tài liệu, không phải chứng minh implementation Phase 01 đã chạy. Sau verdict, PLAN đã đăng ký nhóm T06–T08 trước khi triển khai.
 
-Ghi chú nhóm T06–T08 (08/11/2026): T06 storage worker/transaction, T07 source identity/hash/range và T08 generation/CAS/file-reference/migration liên quan trực tiếp tới write path Phase 02. T05 là dependency ngoài nhóm đã B Đạt; T06–T07–T08 được thực hiện nối tiếp và chưa task nào hoàn tất tới khi cả nhóm đủ AC và review. Review r01/r02 ghi F01–F03; A xử lý no-clobber ở r03. Review kỹ thuật r03 ghi Cần sửa F04/F05 và không xác nhận model B; A xử lý ở r04 bằng transaction bootstrap có rollback/retry cùng đồng bộ ADR/test strategy. Review độc lập B r04 kết luận **Đạt** cho AC06–08/TC06–08; 32/32 ca mỗi toolchain, F01–F05 đóng, 120/120 hash. Xem [handoff](../evidence/phase-00/P00-T06-T08.handoff-r04.md), [review B](../evidence/phase-00/P00-T06-T08.review-r04.md), [manifest](../evidence/phase-00/P00-T06-T08.candidate-r04.sha256). Nhóm T09–T10 đã đăng ký trước khi làm.
+Ghi chú nhóm T06–T08 (08/11/2026): T06 storage worker/transaction, T07 source identity/hash/range và T08 generation/CAS/file-reference/migration liên quan trực tiếp tới write path Phase 02. T05 là dependency ngoài nhóm đã B Đạt; T06–T07–T08 được thực hiện nối tiếp và chưa task nào hoàn tất tới khi cả nhóm đủ AC và review. Review r01/r02 ghi F01–F03; A xử lý no-clobber ở r03. Review kỹ thuật r03 ghi Cần sửa F04/F05 và không xác nhận model B; A xử lý ở r04 bằng transaction bootstrap có rollback/retry cùng đồng bộ ADR/test strategy. Review độc lập B r04 kết luận **Đạt** cho AC06–08/TC06–08; 32/32 ca mỗi toolchain, F01–F05 đóng, 120/120 hash. Xem handoff (‘phase-00/P00-T06-T08.handoff-r04.md’ trong evidence), review B (‘phase-00/P00-T06-T08.review-r04.md’ trong evidence), manifest (‘phase-00/P00-T06-T08.candidate-r04.sha256’ trong evidence). Nhóm T09–T10 đã đăng ký trước khi làm.
 
-### 16.2. Báo cáo mỗi task
+<a id="162-báo-cáo-mỗi-task"></a>
+
+### 16.2. Bằng chứng từng task trong báo cáo checkpoint
 
 Ghi task/AC, thay đổi hành vi, file/module, quyết định và tác động migration/compatibility; lệnh đã chạy, toolchain/OS, tên/số ca liên quan, kết quả; test thủ công và ca chưa chạy; rủi ro còn lại và task có thể nhận tiếp. Nếu lưu log/báo cáo, dùng `docs/roadmap/evidence/phase-00/`, đã redaction, không chứa dữ liệu cá nhân hoặc nội dung sách thật.
 
 ### 16.3. Đầu ra cho bước tiếp theo
 
-- [Phase 01](PHASE-01.md): ADR-001, phần bootstrap/API của ADR-008, [test strategy](../TEST_STRATEGY.md) và contract UI-01.
+- [Phase 01](PHASE-01.md): ADR-001, phần bootstrap/API của ADR-008, [test strategy](../../workflows/TEST_STRATEGY.md) và contract UI-01.
 - [Phase 02](PHASE-02.md): ADR-002/003/004, fixture source identity/commit và quy trình schema/migration.
 - [Roadmap](../ROADMAP.md): lịch các quyết định cần trước Phase 03–07; không tuyên bố chúng đã được giải quyết.
 
@@ -396,7 +398,7 @@ Dành khoảng 10 phút. Mở tài liệu nội bộ và giữ sẵn [bảng tru
 
 #### 16.4.3. Mở đúng bản
 
-Bắt đầu từ [review M0-r03](../evidence/phase-00/M0.review-r03.md). Kiểm mã candidate ở đầu báo cáo và kết luận ở mục 5. Sau đó mở [review M0-01](../evidence/phase-00/M0-01.review-r01.md) và [review M0-02](../evidence/phase-00/M0-02.review-r01.md).
+Bắt đầu từ review M0-r03 (‘phase-00/M0.review-r03.md’ trong evidence). Kiểm mã candidate ở đầu báo cáo và kết luận ở mục 5. Sau đó mở review M0-01 (‘phase-00/M0-01.review-r01.md’ trong evidence) và review M0-02 (‘phase-00/M0-02.review-r01.md’ trong evidence).
 
 #### 16.4.4. Thử luồng chính
 
@@ -408,7 +410,7 @@ Bắt đầu từ [review M0-r03](../evidence/phase-00/M0.review-r03.md). Kiểm
 
 #### 16.4.5. Thử ca lỗi và mở lại
 
-**P00-UT04 — Đối chiếu một lỗi từng chặn bàn giao.** Mở [review M0-r02](../evidence/phase-00/M0.review-r02.md) và tìm M0-F02. Mở lại review r03, đối chiếu cùng ID và bằng chứng còn thiếu đã được bổ sung. Ca đạt khi hai lượt cho thấy đúng lý do r02 cần sửa và r03 đóng finding trong phạm vi Windows.
+**P00-UT04 — Đối chiếu một lỗi từng chặn bàn giao.** Mở review M0-r02 (‘phase-00/M0.review-r02.md’ trong evidence) và tìm M0-F02. Mở lại review r03, đối chiếu cùng ID và bằng chứng còn thiếu đã được bổ sung. Ca đạt khi hai lượt cho thấy đúng lý do r02 cần sửa và r03 đóng finding trong phạm vi Windows.
 
 #### 16.4.6. Ghi kết quả
 

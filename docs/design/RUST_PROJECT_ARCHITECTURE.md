@@ -560,7 +560,7 @@ novel-translate-cli/
 │
 ├── docs/
 │   ├── spec/            # Đặc tả hiện có
-│   ├── desgin/          # Thiết kế Bước 1–9 và SQL nháp hiện có
+│   ├── design/          # Thiết kế Bước 1–9 và SQL nháp hiện có
 │   ├── decisions/       # Đề xuất cho ADR triển khai
 │   └── roadmap/         # Đề xuất cho kế hoạch theo phase
 │

@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "date": "2026-11-21",
+  "date": "2026-12-02",
   "baseline": {
     "milestone": "M1-r01",
     "review": "docs/roadmap/evidence/phase-01/M1.review-r01.md",
@@ -13,7 +13,7 @@
     "M1"
   ],
   "milestones": {
-    "M2": "P02-T18",
+    "M2": "P02-T21",
     "M3": "P03-T15",
     "M4": "P04-T13",
     "M5": "P05-T16",
@@ -332,7 +332,7 @@
         "P03-T01",
         "P07-T02"
       ],
-      "status": "Chưa bắt đầu"
+      "status": "Đã công bố CP09 tại 0dff0b1f8d78c646da1682414c06288ac130901a; owning PLAN và receipts xác nhận"
     },
     {
       "id": "P02-T17",
@@ -351,7 +351,7 @@
         "P03-T01",
         "P07-T02"
       ],
-      "status": "Chưa bắt đầu"
+      "status": "Đã công bố CP09 tại 0dff0b1f8d78c646da1682414c06288ac130901a; owning PLAN và receipts xác nhận"
     },
     {
       "id": "P02-T18",
@@ -372,7 +372,58 @@
         "P03-T01",
         "P07-T02"
       ],
-      "status": "Chưa bắt đầu"
+      "status": "Đã công bố CP09 tại 0dff0b1f8d78c646da1682414c06288ac130901a; owning PLAN và receipts xác nhận"
+    },
+    {
+      "id": "P02-T19",
+      "phase": "P02",
+      "title": "Nhận diện bìa và liệt kê tài nguyên ảnh",
+      "dependencies": [
+        "P02-T18"
+      ],
+      "checks": [
+        "V-02",
+        "V-05",
+        "V-06"
+      ],
+      "checkpoint": "P02-CP10",
+      "parallelExamples": [],
+      "status": "Đãcôngbố CP10 PR30merge7b2d0daf/head986069e3/treec5422018, B780BCC9B…Đạt,CI645firewall613GNU+2/CodeRabbit/runtimepostcheckpass,receipt5CFF1954…"
+    },
+    {
+      "id": "P02-T20",
+      "phase": "P02",
+      "title": "Vẽ bìa trong chi tiết tập",
+      "dependencies": [
+        "P02-T19"
+      ],
+      "checks": [
+        "V-06",
+        "V-07",
+        "V-10",
+        "V-00"
+      ],
+      "checkpoint": "P02-CP10",
+      "parallelExamples": [],
+      "status": "Đãcôngbố CP10 PR30merge7b2d0daf/head986069e3/treec5422018, F01F02closed/BĐạt780BCC9B…/allgatespostcheckpass;UT10deferredwithfinaluserbundle"
+    },
+    {
+      "id": "P02-T21",
+      "phase": "P02",
+      "title": "Xem ảnh EPUB trong terminal và trở về đúng chỗ",
+      "dependencies": [
+        "P02-T20"
+      ],
+      "checks": [
+        "V-02",
+        "V-06",
+        "V-07",
+        "V-10",
+        "V-00"
+      ],
+      "checkpoint": "P02-CP11",
+      "parallelExamples": [],
+      "status": "Hoàn tất kỹ thuật và bàn giao: CP11published/postchecked PR31mergee3da9404/head7b37e43e/treee339/receipt21D7D327; B06technicalM2Đạt4F13596A and B07deliveryĐạtC30F08C7. Final201inputs14B0FB9C/source315exact, audit169rows=156technicalproved+13ownerpending. MasterUT01–12/explicitM2acceptancepending, phaseopen"
     },
     {
       "id": "P03-T01",
@@ -2396,6 +2447,23 @@
       "checkpoint": "P09-CP09",
       "parallelExamples": [],
       "status": "Chưa bắt đầu"
+    },
+    {
+      "id": "GO-P02-01",
+      "phase": "P02",
+      "title": "Gỡ toàn bộ Go và chuyển build, CI, chạy, cài, đóng gói sang Rust",
+      "dependencies": [
+        "P02-T18"
+      ],
+      "checks": [
+        "V-00",
+        "V-06",
+        "V-07",
+        "V-10"
+      ],
+      "checkpoint": "P02-GO-CP01",
+      "parallelExamples": [],
+      "status": "Đã công bố PR29 merge733623634f0af15be1fc85dc85fcc71c37a0f6a5; mergeCI46930415025 và runtime hậu kiểm Đạt; onlycleanup CodeRabbit exception"
     }
   ],
   "checkpoints": [
@@ -2662,7 +2730,7 @@
       "dependencies": [
         "P02-CP08"
       ],
-      "final": true,
+      "final": false,
       "checks": [
         {
           "task": "P02-T16",
@@ -2670,7 +2738,7 @@
             "V-05",
             "V-06"
           ],
-          "scope": "Toàn bộ AC/TC của P02-T16. TC16–18, nhập và mở lại EPUB 2/3, UT06–09 trên Windows. V-00, B M2 và nghiệm thu của Master theo §17."
+          "scope": "Toàn bộ AC/TC của P02-T16. TC16–18, nhập và mở lại EPUB 2/3, UT06–09 trên Windows. V-00 và nghiệm thu CP09 theo §17; M2 tích hợp sau CP11 theo §18."
         },
         {
           "task": "P02-T17",
@@ -2679,7 +2747,7 @@
             "V-07",
             "V-10"
           ],
-          "scope": "Toàn bộ AC/TC của P02-T17. TC16–18, nhập và mở lại EPUB 2/3, UT06–09 trên Windows. V-00, B M2 và nghiệm thu của Master theo §17."
+          "scope": "Toàn bộ AC/TC của P02-T17. TC16–18, nhập và mở lại EPUB 2/3, UT06–09 trên Windows. V-00 và nghiệm thu CP09 theo §17; M2 tích hợp sau CP11 theo §18."
         },
         {
           "task": "P02-T18",
@@ -2690,10 +2758,72 @@
             "V-10",
             "V-00"
           ],
-          "scope": "Toàn bộ AC/TC của P02-T18. TC16–18, nhập và mở lại EPUB 2/3, UT06–09 trên Windows. V-00, B M2 và nghiệm thu của Master theo §17."
+          "scope": "Toàn bộ AC/TC của P02-T18. TC16–18, nhập và mở lại EPUB 2/3, UT06–09 trên Windows. V-00 và nghiệm thu CP09 theo §17; M2 tích hợp sau CP11 theo §18."
         }
       ],
-      "status": "Chưa mở"
+      "status": "Đã công bố tại 0dff0b1f8d78c646da1682414c06288ac130901a; là ancestor của current base eea1d7fb"
+    },
+    {
+      "id": "P02-CP10",
+      "phase": "P02",
+      "title": "Bìa tập trong terminal",
+      "tasks": [
+        "P02-T19",
+        "P02-T20"
+      ],
+      "dependencies": [
+        "P02-CP09",
+        "P02-GO-CP01"
+      ],
+      "final": false,
+      "checks": [
+        {
+          "task": "P02-T19",
+          "groups": [
+            "V-02",
+            "V-05",
+            "V-06"
+          ],
+          "scope": "P02-AC19, TC19a–d theo §18. CP10 native Windows và UT10."
+        },
+        {
+          "task": "P02-T20",
+          "groups": [
+            "V-06",
+            "V-07",
+            "V-10",
+            "V-00"
+          ],
+          "scope": "P02-AC20, TC20a–d theo §18. CP10 native Windows và UT10."
+        }
+      ],
+      "status": "Đãcôngbố PR30merge7b2d0daf head986069e3 treec5422018 BĐạt/CI645firewall613GNU+2/CodeRabbit/runtimepostcheckpass receipt5CFF1954…;T21opened,UTdeferredfinalbundle"
+    },
+    {
+      "id": "P02-CP11",
+      "phase": "P02",
+      "title": "Xem ảnh EPUB trong terminal",
+      "tasks": [
+        "P02-T21"
+      ],
+      "dependencies": [
+        "P02-CP10"
+      ],
+      "final": true,
+      "checks": [
+        {
+          "task": "P02-T21",
+          "groups": [
+            "V-02",
+            "V-06",
+            "V-07",
+            "V-10",
+            "V-00"
+          ],
+          "scope": "P02-AC21, TC21a–d theo §18. CP11 native Windows, UT11–12, hồi quy M2 và nghiệm thu Master."
+        }
+      ],
+      "status": "Đã công bố/hậu kiểm và sẵn sàng MasterUT: receipt21D7D327/PR31mergee3da9404/head7b37e43e/treee339; B06fullM2technicalĐạt/B07deliveryĐạtC30F08C7. AllCI/firewall/bot/packagegatespass. Final201bundle14B0FB9C +guide/launcher approved; ownerUT01–12/phaseacceptancepending. Cleanupretentionrecorded, no phasecomplete"
     },
     {
       "id": "P03-CP01",
@@ -4444,6 +4574,31 @@
         }
       ],
       "status": "Chưa mở"
+    },
+    {
+      "id": "P02-GO-CP01",
+      "phase": "P02",
+      "title": "Dọn Go theo lệnh hiện hành của Master; evidence P02-GO-REMOVE-R01",
+      "tasks": [
+        "GO-P02-01"
+      ],
+      "dependencies": [
+        "P02-CP09"
+      ],
+      "final": false,
+      "checks": [
+        {
+          "task": "GO-P02-01",
+          "groups": [
+            "V-00",
+            "V-06",
+            "V-07",
+            "V-10"
+          ],
+          "scope": "Exact P02-GO-REMOVE-R01 assignment and current user direction: complete Go source/CI/build removal; tested Rust Windows/Linux build/run/install/package/container without Go; immutable B review, exact-head hosted CI, normal protected merge/post-check; exact original README/banner. Master exempts CodeRabbit only for this cleanup."
+        }
+      ],
+      "status": "Đã công bố PR29 merge733623634f0af15be1fc85dc85fcc71c37a0f6a5; mergeCI46930415025 và runtime hậu kiểm Đạt; onlycleanup CodeRabbit exception"
     }
   ]
 }

@@ -21,7 +21,10 @@ scratch
 target
 .cargo
 PLAN.md
+PLAN.history.md
 .docs
 docs/roadmap/evidence
 .agents
 .specify
+
+.playwright-mcp
