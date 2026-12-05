@@ -865,6 +865,8 @@ dependencies = [
  "ratatui",
  "resvg",
  "roxmltree",
+ "serde",
+ "serde_json",
  "unicode-segmentation",
  "usvg",
  "zune-jpeg",

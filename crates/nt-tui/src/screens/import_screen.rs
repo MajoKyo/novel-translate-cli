@@ -6,6 +6,7 @@ use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use nt_application::volume_import::{VolumeId, source_scope::ScopeMode};
 
 use crate::book_browser::{Browser, BrowserFrame, Effect, Reply, Request, RequestKind};
+use crate::companion::CompanionEvent;
 use crate::cover_images::CoverController;
 use crate::image_actions::{ImageCommands, ImageController, ImageSelection};
 use crate::import_commands::{
@@ -15,6 +16,7 @@ use crate::import_commands::{
 use crate::input::EventLayer;
 use crate::navigation::Screen;
 use crate::rendering::input_form::{InputControl, InputForm};
+use crate::theme::{SymbolMode, SymbolSet};
 use ratatui::layout::Rect;
 
 #[path = "import_draft.rs"]
@@ -32,6 +34,14 @@ mod tests;
 mod viewer_tests;
 
 pub(crate) const PICKER_LABEL: &str = "＋ Nhập tập truyện";
+pub(crate) const PICKER_LABEL_ASCII: &str = "+ Nhập tập truyện";
+
+pub(crate) const fn picker_label(mode: SymbolMode) -> &'static str {
+    match mode {
+        SymbolMode::Unicode => PICKER_LABEL,
+        SymbolMode::Ascii => PICKER_LABEL_ASCII,
+    }
+}
 
 pub(crate) struct ImportScreen {
     commands: Option<Arc<dyn VolumeCommands>>,
@@ -44,6 +54,7 @@ pub(crate) struct ImportScreen {
     picker_focused: bool,
     screen: Screen,
     notice: String,
+    companion_event: Option<CompanionEvent>,
     read_error: Option<BookError>,
     drafts: Vec<Draft>,
     next_draft_id: u64,
@@ -194,10 +205,8 @@ impl ImportScreen {
         Some(self.browser.frame(area))
     }
 
-    pub(crate) fn should_probe_cover(&mut self) -> bool {
-        self.browser_enabled
-            && self.screen == Screen::VolumesAndChapters
-            && self.cover_controller.should_send_probe()
+    pub(crate) fn should_probe_sixel(&mut self) -> bool {
+        self.cover_controller.should_send_probe()
     }
 
     pub(crate) fn begin_cover_probe(&mut self, started: std::time::Instant) {
@@ -313,6 +322,7 @@ impl ImportScreen {
             picker_focused: true,
             screen: Screen::Overview,
             notice: String::new(),
+            companion_event: None,
             read_error: None,
             drafts: Vec::new(),
             next_draft_id: 1,
@@ -335,7 +345,11 @@ impl ImportScreen {
     }
 
     pub(crate) fn available(&self, screen: Screen) -> bool {
-        self.workspace.is_some() && matches!(screen, Screen::Overview | Screen::VolumesAndChapters)
+        self.workspace.is_some()
+            && matches!(
+                screen,
+                Screen::Overview | Screen::VolumesAndChapters | Screen::ImportEpub
+            )
     }
 
     pub(crate) fn set_screen(&mut self, screen: Screen) {
@@ -356,6 +370,10 @@ impl ImportScreen {
     pub(crate) fn focus_picker(&mut self) {
         self.picker_focused = true;
         self.editing = false;
+    }
+
+    pub(crate) fn take_companion_event(&mut self) -> Option<CompanionEvent> {
+        self.companion_event.take()
     }
 
     pub(crate) fn open_workspace(&mut self, epoch: u64, workspace: BookWorkspace) {
@@ -416,6 +434,7 @@ impl ImportScreen {
                             self.start_import(path);
                         } else {
                             self.notice = BookError::Stale.message();
+                            self.companion_event = Some(CompanionEvent::Warning);
                         }
                     }
                     Ok(ChangeResult::Chosen(Ok(None))) => self.notice = "Đã hủy chọn EPUB.".into(),
@@ -425,6 +444,7 @@ impl ImportScreen {
                         self.picker_focused = false;
                         self.editing = false;
                         self.finish_write(change);
+                        self.companion_event = Some(CompanionEvent::ImportCompleted);
                         imported = true;
                     }
                     Ok(ChangeResult::Saved(draft_id, volume, Ok(change))) => {
@@ -450,6 +470,7 @@ impl ImportScreen {
                     )
                     | Err(error) => {
                         self.notice = error.message();
+                        self.companion_event = Some(CompanionEvent::Error);
                     }
                 }
             }
@@ -524,7 +545,10 @@ impl ImportScreen {
                             self.position = view.position;
                             self.view = Some(*view);
                         }
-                        Err(error) => self.read_error = Some(error),
+                        Err(error) => {
+                            self.read_error = Some(error);
+                            self.companion_event = Some(CompanionEvent::Error);
+                        }
                     }
                 }
             }
@@ -536,6 +560,7 @@ impl ImportScreen {
                     self.notice.clear();
                 }
                 self.read_error = Some(error);
+                self.companion_event = Some(CompanionEvent::Error);
             }
         }
         true
@@ -624,7 +649,10 @@ impl ImportScreen {
             },
         ) {
             Ok(job) => self.read_job = Some(job),
-            Err(error) => self.read_error = Some(error),
+            Err(error) => {
+                self.read_error = Some(error);
+                self.companion_event = Some(CompanionEvent::Error);
+            }
         }
     }
 
@@ -651,7 +679,10 @@ impl ImportScreen {
                 self.change_job = Some(job);
                 self.notice = message.to_owned();
             }
-            Err(error) => self.notice = error.message(),
+            Err(error) => {
+                self.notice = error.message();
+                self.companion_event = Some(CompanionEvent::Error);
+            }
         }
     }
 
@@ -676,6 +707,9 @@ impl ImportScreen {
         self.start_change(true, &message, move |commands, workspace| {
             ChangeResult::Imported(commands.import_epub(workspace, &epub))
         });
+        if self.change_job.is_some() {
+            self.companion_event = Some(CompanionEvent::ImportStarted);
+        }
     }
 
     fn finish_write(&mut self, change: BookChange) {
@@ -933,17 +967,30 @@ impl ImportScreen {
         true
     }
 
-    pub(crate) fn body(&self, focused: bool) -> String {
-        self.body_with_workspace_actions(focused, "")
+    pub(crate) fn body_with_symbols(&self, focused: bool, mode: SymbolMode) -> String {
+        self.body_with_workspace_actions_and_symbols(focused, "", mode)
     }
 
-    pub(crate) fn body_with_workspace_actions(&self, focused: bool, actions: &str) -> String {
+    #[cfg(test)]
+    pub(crate) fn body(&self, focused: bool) -> String {
+        self.body_with_symbols(focused, SymbolMode::Unicode)
+    }
+
+    fn body_with_workspace_actions_and_symbols(
+        &self,
+        focused: bool,
+        actions: &str,
+        mode: SymbolMode,
+    ) -> String {
+        let symbols = SymbolSet::for_mode(mode);
+        let divider = if symbols.ascii { "|" } else { "·" };
+        let ellipsis = if symbols.ascii { "..." } else { "…" };
         let marker = if focused && self.picker_focused {
-            "› "
+            format!("{} ", symbols.breadcrumb)
         } else {
-            "  "
+            "  ".to_owned()
         };
-        let mut body = format!("{marker}[{PICKER_LABEL}]");
+        let mut body = format!("{marker}[{}]", picker_label(mode));
         if !actions.is_empty() {
             body.push('\n');
             body.push_str(actions);
@@ -954,7 +1001,22 @@ impl ImportScreen {
             return body;
         }
         if !self.notice.is_empty() {
-            body.push_str(&format!("\n{}", self.notice));
+            let notice = if symbols.ascii {
+                self.notice
+                    .replace('…', "...")
+                    .replace('·', "|")
+                    .replace('–', "-")
+            } else {
+                self.notice.clone()
+            };
+            body.push_str(&format!("\n{notice}"));
+        }
+        if self.screen == Screen::ImportEpub {
+            if self.notice.is_empty() {
+                body.push_str("\nChọn EPUB nguồn để kiểm tra cấu trúc trước khi nhập.");
+            }
+            body.push_str("\nEnter hoặc I mở hộp chọn EPUB.");
+            return body;
         }
         if let Some(error) = &self.read_error {
             body.push_str(&format!("\n{} R: Đọc lại.", error.message()));
@@ -968,11 +1030,11 @@ impl ImportScreen {
                 }
             } else {
                 body.push_str(&format!(
-                    "\n{} tập · Mở Tập và chương để xem.",
+                    "\n{} tập {divider} Mở Tập và chương để xem.",
                     self.catalog.len()
                 ));
             }
-            body.push_str("\nC: Tạo workspace · O: Mở workspace");
+            body.push_str(&format!("\nC: Tạo workspace {divider} O: Mở workspace"));
             return body;
         }
         let Some(index) = self
@@ -984,12 +1046,12 @@ impl ImportScreen {
             return body;
         };
         let selected_marker = if focused && !self.picker_focused {
-            "›"
+            symbols.breadcrumb
         } else {
             " "
         };
         body.push_str(&format!(
-            "\n{selected_marker} Tập {}/{} · {}",
+            "\n{selected_marker} Tập {}/{} {divider} {}",
             index + 1,
             self.catalog.len(),
             self.catalog[index].title
@@ -1001,11 +1063,11 @@ impl ImportScreen {
             return body;
         }
         let Some(view) = &self.view else {
-            body.push_str("\nĐang đọc cây tập…");
+            body.push_str(&format!("\nĐang đọc cây tập{ellipsis}"));
             return body;
         };
         body.push_str(&format!(
-            "\n{} · {} cần kiểm",
+            "\n{} {divider} {} cần kiểm",
             scope_label(view.mode),
             view.review_count
         ));
@@ -1013,15 +1075,16 @@ impl ImportScreen {
             body.push_str(&format!("\n{}", view.caption));
         } else {
             body.push_str(&format!(
-                "\n  {}/{} · {}",
+                "\n  {}/{} {divider} {}",
                 view.position.row + 1,
                 view.rows,
                 view.caption
             ));
         }
         if let Some(source) = &view.source {
+            let range_dash = if symbols.ascii { "-" } else { "–" };
             body.push_str(&format!(
-                "\n    Vùng {}/{} · mục {}–{}\n{}",
+                "\n    Vùng {}/{} {divider} mục {}{range_dash}{}\n{}",
                 view.position.range + 1,
                 view.ranges,
                 view.position.unit,
@@ -1032,8 +1095,17 @@ impl ImportScreen {
                 body.push_str("\nCần phân loại ở vùng này. K: Chọn loại.");
             }
         }
-        body.push_str("\n←/→ Tập · ↑/↓ Chương · PgUp/PgDn Vùng · [ ] Đọc tiếp");
-        body.push_str("\nP Phạm vi · B Mặc định bộ · N Đổi tên · M Gộp · S Tách · D Dời ranh giới");
+        if symbols.ascii {
+            body.push_str("\nLeft/Right Tập | Up/Down Chương | PgUp/PgDn Vùng | [ ] Đọc tiếp");
+            body.push_str(
+                "\nP Phạm vi | B Mặc định bộ | N Đổi tên | M Gộp | S Tách | D Dời ranh giới",
+            );
+        } else {
+            body.push_str("\n←/→ Tập · ↑/↓ Chương · PgUp/PgDn Vùng · [ ] Đọc tiếp");
+            body.push_str(
+                "\nP Phạm vi · B Mặc định bộ · N Đổi tên · M Gộp · S Tách · D Dời ranh giới",
+            );
+        }
         body
     }
 }

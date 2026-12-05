@@ -1,11 +1,12 @@
 use crate::navigation::Screen;
-use crate::state::{AppState, FocusRegion};
+use crate::navigation::TopbarGroup;
+use crate::overlay::OverlayKind;
+use crate::state::{AppState, ShellFocus};
 use crossterm::event::{Event, KeyCode, KeyEventKind, KeyModifiers};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum UiAction {
     None,
-    RouteOpened(Screen),
     Shutdown,
 }
 
@@ -28,13 +29,21 @@ pub(crate) fn dispatch_event(
         return UiAction::None;
     }
 
-    if state.help_open() {
-        if let Event::Key(key) = event
-            && key.code == KeyCode::Esc
-            && key.kind == KeyEventKind::Press
-            && key.modifiers == KeyModifiers::NONE
-        {
-            state.close_help();
+    if let Some(top) = state.overlays().top() {
+        if top == OverlayKind::Help {
+            match event {
+                Event::Key(key) if key.kind == KeyEventKind::Press => {
+                    match (key.code, key.modifiers) {
+                        (KeyCode::Esc, KeyModifiers::NONE) => state.close_help(),
+                        (KeyCode::Tab, KeyModifiers::NONE) => state.cycle_overlay_focus(false),
+                        (KeyCode::BackTab, KeyModifiers::NONE | KeyModifiers::SHIFT)
+                        | (KeyCode::Tab, KeyModifiers::SHIFT) => state.cycle_overlay_focus(true),
+                        _ => {}
+                    }
+                }
+                _ => {}
+            }
+            return UiAction::None;
         }
         return UiAction::None;
     }
@@ -54,9 +63,22 @@ pub(crate) fn dispatch_event(
         return UiAction::None;
     }
 
+    if let Event::Key(key) = event
+        && key.kind == KeyEventKind::Press
+        && (key.code == KeyCode::F(3) && key.modifiers == KeyModifiers::NONE
+            || matches!(key.code, KeyCode::Char('c' | 'C')) && key.modifiers == KeyModifiers::ALT)
+    {
+        state.cycle_companion_mode();
+        return UiAction::None;
+    }
+
     if let Some(control) = focused_control
         && control.handle_event(event)
     {
+        return UiAction::None;
+    }
+
+    if state.text_input_active() {
         return UiAction::None;
     }
 
@@ -89,37 +111,108 @@ pub(crate) fn dispatch_event(
             return UiAction::None;
         }
         let reverse = key.code == KeyCode::BackTab || key.modifiers == KeyModifiers::SHIFT;
-        state.cycle_focus(reverse);
+        state.cycle_shell_focus(reverse, state.terminal_size().0);
         return UiAction::None;
     }
 
-    match state.focus_region() {
-        FocusRegion::Workspace => UiAction::None,
-        FocusRegion::Navigation => match (key.code, key.kind, key.modifiers) {
-            (KeyCode::Up, KeyEventKind::Press | KeyEventKind::Repeat, KeyModifiers::NONE) => {
-                state.move_selection(false);
-                UiAction::None
-            }
-            (KeyCode::Down, KeyEventKind::Press | KeyEventKind::Repeat, KeyModifiers::NONE) => {
-                state.move_selection(true);
-                UiAction::None
-            }
-            (KeyCode::Enter, KeyEventKind::Press, KeyModifiers::NONE) => {
-                UiAction::RouteOpened(state.open_selected_route())
-            }
-            _ => UiAction::None,
-        },
-        FocusRegion::Exit => {
-            if key.code == KeyCode::Enter
-                && key.kind == KeyEventKind::Press
-                && key.modifiers == KeyModifiers::NONE
-            {
-                UiAction::Shutdown
-            } else {
-                UiAction::None
-            }
-        }
+    if !matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) {
+        return UiAction::None;
     }
+
+    match (key.code, key.modifiers) {
+        (KeyCode::F(10), KeyModifiers::NONE) => {
+            state.open_settings();
+            return UiAction::None;
+        }
+        (KeyCode::F(11), KeyModifiers::NONE) => {
+            state.toggle_focus_mode();
+            return UiAction::None;
+        }
+        (KeyCode::Char('b' | 'B'), KeyModifiers::CONTROL) => {
+            state.toggle_sidebar();
+            return UiAction::None;
+        }
+        (KeyCode::Char('i' | 'I'), KeyModifiers::CONTROL) => {
+            state.toggle_inspector();
+            return UiAction::None;
+        }
+        (KeyCode::Char('t' | 'T'), KeyModifiers::CONTROL) => {
+            state.navigate_to(Screen::Tasks);
+            return UiAction::None;
+        }
+        (KeyCode::Char('d' | 'D'), KeyModifiers::CONTROL) => {
+            state.navigate_to(Screen::Diagnostics);
+            return UiAction::None;
+        }
+        (KeyCode::Char(digit @ '1'..='4'), KeyModifiers::NONE | KeyModifiers::ALT)
+            if state.workspace_open() =>
+        {
+            let group = TopbarGroup::ALL[usize::from(digit as u8 - b'1')];
+            state.select_group(group);
+            return UiAction::None;
+        }
+        _ => {}
+    }
+
+    if key.code == KeyCode::Esc
+        && key.modifiers == KeyModifiers::NONE
+        && state.current_screen() == Screen::SettingsReportsAndHelp
+    {
+        state.close_settings();
+        return UiAction::None;
+    }
+
+    if state.current_screen() == Screen::SettingsReportsAndHelp {
+        match (key.code, key.modifiers) {
+            (KeyCode::Up, KeyModifiers::NONE) => state.change_settings_selection(false),
+            (KeyCode::Down, KeyModifiers::NONE) => state.change_settings_selection(true),
+            (KeyCode::Left, KeyModifiers::NONE) => state.change_settings_value(false),
+            (KeyCode::Right, KeyModifiers::NONE)
+            | (KeyCode::Enter, KeyModifiers::NONE)
+            | (KeyCode::Char(' '), KeyModifiers::NONE) => state.change_settings_value(true),
+            _ => return UiAction::None,
+        }
+        return UiAction::None;
+    }
+
+    if key.code == KeyCode::Esc && key.modifiers == KeyModifiers::NONE {
+        if state.current_screen() == Screen::WorkspaceForm {
+            state.close_workspace_form();
+        } else {
+            state.navigate_to(if state.workspace_open() {
+                Screen::Overview
+            } else {
+                Screen::Welcome
+            });
+        }
+        return UiAction::None;
+    }
+
+    match (state.shell_focus(), key.code, key.modifiers) {
+        (ShellFocus::Topbar, KeyCode::Left, KeyModifiers::NONE) => state.cycle_group(false),
+        (ShellFocus::Topbar, KeyCode::Right, KeyModifiers::NONE) => state.cycle_group(true),
+        (ShellFocus::Sidebar, KeyCode::Up, KeyModifiers::NONE) => state.move_group_selection(false),
+        (ShellFocus::Sidebar, KeyCode::Down, KeyModifiers::NONE) => {
+            state.move_group_selection(true)
+        }
+        (ShellFocus::Sidebar, KeyCode::Enter, KeyModifiers::NONE) => {
+            state.navigate_to(state.selected_screen());
+        }
+        (ShellFocus::Topbar, KeyCode::Enter, KeyModifiers::NONE) => {
+            state.select_group(state.active_group());
+        }
+        (ShellFocus::StatusBar, KeyCode::Enter, KeyModifiers::NONE) => {
+            state.navigate_to(Screen::Tasks);
+        }
+        (_, KeyCode::PageUp, KeyModifiers::NONE) if state.can_scroll_up() => {
+            state.scroll_page(false)
+        }
+        (_, KeyCode::PageDown, KeyModifiers::NONE) if state.can_scroll_down() => {
+            state.scroll_page(true)
+        }
+        _ => {}
+    }
+    UiAction::None
 }
 
 pub(crate) fn is_shutdown_request(event: &Event) -> bool {
@@ -135,8 +228,9 @@ pub(crate) fn is_shutdown_request(event: &Event) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{EventLayer, UiAction, dispatch_event};
+    use crate::companion::CompanionMode;
     use crate::navigation::Screen;
-    use crate::state::{AppState, FocusRegion};
+    use crate::state::{AppState, ShellFocus};
     use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
     fn key(code: KeyCode, modifiers: KeyModifiers) -> Event {
@@ -155,210 +249,252 @@ mod tests {
         ))
     }
 
-    #[test]
-    fn arrows_select_and_enter_opens_the_route_once() {
+    fn workspace_state(screen: Screen) -> AppState {
         let mut state = AppState::default();
-        assert_eq!(state.current_screen(), Screen::Overview);
+        state.set_workspace_open(true);
+        state.set_terminal_size(160, 45);
+        state.navigate_to(screen);
+        state
+    }
 
-        assert_eq!(
-            dispatch_event(
-                &mut state,
-                &key(KeyCode::Down, KeyModifiers::NONE),
-                None,
-                None,
-            ),
-            UiAction::None
+    #[test]
+    fn sidebar_arrows_select_and_enter_opens_a_route() {
+        let mut state = workspace_state(Screen::Overview);
+        state.set_shell_focus(ShellFocus::Sidebar);
+        dispatch_event(
+            &mut state,
+            &key(KeyCode::Down, KeyModifiers::NONE),
+            None,
+            None,
         );
         assert_eq!(state.selected_screen(), Screen::VolumesAndChapters);
         assert_eq!(state.current_screen(), Screen::Overview);
-
-        assert_eq!(
-            dispatch_event(
-                &mut state,
-                &repeated_key(KeyCode::Enter, KeyModifiers::NONE),
-                None,
-                None,
-            ),
-            UiAction::None
-        );
-        assert_eq!(state.current_screen(), Screen::Overview);
-
-        assert_eq!(
-            dispatch_event(
-                &mut state,
-                &key(KeyCode::Enter, KeyModifiers::NONE),
-                None,
-                None,
-            ),
-            UiAction::RouteOpened(Screen::VolumesAndChapters)
-        );
-        assert_eq!(state.current_screen(), Screen::VolumesAndChapters);
-        assert_eq!(
-            dispatch_event(
-                &mut state,
-                &repeated_key(KeyCode::Enter, KeyModifiers::NONE),
-                None,
-                None,
-            ),
-            UiAction::None
-        );
-    }
-
-    #[test]
-    fn every_route_opens_in_navigation_order() {
-        let mut state = AppState::default();
-
-        for route in Screen::ALL {
-            while state.selected_screen() != route {
-                dispatch_event(
-                    &mut state,
-                    &key(KeyCode::Down, KeyModifiers::NONE),
-                    None,
-                    None,
-                );
-            }
-            assert_eq!(
-                dispatch_event(
-                    &mut state,
-                    &key(KeyCode::Enter, KeyModifiers::NONE),
-                    None,
-                    None,
-                ),
-                UiAction::RouteOpened(route)
-            );
-            assert_eq!(state.current_screen(), route);
-        }
-    }
-
-    #[test]
-    fn navigation_selection_clamps_at_both_ends() {
-        let mut state = AppState::default();
-        dispatch_event(
-            &mut state,
-            &key(KeyCode::Up, KeyModifiers::NONE),
-            None,
-            None,
-        );
-        assert_eq!(state.selected_screen(), Screen::Overview);
-
-        for _ in 0..Screen::ALL.len() {
-            dispatch_event(
-                &mut state,
-                &key(KeyCode::Down, KeyModifiers::NONE),
-                None,
-                None,
-            );
-        }
-        assert_eq!(state.selected_screen(), Screen::SettingsReportsAndHelp);
-        dispatch_event(
-            &mut state,
-            &key(KeyCode::Down, KeyModifiers::NONE),
-            None,
-            None,
-        );
-        assert_eq!(state.selected_screen(), Screen::SettingsReportsAndHelp);
-    }
-
-    #[test]
-    fn tab_cycles_the_available_focus_and_escape_at_root_keeps_shell_open() {
-        let mut state = AppState::default();
-        assert_eq!(state.focus_region(), FocusRegion::Navigation);
-
-        dispatch_event(
-            &mut state,
-            &key(KeyCode::Tab, KeyModifiers::NONE),
-            None,
-            None,
-        );
-        assert_eq!(state.focus_region(), FocusRegion::Exit);
-        dispatch_event(
-            &mut state,
-            &key(KeyCode::Tab, KeyModifiers::NONE),
-            None,
-            None,
-        );
-        assert_eq!(state.focus_region(), FocusRegion::Navigation);
-        dispatch_event(
-            &mut state,
-            &key(KeyCode::BackTab, KeyModifiers::SHIFT),
-            None,
-            None,
-        );
-        assert_eq!(state.focus_region(), FocusRegion::Exit);
-
-        assert_eq!(
-            dispatch_event(
-                &mut state,
-                &key(KeyCode::Esc, KeyModifiers::NONE),
-                None,
-                None,
-            ),
-            UiAction::None
-        );
-        assert_eq!(state.focus_region(), FocusRegion::Exit);
-    }
-
-    #[test]
-    fn focus_cycles_preserve_the_open_route_and_selected_position() {
-        let mut state = AppState::default();
-        dispatch_event(
-            &mut state,
-            &key(KeyCode::Down, KeyModifiers::NONE),
-            None,
-            None,
-        );
         dispatch_event(
             &mut state,
             &key(KeyCode::Enter, KeyModifiers::NONE),
             None,
             None,
         );
-
-        dispatch_event(
-            &mut state,
-            &key(KeyCode::Tab, KeyModifiers::NONE),
-            None,
-            None,
-        );
-        dispatch_event(
-            &mut state,
-            &key(KeyCode::Tab, KeyModifiers::NONE),
-            None,
-            None,
-        );
-
         assert_eq!(state.current_screen(), Screen::VolumesAndChapters);
-        assert_eq!(state.selected_screen(), Screen::VolumesAndChapters);
-        assert_eq!(state.focus_region(), FocusRegion::Navigation);
     }
 
     #[test]
-    fn exit_requires_enter_press_and_requests_the_normal_shutdown_path() {
-        let mut state = AppState::default();
+    fn number_keys_switch_the_four_topbar_groups() {
+        let mut state = workspace_state(Screen::Overview);
+        for (key_code, expected_screen) in [
+            ('1', Screen::Overview),
+            ('2', Screen::JapaneseVietnameseEditor),
+            ('3', Screen::SkillsAndContext),
+            ('4', Screen::ImagesAndExport),
+        ] {
+            dispatch_event(
+                &mut state,
+                &key(KeyCode::Char(key_code), KeyModifiers::NONE),
+                None,
+                None,
+            );
+            assert_eq!(state.current_screen(), expected_screen);
+        }
+    }
+
+    #[test]
+    fn sidebar_selection_wraps_within_the_active_group() {
+        let mut state = workspace_state(Screen::Overview);
+        state.set_shell_focus(ShellFocus::Sidebar);
+        dispatch_event(
+            &mut state,
+            &key(KeyCode::Up, KeyModifiers::NONE),
+            None,
+            None,
+        );
+        assert_eq!(state.selected_screen(), Screen::ImportEpub);
+        dispatch_event(
+            &mut state,
+            &key(KeyCode::Down, KeyModifiers::NONE),
+            None,
+            None,
+        );
+        assert_eq!(state.selected_screen(), Screen::Overview);
+    }
+
+    #[test]
+    fn tab_and_shift_tab_cycle_only_visible_shell_regions() {
+        let mut state = workspace_state(Screen::Overview);
+        assert_eq!(state.shell_focus(), ShellFocus::Main);
         dispatch_event(
             &mut state,
             &key(KeyCode::Tab, KeyModifiers::NONE),
             None,
             None,
         );
-        assert_eq!(
+        assert_eq!(state.shell_focus(), ShellFocus::StatusBar);
+        dispatch_event(
+            &mut state,
+            &key(KeyCode::Tab, KeyModifiers::NONE),
+            None,
+            None,
+        );
+        assert_eq!(state.shell_focus(), ShellFocus::Topbar);
+        dispatch_event(
+            &mut state,
+            &key(KeyCode::BackTab, KeyModifiers::SHIFT),
+            None,
+            None,
+        );
+        assert_eq!(state.shell_focus(), ShellFocus::StatusBar);
+        dispatch_event(
+            &mut state,
+            &key(KeyCode::Esc, KeyModifiers::NONE),
+            None,
+            None,
+        );
+        assert_eq!(state.current_screen(), Screen::Overview);
+    }
+
+    #[test]
+    fn focus_cycles_preserve_the_open_route_and_selected_position() {
+        let mut state = workspace_state(Screen::VolumesAndChapters);
+        state.set_shell_focus(ShellFocus::Sidebar);
+        state.move_group_selection(true);
+        let selected = state.selected_screen();
+        dispatch_event(
+            &mut state,
+            &key(KeyCode::Tab, KeyModifiers::NONE),
+            None,
+            None,
+        );
+        dispatch_event(
+            &mut state,
+            &key(KeyCode::Tab, KeyModifiers::NONE),
+            None,
+            None,
+        );
+        assert_eq!(state.current_screen(), Screen::VolumesAndChapters);
+        assert_eq!(state.selected_screen(), selected);
+        assert_eq!(state.shell_focus(), ShellFocus::StatusBar);
+    }
+
+    #[test]
+    fn f3_and_alt_c_cycle_companion_without_claiming_f2() {
+        let mut state = workspace_state(Screen::VolumesAndChapters);
+        assert_eq!(state.companion().mode(), CompanionMode::Compact);
+        dispatch_event(
+            &mut state,
+            &key(KeyCode::F(3), KeyModifiers::NONE),
+            None,
+            None,
+        );
+        assert_eq!(state.companion().mode(), CompanionMode::Expanded);
+        dispatch_event(
+            &mut state,
+            &key(KeyCode::Char('c'), KeyModifiers::ALT),
+            None,
+            None,
+        );
+        assert_eq!(state.companion().mode(), CompanionMode::EventOnly);
+        dispatch_event(
+            &mut state,
+            &key(KeyCode::F(2), KeyModifiers::NONE),
+            None,
+            None,
+        );
+        assert_eq!(state.companion().mode(), CompanionMode::EventOnly);
+        dispatch_event(
+            &mut state,
+            &key(KeyCode::F(3), KeyModifiers::NONE),
+            None,
+            None,
+        );
+        assert_eq!(state.companion().mode(), CompanionMode::Hidden);
+        dispatch_event(
+            &mut state,
+            &key(KeyCode::F(3), KeyModifiers::NONE),
+            None,
+            None,
+        );
+        assert_eq!(state.companion().mode(), CompanionMode::Compact);
+
+        struct Consume;
+        impl EventLayer for Consume {
+            fn handle_event(&mut self, _event: &Event) -> bool {
+                true
+            }
+        }
+        let mut focused_control = Consume;
+        dispatch_event(
+            &mut state,
+            &key(KeyCode::F(3), KeyModifiers::NONE),
+            None,
+            Some(&mut focused_control),
+        );
+        assert_eq!(state.companion().mode(), CompanionMode::Expanded);
+    }
+
+    #[test]
+    fn settings_escape_restores_the_route_that_opened_settings() {
+        let mut state = workspace_state(Screen::VolumesAndChapters);
+        dispatch_event(
+            &mut state,
+            &key(KeyCode::F(10), KeyModifiers::NONE),
+            None,
+            None,
+        );
+        assert_eq!(state.current_screen(), Screen::SettingsReportsAndHelp);
+        dispatch_event(
+            &mut state,
+            &key(KeyCode::Esc, KeyModifiers::NONE),
+            None,
+            None,
+        );
+        assert_eq!(state.current_screen(), Screen::VolumesAndChapters);
+    }
+
+    #[test]
+    fn topbar_arrows_keep_focus_on_the_topbar_while_groups_cycle() {
+        let mut state = workspace_state(Screen::Overview);
+        state.set_shell_focus(ShellFocus::Topbar);
+        for _ in 0..3 {
             dispatch_event(
                 &mut state,
-                &repeated_key(KeyCode::Enter, KeyModifiers::NONE),
+                &key(KeyCode::Right, KeyModifiers::NONE),
                 None,
                 None,
-            ),
-            UiAction::None
-        );
+            );
+            assert_eq!(state.shell_focus(), ShellFocus::Topbar);
+        }
         assert_eq!(
-            dispatch_event(
-                &mut state,
-                &key(KeyCode::Enter, KeyModifiers::NONE),
-                None,
-                None,
-            ),
-            UiAction::Shutdown
+            state.active_group(),
+            crate::navigation::TopbarGroup::Publishing
         );
+    }
+
+    #[test]
+    fn tc24_text_input_guard_keeps_global_routes_behind_the_focused_field() {
+        let mut state = workspace_state(Screen::Overview);
+        state.set_text_input_active(true);
+        dispatch_event(
+            &mut state,
+            &key(KeyCode::F(10), KeyModifiers::NONE),
+            None,
+            None,
+        );
+        assert_eq!(state.current_screen(), Screen::Overview);
+
+        dispatch_event(
+            &mut state,
+            &key(KeyCode::F(3), KeyModifiers::NONE),
+            None,
+            None,
+        );
+        assert_eq!(state.companion().mode(), CompanionMode::Expanded);
+        state.set_text_input_active(false);
+        dispatch_event(
+            &mut state,
+            &key(KeyCode::F(10), KeyModifiers::NONE),
+            None,
+            None,
+        );
+        assert_eq!(state.current_screen(), Screen::SettingsReportsAndHelp);
     }
 
     #[test]
@@ -377,7 +513,7 @@ mod tests {
             ),
             UiAction::None
         );
-        assert_eq!(state.current_screen(), Screen::Overview);
+        assert_eq!(state.current_screen(), Screen::Welcome);
     }
 
     #[test]
@@ -436,6 +572,21 @@ mod tests {
         assert_eq!(state.selected_screen(), before.selected_screen());
         assert_eq!(state.focus_region(), before.focus_region());
 
+        dispatch_event(
+            &mut state,
+            &key(KeyCode::Tab, KeyModifiers::NONE),
+            None,
+            Some(&mut control),
+        );
+        assert_eq!(state.overlay_focus().focused(), 1);
+        dispatch_event(
+            &mut state,
+            &key(KeyCode::BackTab, KeyModifiers::SHIFT),
+            None,
+            Some(&mut control),
+        );
+        assert_eq!(state.overlay_focus().focused(), 0);
+
         assert_eq!(
             dispatch_event(
                 &mut state,
@@ -490,6 +641,12 @@ mod tests {
             key(KeyCode::PageDown, KeyModifiers::NONE),
             key(KeyCode::Char('x'), KeyModifiers::NONE),
             Event::Resize(120, 30),
+            Event::Mouse(crossterm::event::MouseEvent {
+                kind: crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
+                column: 2,
+                row: 2,
+                modifiers: KeyModifiers::NONE,
+            }),
             repeated_key(KeyCode::Esc, KeyModifiers::NONE),
         ] {
             assert_eq!(
@@ -604,7 +761,7 @@ mod tests {
                 ),
                 UiAction::None
             );
-            assert_eq!(state.selected_screen(), Screen::Overview);
+            assert_eq!(state.selected_screen(), Screen::Welcome);
             assert!(!state.help_open());
 
             assert_eq!(
@@ -637,7 +794,7 @@ mod tests {
                 ),
                 UiAction::None
             );
-            assert_eq!(state.selected_screen(), Screen::VolumesAndChapters);
+            assert_eq!(state.selected_screen(), Screen::Welcome);
         }
     }
 
@@ -679,7 +836,7 @@ mod tests {
         assert_eq!(action, UiAction::None);
         assert_eq!(modal.calls, 1);
         assert_eq!(input.calls, 0);
-        assert_eq!(state.current_screen(), Screen::Overview);
+        assert_eq!(state.current_screen(), Screen::Welcome);
     }
 
     #[test]
@@ -725,7 +882,7 @@ mod tests {
             let action = dispatch_event(&mut state, &event, None, Some(&mut input));
 
             assert_eq!(action, UiAction::None);
-            assert_eq!(state.current_screen(), Screen::Overview);
+            assert_eq!(state.current_screen(), Screen::Welcome);
         }
         assert_eq!(input.calls, 3);
     }

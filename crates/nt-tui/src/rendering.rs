@@ -1,9 +1,16 @@
+mod hybrid;
 pub(crate) mod input_form;
+
+pub(crate) use hybrid::{
+    KeybarAction, WelcomeHit, WorkspaceHeaderAction, keybar_hit, overview_import_hit,
+    render_hybrid, shell_areas, sidebar_hit, topbar_hit, welcome_hit, workspace_form_hit,
+    workspace_header_hit,
+};
 
 use crate::navigation::Screen;
 use crate::screens::WorkspaceFormSnapshot;
 use crate::screens::empty_state;
-use crate::screens::help_summary;
+use crate::screens::help_summary_with_symbols;
 use crate::state::{AppState, FocusRegion, MIN_TERMINAL_COLUMNS, MIN_TERMINAL_ROWS};
 use ratatui::buffer::{Buffer, CellWidth};
 use ratatui::layout::{Alignment, Constraint, Layout, Rect};
@@ -13,10 +20,12 @@ use ratatui::text::StyledGrapheme;
 use ratatui::widgets::{Block, Borders, Clear, List, ListItem, Paragraph, Widget, Wrap};
 use unicode_segmentation::UnicodeSegmentation;
 
+#[allow(dead_code)] // Kept for focused legacy rendering tests; terminal draws use the Hybrid shell.
 pub(crate) fn render(buffer: &mut Buffer, area: Rect, state: &AppState) {
     render_with_optional_workspace(buffer, area, state, None, None);
 }
 
+#[allow(dead_code)] // Kept for focused workspace-form tests; terminal draws use the Hybrid shell.
 pub(crate) fn render_with_workspace(
     buffer: &mut Buffer,
     area: Rect,
@@ -26,6 +35,7 @@ pub(crate) fn render_with_workspace(
     render_with_optional_workspace(buffer, area, state, Some(workspace), None);
 }
 
+#[allow(dead_code)] // Kept for focused volume-form tests; terminal draws use the Hybrid shell.
 pub(crate) fn render_with_volumes(
     buffer: &mut Buffer,
     area: Rect,
@@ -59,6 +69,7 @@ fn render_with_optional_workspace(
         buffer,
         state.selected_screen(),
         state.focus_region(),
+        state.symbol_mode(),
         navigation_area,
     );
     render_screen(buffer, state, screen_area, workspace, volumes);
@@ -79,7 +90,13 @@ fn render_with_optional_workspace(
     if state.help_open() {
         render_help(buffer, area, state, workspace);
         Clear.render(footer_area, buffer);
-        Paragraph::new("Esc: Đóng trợ giúp · Ctrl+C: Thoát").render(footer_area, buffer);
+        let divider = if state.symbol_mode() == crate::theme::SymbolMode::Ascii {
+            "|"
+        } else {
+            "·"
+        };
+        Paragraph::new(format!("Esc: Đóng trợ giúp {divider} Ctrl+C: Thoát"))
+            .render(footer_area, buffer);
     }
 }
 
@@ -147,7 +164,8 @@ pub(crate) fn workspace_control_position(
 }
 
 pub(crate) fn picker_hit(area: Rect, state: &AppState, column: u16, row: u16) -> bool {
-    let width = format!("  [{}]", crate::screens::PICKER_LABEL).cell_width() as u16;
+    let width =
+        format!("  [{}]", crate::screens::picker_label(state.symbol_mode())).cell_width() as u16;
     workspace_control_position(area, state, column, row).is_some_and(|(y, x)| y == 0 && x < width)
 }
 
@@ -178,18 +196,6 @@ pub(crate) fn navigation_hit(
         return None;
     }
     Screen::ALL.get(usize::from(row - inner.y)).copied()
-}
-
-pub(crate) fn help_close_hit(area: Rect, column: u16, row: u16) -> bool {
-    if !terminal_size_supported(area) {
-        return false;
-    }
-    let (_, _, _, footer_area) = layout_areas(area);
-    let end = footer_area
-        .x
-        .saturating_add("Esc: Đóng trợ giúp".cell_width())
-        .min(footer_area.right());
-    row == footer_area.y && column >= footer_area.x && column < end
 }
 
 pub(crate) fn footer_help_hit(
@@ -482,6 +488,23 @@ fn scroll_hint(state: &AppState, width: u16) -> Option<&'static str> {
 }
 
 fn footer_text(state: &AppState, width: u16) -> Line<'static> {
+    if state.symbol_mode() == crate::theme::SymbolMode::Ascii {
+        let text = match state.focus_region() {
+            FocusRegion::Navigation if state.has_workspace_controls() => {
+                "Up/Down Chọn màn | Enter Mở | Tab Workspace | F1 Trợ giúp | Ctrl+C Thoát"
+            }
+            FocusRegion::Navigation => {
+                "Up/Down: Chọn | Enter: Mở | Tab: Thoát | F1: Trợ giúp | Ctrl+C: Thoát"
+            }
+            FocusRegion::Exit => {
+                "[ Thoát ] | Enter: Thoát | Tab: Điều hướng | F1: Trợ giúp | Ctrl+C: Thoát"
+            }
+            FocusRegion::Workspace => {
+                "I Nhập EPUB | Enter Chọn | Ctrl+PgDn Cuộn | Tab Đổi vùng | F1 Trợ giúp"
+            }
+        };
+        return Line::from(text);
+    }
     let text = match state.focus_region() {
         FocusRegion::Navigation if state.has_workspace_controls() => {
             "↑/↓ Chọn màn · Enter Mở · Tab Workspace · F1 Trợ giúp · Ctrl+C Thoát"
@@ -529,18 +552,28 @@ fn render_help(
     );
     Clear.render(popup, buffer);
 
-    let interaction = match state.focus_region() {
-        FocusRegion::Workspace => "I: Nhập tập · ↑/↓: Chọn chương · ←/→: Đổi tập · Tab: Đổi focus",
-        FocusRegion::Navigation => "↑/↓: Chọn màn · Enter: Mở màn · Tab: Chuyển tới Thoát",
-        FocusRegion::Exit => "Enter: Thoát · Tab: Quay về Điều hướng",
+    let ascii = state.symbol_mode() == crate::theme::SymbolMode::Ascii;
+    let interaction = match (state.focus_region(), ascii) {
+        (FocusRegion::Workspace, false) => {
+            "I: Nhập tập · ↑/↓: Chọn chương · ←/→: Đổi tập · Tab: Đổi focus"
+        }
+        (FocusRegion::Navigation, false) => "↑/↓: Chọn màn · Enter: Mở màn · Tab: Chuyển tới Thoát",
+        (FocusRegion::Exit, false) => "Enter: Thoát · Tab: Quay về Điều hướng",
+        (FocusRegion::Workspace, true) => {
+            "I: Nhập tập | Up/Down: Chọn chương | Left/Right: Đổi tập | Tab: Đổi focus"
+        }
+        (FocusRegion::Navigation, true) => {
+            "Up/Down: Chọn màn | Enter: Mở màn | Tab: Chuyển tới Thoát"
+        }
+        (FocusRegion::Exit, true) => "Enter: Thoát | Tab: Quay về Điều hướng",
     };
     let summary = if state.current_screen() == Screen::Overview {
         workspace.map_or_else(
-            || help_summary(state.current_screen()).to_owned(),
+            || help_summary_with_symbols(state.current_screen(), state.symbol_mode()),
             WorkspaceFormSnapshot::help_summary,
         )
     } else {
-        help_summary(state.current_screen()).to_owned()
+        help_summary_with_symbols(state.current_screen(), state.symbol_mode())
     };
     let content = format!(
         "{}\n\nSau khi đóng trợ giúp bằng Esc, focus {} sẽ tiếp tục:\n{}",
@@ -552,15 +585,30 @@ fn render_help(
         .wrap(Wrap { trim: true })
         .block(
             Block::default()
-                .title(format!("Trợ giúp · {}", state.current_screen().title()))
+                .title(format!(
+                    "Trợ giúp {} {}",
+                    if ascii { "|" } else { "·" },
+                    state.current_screen().title()
+                ))
                 .borders(Borders::ALL),
         )
         .render(popup, buffer);
 }
 
-fn render_navigation(buffer: &mut Buffer, selected: Screen, focus: FocusRegion, area: Rect) {
+fn render_navigation(
+    buffer: &mut Buffer,
+    selected: Screen,
+    focus: FocusRegion,
+    symbol_mode: crate::theme::SymbolMode,
+    area: Rect,
+) {
+    let symbols = crate::theme::SymbolSet::for_mode(symbol_mode);
     let items = Screen::ALL.into_iter().map(|screen| {
-        let marker = if screen == selected { "› " } else { "  " };
+        let marker = if screen == selected {
+            if symbols.ascii { "> " } else { "› " }
+        } else {
+            " "
+        };
         ListItem::new(format!("{marker}{}", screen.title()))
     });
     let title = if focus == FocusRegion::Navigation {
@@ -621,8 +669,9 @@ mod tests {
     use super::footer_text;
     use super::render;
     use super::{
-        grapheme_start_at_or_before, layout_areas, render_wrapped_body, scroll_metrics_for_body,
-        scroll_offset_at_anchor, visual_row_for_source_byte, visual_row_start_byte,
+        grapheme_start_at_or_before, layout_areas, render_hybrid, render_wrapped_body,
+        scroll_metrics_for_body, scroll_offset_at_anchor, shell_areas, visual_row_for_source_byte,
+        visual_row_start_byte,
     };
     use crate::navigation::Screen;
     use crate::state::{AppState, FocusRegion};
@@ -648,6 +697,13 @@ mod tests {
         buffer_text(&buffer, area)
     }
 
+    fn hybrid_text(state: &AppState, width: u16, height: u16) -> String {
+        let area = Rect::new(0, 0, width, height);
+        let mut buffer = Buffer::empty(area);
+        render_hybrid(&mut buffer, area, state, None, &[], None);
+        buffer_text(&buffer, area)
+    }
+
     fn body_frame(area: Rect) -> Rect {
         let (_, _, screen_area, _) = layout_areas(area);
         let [_, body_area] =
@@ -660,82 +716,75 @@ mod tests {
     }
 
     #[test]
-    fn default_state_opens_overview_with_navigation_focus() {
+    fn default_state_opens_welcome_with_main_focus() {
         let state = AppState::default();
 
-        assert_eq!(state.current_screen(), Screen::Overview);
-        assert_eq!(state.focus_region(), FocusRegion::Navigation);
-        let text = rendered_text(&state, 80, 24);
-        assert!(text.contains("Tổng quan"));
-        assert!(text.contains("Chưa mở workspace"));
-        assert!(text.contains("F1: Trợ giúp"));
-        assert!(text.contains("↑/↓: Chọn"));
-        assert!(!text.contains("/ Search"));
+        assert_eq!(state.current_screen(), Screen::Welcome);
+        assert_eq!(state.shell_focus(), crate::state::ShellFocus::Main);
+        let text = hybrid_text(&state, 80, 24);
+        assert!(text.contains("Tạo workspace mới"));
+        assert!(text.contains("Mở workspace"));
+        assert!(text.contains("[F1] Trợ giúp"));
+        let areas = shell_areas(Rect::new(0, 0, 80, 24), &state, false);
+        assert!(areas.topbar.is_empty() && areas.status.is_empty());
     }
 
     #[test]
-    fn route_set_is_exact_and_each_route_renders_its_empty_state() {
-        let expected = [
-            (Screen::Overview, "Chưa mở workspace"),
-            (Screen::VolumesAndChapters, "Chưa có nguồn"),
-            (Screen::Tasks, "Chưa có tác vụ"),
-            (Screen::JapaneseVietnameseEditor, "Chưa chọn nội dung"),
-            (Screen::Reviewer, "Chưa có kết quả Review"),
-            (
-                Screen::SkillsAndContext,
-                "Chưa có dữ liệu để xem hoặc duyệt",
-            ),
-            (
-                Screen::ImagesAndExport,
-                "Chưa có nội dung để kiểm tra hoặc xuất",
-            ),
-            (Screen::SettingsReportsAndHelp, "Thông tin bản build"),
-        ];
-        assert_eq!(Screen::ALL.len(), 8);
+    fn route_set_is_exact_and_future_routes_render_honest_statuses() {
+        assert_eq!(Screen::ALL.len(), 17);
         assert_eq!(
             Screen::ALL.map(Screen::title),
             [
+                "Chào mừng",
+                "Workspace",
                 "Tổng quan",
                 "Tập và chương",
-                "Tác vụ",
-                "Editor Nhật–Việt",
+                "Nhập EPUB",
+                "Editor",
                 "Reviewer",
-                "Skills và ngữ cảnh",
-                "Ảnh và xuất",
-                "Cấu hình, báo cáo và trợ giúp",
+                "Skills",
+                "Glossary",
+                "Character Archive",
+                "Story Context",
+                "Task Manager",
+                "Hình ảnh",
+                "Export",
+                "Cài đặt",
+                "Chẩn đoán",
+                "Trợ giúp",
             ]
         );
 
-        for (screen, empty_heading) in expected {
+        let area = Rect::new(0, 0, 160, 45);
+        for screen in Screen::ALL {
             let mut state = AppState::default();
+            state.set_workspace_open(true);
             state.navigate_to(screen);
-            let text = rendered_text(&state, 80, 24);
-            assert!(
-                text.contains(screen.title()),
-                "missing route title: {screen:?}"
-            );
-            let selected_label = format!("› {}", screen.title());
-            assert!(
-                text.lines().any(|line| line.contains(&selected_label)),
-                "selected route is not fully visible in navigation: {screen:?}"
-            );
-            assert!(
-                text.contains(empty_heading),
-                "missing empty state for {screen:?}"
-            );
-            assert!(
-                text.contains("Điều hướng"),
-                "missing focus region: {screen:?}"
-            );
+            let mut buffer = Buffer::empty(area);
+            render_hybrid(&mut buffer, area, &state, None, &[], None);
+            let text = buffer_text(&buffer, area);
+            if !matches!(screen, Screen::Welcome | Screen::WorkspaceForm) {
+                assert!(
+                    text.contains(screen.title()),
+                    "missing route title: {screen:?}"
+                );
+            }
+            if let Some(phase) = screen.phase() {
+                assert!(
+                    text.contains("Đang phát triển"),
+                    "missing status: {screen:?}"
+                );
+                assert!(text.contains(phase), "missing phase: {screen:?}");
+            }
             assert!(!text.contains("GPT-"), "fake model rendered on {screen:?}");
+            assert!(
+                !text.contains("87%"),
+                "fake progress rendered on {screen:?}"
+            );
             assert!(
                 !text.contains("Chapter 01"),
                 "fake chapter rendered on {screen:?}"
             );
-            if screen == Screen::SettingsReportsAndHelp {
-                assert!(text.contains("Cấu hình và báo cáo chưa khả dụng."));
-                assert!(!text.contains("Trợ giúp: Chưa khả dụng."));
-            }
         }
     }
 
@@ -795,6 +844,9 @@ mod tests {
     #[test]
     fn scroll_footer_advertises_only_page_keys_that_can_move_the_view() {
         let mut state = AppState::default();
+        state.set_workspace_open(true);
+        state.navigate_to(Screen::Overview);
+        state.set_shell_focus(crate::state::ShellFocus::Topbar);
         state.set_scroll_metrics(4, 8);
 
         let top = footer_text(&state, 80).to_string();
@@ -808,7 +860,7 @@ mod tests {
         state.set_scroll_metrics(4, state.scroll_offset());
         let bottom = footer_text(&state, 80).to_string();
         assert!(bottom.contains("PgUp cuộn"));
-        assert!(!bottom.contains("PgDn"));
+        assert!(!bottom.contains("PgDn"), "{bottom:?}");
 
         state.set_scroll_metrics(4, 0);
         let not_scrollable = footer_text(&state, 80).to_string();
@@ -819,6 +871,9 @@ mod tests {
     #[test]
     fn minimum_width_footer_keeps_available_scroll_keys_visible() {
         let mut state = AppState::default();
+        state.set_workspace_open(true);
+        state.navigate_to(Screen::Overview);
+        state.set_shell_focus(crate::state::ShellFocus::Topbar);
         state.set_scroll_metrics(4, 8);
 
         let top = rendered_text(&state, 80, 24);
@@ -1319,67 +1374,36 @@ mod tests {
     #[test]
     fn focused_route_selection_does_not_open_until_enter() {
         let mut state = AppState::default();
-        state.move_selection(true);
+        state.set_workspace_open(true);
+        state.navigate_to(Screen::Overview);
+        state.set_shell_focus(crate::state::ShellFocus::Sidebar);
+        state.move_group_selection(true);
 
-        let text = rendered_text(&state, 80, 24);
+        let text = hybrid_text(&state, 160, 45);
 
         assert_eq!(state.current_screen(), Screen::Overview);
-        assert!(text.lines().any(|line| line.contains("› Tập và chương")));
-        assert!(text.contains("Chưa mở workspace"));
+        assert!(text.contains("Tập và chương"));
+        assert!(text.contains("Chưa có tập EPUB"));
         assert!(!text.contains("Chưa có nguồn"));
     }
 
     #[test]
     fn help_overlay_is_contextual_for_all_routes_and_shows_only_real_actions() {
         for screen in Screen::ALL {
-            for focus in [FocusRegion::Navigation, FocusRegion::Exit] {
-                let mut state = AppState::default();
-                state.navigate_to(screen);
-                if focus == FocusRegion::Exit {
-                    state.cycle_focus(false);
-                }
-                state.open_help();
+            let mut state = AppState::default();
+            state.set_workspace_open(true);
+            state.navigate_to(screen);
+            state.open_help();
 
-                let text = normalized(&rendered_text(&state, 80, 24));
-
-                assert!(
-                    text.contains("Trợ giúp"),
-                    "missing help title: {screen:?}/{focus:?}"
-                );
-                assert!(
-                    text.contains(screen.title()),
-                    "help title missing route: {screen:?}/{focus:?}"
-                );
-                for word in super::help_summary(screen).split_whitespace() {
-                    assert!(
-                        text.contains(word),
-                        "help missing availability text `{word}` for {screen:?}/{focus:?}: {text}"
-                    );
-                }
-                let focus_label = focus.label();
-                assert!(
-                    text.contains(&format!(
-                        "Sau khi đóng trợ giúp bằng Esc, focus {focus_label} sẽ tiếp tục:"
-                    )),
-                    "help does not identify the restored focus: {screen:?}/{focus:?}: {text}"
-                );
-                let restored_actions = match focus {
-                    FocusRegion::Navigation => {
-                        "↑/↓: Chọn màn · Enter: Mở màn · Tab: Chuyển tới Thoát"
-                    }
-                    FocusRegion::Exit => "Enter: Thoát · Tab: Quay về Điều hướng",
-                    FocusRegion::Workspace => unreachable!("fixture has no workspace controls"),
-                };
-                assert!(
-                    text.contains(restored_actions),
-                    "help is missing restored actions: {screen:?}/{focus:?}: {text}"
-                );
-                assert!(text.contains("Esc: Đóng trợ giúp · Ctrl+C: Thoát"));
-                assert!(!text.contains("F1 Trợ giúp"));
-                assert!(!text.contains("Vùng đang chọn:"));
-                assert!(!text.contains("P01-T09"));
-                assert!(!text.contains("AC-09"));
-            }
+            let text = normalized(&hybrid_text(&state, 160, 45));
+            assert!(text.contains(&format!("Trợ giúp · {}", screen.title())));
+            assert!(text.contains("F3 / Alt+C"));
+            assert!(text.contains("F2"));
+            assert!(text.contains("Esc đóng trợ giúp"));
+            assert!(state.help_open());
+            state.close_help();
+            assert_eq!(state.current_screen(), screen);
+            assert!(!state.help_open());
         }
     }
 

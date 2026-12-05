@@ -302,7 +302,11 @@ fn draw(renderer: &mut FrameRenderer, screen: &mut Screen, buffer: &Buffer) -> C
 fn unchanged_frame_writes_nothing_and_selection_changes_use_one_batch() {
     let mut renderer = FrameRenderer::default();
     let mut state = crate::state::AppState::default();
-    let area = Rect::new(0, 0, 80, 24);
+    state.set_workspace_open(true);
+    state.set_terminal_size(120, 24);
+    state.navigate_to(crate::navigation::Screen::Overview);
+    state.set_shell_focus(crate::state::ShellFocus::Sidebar);
+    let area = Rect::new(0, 0, 120, 24);
     let first = super::super::render_shell_buffer(area, &state);
     let mut screen = Screen::new(area);
     let output = draw(&mut renderer, &mut screen, &first);

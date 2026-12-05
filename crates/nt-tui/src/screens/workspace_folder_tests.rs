@@ -171,6 +171,58 @@ fn cancel_and_chooser_error_keep_previous_selection_and_never_open_it() {
 }
 
 #[test]
+fn tc24_ssh_direct_path_is_opened_and_legacy_marker_errors_stay_visible() {
+    let mut h = Harness::new();
+    h.form.start_open();
+    h.key(KeyCode::Tab);
+    assert!(h.form.text_input_focused());
+    for character in "D:/fiction/series_日本語".chars() {
+        h.key(KeyCode::Char(character));
+    }
+    let path = PathBuf::from("D:/fiction/series_日本語");
+    h.key(KeyCode::Tab);
+    h.key(KeyCode::Enter);
+    assert_eq!(
+        h.calls.recv_timeout(Duration::from_secs(1)).unwrap(),
+        (WorkspaceOperation::Open, path)
+    );
+    h.storage.send(WorkspaceError::LegacyGoWorkspace).unwrap();
+    h.response();
+    assert!(h.form.snapshot().body().contains("workspace Go cũ"));
+
+    let mut create = Harness::new();
+    create.form.start_create();
+    create.key(KeyCode::Tab);
+    for character in "D:/fiction/new-series".chars() {
+        create.key(KeyCode::Char(character));
+    }
+    create.key(KeyCode::Tab);
+    create.key(KeyCode::Enter);
+    assert_eq!(
+        create.calls.recv_timeout(Duration::from_secs(1)).unwrap(),
+        (
+            WorkspaceOperation::Create,
+            PathBuf::from("D:/fiction/new-series")
+        )
+    );
+}
+
+#[test]
+fn tc24_shifted_direct_path_characters_are_kept() {
+    let mut h = Harness::new();
+    h.form.start_open();
+    h.key(KeyCode::Tab);
+    for character in ['D', ':', '_'] {
+        assert!(h.form.handle_event(&Event::Key(KeyEvent::new(
+            KeyCode::Char(character),
+            KeyModifiers::SHIFT,
+        ))));
+    }
+    assert_eq!(h.form.path_text, "D:_");
+    assert_eq!(h.form.path, Some(PathBuf::from("D:_")));
+}
+
+#[test]
 fn leaving_or_replacing_a_delayed_form_discards_its_result() {
     let mut h = Harness::new();
     h.key(KeyCode::Char('o'));
@@ -189,6 +241,8 @@ fn leaving_or_replacing_a_delayed_form_discards_its_result() {
         operation: WorkspaceOperation::Create,
         request_id: 19,
     };
+    h.key(KeyCode::Esc);
+    h.key(KeyCode::Esc);
     h.key(KeyCode::Char('o'));
     assert!(!h.form.apply_reply(Reply::Folder {
         request_id: 19,
@@ -240,14 +294,14 @@ fn workspace_io_keeps_the_loop_responsive_and_reports_only_the_exact_request() {
 fn mouse_clicks_only_the_visible_choose_and_confirm_controls() {
     let mut h = Harness::new();
     assert!(h.form.click(1, 4));
-    assert!(!h.form.click(1, 4));
+    assert!(h.form.click(1, 4));
     assert!(h.form.click(0, 4));
-    assert!(!h.form.click(1, 4));
+    assert!(!h.form.click(3, 40));
     let root = PathBuf::from("C:/Workspace/本 03");
     h.choose.send(Ok(Some(root.clone()))).unwrap();
     h.response();
-    assert!(!h.form.click(1, 40));
     assert!(h.form.click(1, 4));
+    assert!(h.form.click(2, 4));
     assert_eq!(
         h.calls.recv_timeout(Duration::from_secs(1)).unwrap(),
         (WorkspaceOperation::Open, root)
@@ -320,7 +374,7 @@ fn pending_workspace_help_describes_the_active_operation() {
 #[test]
 fn overview_render_shows_recovery_help_and_dismissal_at_eighty_by_twenty_four() {
     use crate::navigation::Screen;
-    use crate::rendering::render_with_workspace;
+    use crate::rendering::render_hybrid;
     use crate::state::AppState;
     use ratatui::buffer::Buffer;
     use ratatui::layout::Rect;
@@ -328,7 +382,9 @@ fn overview_render_shows_recovery_help_and_dismissal_at_eighty_by_twenty_four() 
     fn rendered(state: &AppState, form: &WorkspaceForm) -> String {
         let area = Rect::new(0, 0, 80, 24);
         let mut buffer = Buffer::empty(area);
-        render_with_workspace(&mut buffer, area, state, &form.snapshot());
+        let mut state = *state;
+        state.navigate_to(crate::navigation::Screen::WorkspaceForm);
+        render_hybrid(&mut buffer, area, &state, Some(&form.snapshot()), &[], None);
         (0..area.height)
             .map(|row| {
                 (0..area.width)
@@ -344,21 +400,23 @@ fn overview_render_shows_recovery_help_and_dismissal_at_eighty_by_twenty_four() 
         operation: WorkspaceOperation::Open,
         error: WorkspaceError::CorruptWorkspace,
     };
-    let state = AppState::default();
-    assert_eq!(state.current_screen(), Screen::Overview);
+    let mut state = AppState::default();
+    state.navigate_to(Screen::WorkspaceForm);
+    assert_eq!(state.current_screen(), Screen::WorkspaceForm);
     let frame = rendered(&state, &form);
     let visible_words = frame.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(visible_words.contains("Khôi phục"), "{visible_words}");
     assert!(visible_words.contains("bản sao lưu"), "{visible_words}");
     assert!(visible_words.contains("đã kiểm"), "{visible_words}");
     assert!(visible_words.contains("chứng."), "{visible_words}");
-    assert!(frame.contains("Esc đóng lỗi"));
+    assert!(frame.contains("[Esc] Trở lại"));
 
     form.status = FormStatus::Pending {
         operation: WorkspaceOperation::Open,
         request_id: 7,
     };
     let mut state = AppState::default();
+    state.navigate_to(Screen::WorkspaceForm);
     state.open_help();
     let help = rendered(&state, &form);
     assert!(help.contains("Đang mở workspace ở tác vụ nền"));
@@ -450,8 +508,9 @@ fn tc22a_tc22e_workspace_form_cancel_button_and_disabled_confirm_clicks() {
         h.form.status,
         FormStatus::Editing(WorkspaceOperation::Create)
     );
-    // Disabled Confirm on row 1 before path is selected does nothing.
-    assert!(!h.form.click(1, 4));
+    // The direct path field is available; confirmation remains disabled until a path exists.
+    assert!(h.form.click(1, 4));
+    assert!(!h.form.click(2, 4));
     // Blank columns on row 0 do nothing.
     assert!(!h.form.click(0, 60));
 

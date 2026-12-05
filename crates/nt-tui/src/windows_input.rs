@@ -903,8 +903,8 @@ mod tests {
             dispatch_event(&mut app, &Event::Key(event), None, None),
             UiAction::None
         );
-        assert_eq!(app.current_screen(), Screen::Overview);
-        assert_eq!(app.selected_screen(), Screen::Overview);
+        assert_eq!(app.current_screen(), Screen::Welcome);
+        assert_eq!(app.selected_screen(), Screen::Welcome);
     }
 
     #[test]
@@ -944,6 +944,9 @@ mod tests {
     fn repeat_count_and_tab_shift_keep_activation_single_and_focus_stable() {
         let mut state = WindowsKeyState::default();
         let mut app = AppState::default();
+        app.set_workspace_open(true);
+        app.set_terminal_size(160, 45);
+        app.navigate_to(Screen::Overview);
         let tab = native_key(VK_TAB, 0x0f, false, true, 1, KeyModifiers::NONE);
         let repeated_tab = native_key(VK_TAB, 0x0f, false, true, 2, KeyModifiers::NONE);
         let first = state.process_key(tab, |_| false).expect("Tab maps");
@@ -980,7 +983,9 @@ mod tests {
             dispatch_event(&mut app, &Event::Key(back_tab), None, None),
             UiAction::None
         );
-        assert_eq!(app.focus_region(), FocusRegion::Navigation);
+        assert_eq!(app.focus_region(), FocusRegion::Workspace);
+
+        app.set_shell_focus(crate::state::ShellFocus::Sidebar);
 
         let repeated_down = native_key(VK_DOWN, 0x50, false, true, 2, KeyModifiers::NONE);
         let event = state
@@ -1001,7 +1006,7 @@ mod tests {
             dispatch_event(&mut app, &Event::Key(event), None, None),
             UiAction::None
         );
-        assert_eq!(app.selected_screen(), Screen::Tasks);
+        assert_eq!(app.selected_screen(), Screen::ImportEpub);
     }
 
     fn native_protocol_unit(unit: u16) -> NativeKeyEvent {

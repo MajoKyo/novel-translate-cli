@@ -36,9 +36,9 @@ fn main() {
 
 // The app owns panic/logging configuration; nt-tui owns the terminal lifecycle.
 fn launch_tui(
-    _diagnostics: DiagnosticStore,
+    diagnostics: DiagnosticStore,
     workspace: Arc<dyn nt_tui::WorkspaceCommands>,
 ) -> Result<(), TuiError> {
     let volumes = Arc::new(import_service::ImportService::default());
-    nt_tui::run_shell_with_images(workspace, volumes.clone(), volumes)
+    nt_tui::run_shell_with_images_and_diagnostics(workspace, volumes.clone(), volumes, diagnostics)
 }

@@ -237,6 +237,9 @@ fn allowed_external_dependency(
                 "zune-jpeg" | "png" | "gif" | "image-webp" | "resvg" | "usvg" | "roxmltree"
             ) && target.is_none()
                 && kind == DependencyKind::Normal)
+                || (matches!(dependency, "serde" | "serde_json")
+                    && target.is_none()
+                    && kind == DependencyKind::Normal)
                 || (dependency == "crossterm_winapi"
                     && target == Some("cfg(windows)")
                     && kind == DependencyKind::Normal)
@@ -320,6 +323,36 @@ fn allows_epub_source_dependencies_only_as_exact_normal_runtime_edges() {
         None,
         DependencyKind::Normal,
     ));
+}
+
+#[test]
+fn tui_preferences_allow_only_unconditional_serde_runtime_dependencies() {
+    for dependency in ["serde", "serde_json"] {
+        assert!(allowed_external_dependency(
+            "nt-tui",
+            dependency,
+            None,
+            DependencyKind::Normal,
+        ));
+        assert!(!allowed_external_dependency(
+            "nt-tui",
+            dependency,
+            Some("cfg(windows)"),
+            DependencyKind::Normal,
+        ));
+        assert!(!allowed_external_dependency(
+            "nt-tui",
+            dependency,
+            None,
+            DependencyKind::Build,
+        ));
+        assert!(!allowed_external_dependency(
+            "nt-tui",
+            dependency,
+            None,
+            DependencyKind::Dev,
+        ));
+    }
 }
 
 #[test]

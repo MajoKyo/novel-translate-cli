@@ -33,6 +33,7 @@ pub enum DiagnosticEvent {
     RenderFailed,
     TerminalCleanupFailed,
     Panic,
+    ConfigurationFailed,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
