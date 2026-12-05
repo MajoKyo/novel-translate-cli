@@ -12,7 +12,7 @@ Lập kế hoạch từ yêu cầu và thiết kế đã duyệt. Đối chiếu
 - Mỗi phase có 16 mục: thông tin; mục tiêu/demo; phạm vi; điều kiện bắt đầu; nguồn/bất biến; ADR; thiết kế; dữ liệu/lỗi/recovery; TUI/CLI; gói việc; task; AC; ma trận test; review code; exit gate; bàn giao.
 - Phase 00–01 có 24 task. [Graph Phase 02–09](PARALLEL_TASKS.json) có 121 task và 69 CP, gồm cả CP gỡ Go riêng. Bảng dưới đếm các task chức năng theo phase.
 - Đọc thẻ task, dependency trực tiếp và quyết định còn mở. Kiểm receipt của đầu vào theo [quy trình thực hiện](../workflows/DEVELOPMENT.md).
-- Tích hợp từng CP và [công bố, hậu kiểm, dọn](../workflows/GIT.md) ngay khi đủ điều kiện. Mỗi CP code cần B kiểm đúng bản tích hợp.
+- Tích hợp từng CP và [công bố, hậu kiểm, dọn](../workflows/GIT.md) ngay khi đủ điều kiện. A kiểm bản tích hợp và B review một lượt cho mỗi CP theo [quy trình checkpoint](../workflows/DEVELOPMENT.md#review).
 - Tên module/package/test/command kiểm chứng là mục tiêu cần tạo khi triển khai. Lệnh exit 0 với 0 ca liên quan không được ghi đạt.
 - Tiến độ cập nhật bằng bằng chứng. Kế hoạch viết xong không đồng nghĩa ADR đã chốt hoặc sản phẩm đã có chức năng.
 
@@ -58,7 +58,7 @@ M0-01 chốt đủ nền tảng, CLI/terminal/API và chiến lược test. M0-0
 | P07 → P08 | Bundle/Preview/export history và các use case UI | UI có thể tự bỏ readiness/safety gate |
 | P02–P08 → P09 | Regression suites, fixtures, protocol versions, known limitations | CI fake xanh chứng minh chất lượng model thật hoặc feature parity |
 
-Phase 08 tích hợp UI đã làm theo tính năng. Kiểm thử hệ thống ở Phase 09 không thay kiểm thử trong từng task/phase.
+Phase 08 tích hợp UI đã làm theo tính năng. Kiểm thử hệ thống ở Phase 09 bổ sung cho các ca của từng task đã chạy ở checkpoint và các cổng phase.
 
 ## 4. Thời điểm giải quyết quyết định kỹ thuật
 

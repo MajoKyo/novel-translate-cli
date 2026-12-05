@@ -24,7 +24,7 @@ Mô tả PR/merge mở bằng thay đổi và lý do. Dùng **Changes** cho từ
 - Đối chiếu target, base hiện tại, exact head, các PR phụ thuộc và tree ghép. Khi base tiến, tích hợp tại chính root trong lượt A. Kiểm conflict ngữ nghĩa kể cả khi Git ghép sạch. Xử lý từng phần theo [hợp đồng và regression](DEVELOPMENT.md#regression), kể cả runtime, schema, tests và Cargo.lock. Giữ ưu tiên của cả hai hành vi đã duyệt. Bảo toàn thay đổi người dùng và lịch sử nhánh chung.
 - Với thay đổi ảnh hưởng candidate, A chạy lại checks và giao B kiểm bản ghép trước khi chốt, push head mới và kiểm CI. Chỉ dùng lại kết quả còn hiệu lực cho đúng đầu vào, tree và phạm vi. Mọi finding bắt buộc phải được giải quyết. Đối chiếu cả check tự động/reviewer bổ sung như CodeRabbit khi áp dụng. Ngoại lệ riêng của CP trước chỉ có hiệu lực cho chính CP đó.
 - Khi đủ cổng, cố định head, chuyển đúng draft PR sang ready. Kiểm required checks thực tế, Windows/Linux CI trên đúng candidate, target, head và base ngay trước merge. Dùng expected head cùng bảo vệ phía máy chủ chống race trên base như strict up-to-date hoặc merge queue. Xác minh lại nếu queue thay đổi tree. Thiếu bảo đảm thì dừng merge và xử lý blocker. Cấm bypass protection, force-push hoặc cấp quyền merge cho head tương lai chưa kiểm.
-- A tự merge khi đủ quyền, giữ merge commit và ancestry theo mặc định. Không cần xin lại quyền theo CP. Chỉ báo đã công bố sau khi hoàn thành hậu kiểm.
+- Khi Owner giữ quyền merge của một PR, A bàn giao draft PR, head và kết quả CI để Owner review và merge. Bắt đầu hậu kiểm sau khi GitHub xác nhận merge thực tế. Với PR được giao quyền merge, A tự merge khi đủ các cổng trên và giữ merge commit cùng ancestry theo mặc định. Chỉ báo đã công bố sau khi hoàn thành hậu kiểm.
 
 ## Hậu kiểm và nhận dependency
 

@@ -4,11 +4,11 @@
 
 ## A triển khai hoặc tiếp tục
 
-> Đối chiếu mục tiêu đã duyệt với PLAN, dependency, AC và workspace. Chọn việc đủ điều kiện, dùng Spec Kit trong phạm vi bắt buộc. Triển khai, kiểm regression, ghim candidate và gọi B độc lập. Sau khi nhận lại lượt, tự xử lý finding, công bố, hậu kiểm, dọn và cập nhật PLAN. Tiếp tục trong phạm vi theo [quy trình thực hiện](DEVELOPMENT.md) và [Git](GIT.md).
+> Đối chiếu mục tiêu đã duyệt với PLAN, dependency, AC và workspace. Chọn việc đủ điều kiện, dùng Spec Kit trong phạm vi bắt buộc. Triển khai các task trong checkpoint, kiểm bản tích hợp, ghim candidate rồi bàn giao một lần cho B theo lựa chọn của Owner. Sau khi nhận lại lượt, tự xử lý finding, công bố, hậu kiểm, dọn và cập nhật PLAN. Tiếp tục trong phạm vi theo [quy trình thực hiện](DEVELOPMENT.md) và [Git](GIT.md).
 
 ## B review độc lập
 
-> Đọc yêu cầu, AC, ADR và dependency đúng revision trước kết luận của A. Xác minh candidate ở đầu và cuối lượt, tự kiểm diff, đường lỗi, test và bằng chứng tích hợp. Đối chiếu finding cũ nếu kiểm lại. Ghi [report riêng](templates/REVIEW.md), verdict và trả lượt cho A.
+> Đọc yêu cầu, AC, ADR và dependency của các task trong checkpoint đúng revision trước kết luận của A. Xác minh candidate ở đầu và cuối lượt, tự kiểm diff, đường lỗi, test và bằng chứng tích hợp. Đối chiếu finding cũ nếu kiểm lại. Ghi [report riêng](templates/REVIEW.md), verdict và trả lượt cho A.
 
 ## A tiếp nhận finding hoặc quyết định mới
 

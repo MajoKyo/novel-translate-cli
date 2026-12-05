@@ -2,7 +2,7 @@
 
 Ghi một bản theo revision trong evidence nội bộ. Chỉ dùng các mục áp dụng.
 
-- Task/nhóm, CP hoặc milestone, revision và phạm vi cần B kết luận.
+- ID checkpoint hoặc milestone, revision, các task và giao tiếp thuộc phạm vi B cần kết luận.
 - Mục tiêu, dependency đã nhận, nhiệm vụ/AC/TC, spec, ADR, quyền và quyết định còn mở. Ghi bản hoặc hash của đầu vào.
 - Branch, base/head, parent dự kiến, index tree, cách xem diff, thay đổi ngoài phạm vi. Ghim cả file mới và input riêng có ảnh hưởng. Với CP private, ghi manifest và cách đọc lại.
 - Thay đổi, lý do, caller bị ảnh hưởng, hành vi/hợp đồng, dữ liệu cũ, đường lỗi, khả năng khôi phục và regression. Nêu căn cứ nếu sửa oracle.

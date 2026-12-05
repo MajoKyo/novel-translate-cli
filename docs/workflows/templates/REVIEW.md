@@ -2,7 +2,7 @@
 
 Mỗi lượt có report và verdict riêng. Giữ ID khi kiểm lại finding.
 
-- Task/nhóm, CP hoặc milestone, revision. Ghi model và cấu hình yêu cầu, runtime thực tế nếu biết, phiên độc lập.
+- ID checkpoint hoặc milestone, các task trong phạm vi và revision. Ghi model do Owner chọn, cấu hình được chỉ định và runtime thực tế nếu biết. Xác nhận B khác model A và dùng phiên riêng.
 - Căn cứ đọc trước handoff, AC/TC, dependency, giới hạn và quyết định áp dụng.
 - Baseline, tree/diff tích hợp hoặc manifest, file ngoài Git, identity lúc nhận và trước verdict. Ghi bất kỳ thay đổi nào trong lượt.
 - Kiểm độc lập từng AC, caller, failure path, regression, assertion và oracle. Ghi lệnh, nền tảng, tên/số ca thực chạy, kết quả, manual và phần chưa kiểm.

@@ -1,6 +1,9 @@
 # Đường dẫn tương thích
 
 <a id="test-conflicts"></a>
+
+[Xử lý conflict và kiểm regression khi tích hợp](../workflows/GIT.md#test-conflicts).
+
 <a id="checkpoint-cleanup"></a>
 
-Xem [GIT](../workflows/GIT.md). Bản trước khi chuyển đổi nằm trong baseline nội bộ.
+[Dọn checkpoint sau công bố và hậu kiểm](../workflows/GIT.md#checkpoint-cleanup).

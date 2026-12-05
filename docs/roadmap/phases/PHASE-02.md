@@ -186,7 +186,7 @@ P02-T01 nhận M0-02 và M1 đã Đạt. P02-CP05 công bố snapshot/mapping đ
 
 ### 10.2. Checkpoint công bố sớm
 
-Danh sách sau giữ ID của task và AC. Chọn CP theo dependency và bằng chứng trong PLAN. Review từng task hoặc nhóm, sau đó kiểm bản tích hợp.
+Danh sách sau giữ ID của task và AC. Chọn CP theo dependency và bằng chứng trong PLAN. Chạy các ca bên dưới trên bản ghép, sau đó giao B [review một lượt cho cả CP](../../workflows/DEVELOPMENT.md#review).
 
 Công bố ngay từng CP đủ điều kiện theo [Git](../../workflows/GIT.md). Khi cần đổi ranh giới CP, ghi lại mapping, bảo toàn AC và dependency, cập nhật graph và review trước khi áp dụng.
 
@@ -740,7 +740,7 @@ A công bố khi đủ gate của CP theo [Git](../../workflows/GIT.md). Giữ c
 
 ## 16. Bàn giao và bằng chứng
 
-A dùng [mẫu bàn giao task](../../workflows/templates/HANDOFF.md), B dùng [mẫu review task](../../workflows/templates/REVIEW.md), và B dùng [mẫu review phase](../../workflows/templates/REVIEW.md) cho M2. Lưu báo cáo ở `docs/roadmap/evidence/phase-02/` theo lượt, ví dụ `P02-T01.handoff-r01.md`, `P02-T01.candidate-r01.sha256`, `P02-T01.review-r01.md` và bộ hồ sơ `M2.*-rNN`. Giữ bằng chứng và finding ID của lượt trước.
+Mỗi checkpoint dùng một [handoff A](../../workflows/templates/HANDOFF.md) và một [review B](../../workflows/templates/REVIEW.md) theo revision trong `docs/roadmap/evidence/phase-02/`. Ghi kết quả từng task trong cùng hồ sơ. Giữ manifest, report và ID finding của các lượt trước. Hồ sơ cổng M2 ghi thêm exit gate và kết quả bắt buộc của milestone.
 
 PLAN nội bộ ghi trạng thái thực, candidate, report A/B, finding và bước kế tiếp. Giữ các kiểm tra bắt buộc còn thiếu ở trạng thái chờ.
 
@@ -773,7 +773,9 @@ Theo dõi 11 checkpoint chức năng: CP01–CP07 tại [§10.2](#p02-checkpoint
 | P02-H | [T21](#p02-t21) | B r06 Đạt toàn bản tích hợp, F01/C01 đã đóng; CP11 đã merge và hậu kiểm. Master UT11–12 chờ lượt cuối. | B r06 (hồ sơ CP11 trong PLAN nội bộ), CP11 (hồ sơ CP11 trong PLAN nội bộ) |
 | P02-H | M2 | Kỹ thuật toàn bản cuối Đạt và CP11 đã công bố/hậu kiểm; còn Master UT01–UT12 cùng nghiệm thu Phase 02. | B r06 (hồ sơ CP11 trong PLAN nội bộ), gói thử cuối (‘phase-02/CP11-M2-final-r01/HUONG-DAN-TEST.md’ trong evidence) |
 
-### 16.2. Báo cáo mỗi task
+<a id="162-báo-cáo-mỗi-task"></a>
+
+### 16.2. Bằng chứng từng task trong báo cáo checkpoint
 
 1. Ghi phạm vi, task/AC, hành vi đã đổi, ADR/version áp dụng và thay đổi đã có từ baseline.
 2. Định danh candidate bằng commit nếu có, diff và danh sách SHA-256 của đầu vào liên quan. Gồm file untracked, dependency/config và phiên bản spec/task. Đối chiếu trước khi review và trước verdict.

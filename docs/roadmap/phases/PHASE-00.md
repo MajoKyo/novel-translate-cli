@@ -15,7 +15,7 @@
 | Gói giao diện | Chốt contract UI-01; chưa dựng giao diện |
 | Phân rã | 4 gói việc, 10 task |
 | Nhánh khi triển khai | rewrite/rust; giữ Go theo R-REPO |
-| Người thực hiện / rà soát | Model A triển khai / model B khác review độc lập; A hiện Codex GPT-6; B nhóm T09–T10 được phân công gpt-6.1-sol, phiên riêng sau khi candidate đóng băng |
+| Người thực hiện / rà soát | A triển khai, B độc lập do Owner chọn theo [quy trình](../../../AGENTS.md#independent-review). Lịch sử phân công T09–T10 và verdict ghi ở mục 16. |
 
 Xem [roadmap chung](../ROADMAP.md) và [phạm vi tại Bước 9](../../design/IMPLEMENTATION_ROADMAP_STEP9.md#phase-00). Tài liệu và bằng chứng nội bộ ở trong `docs/`, ngoài Git.
 
@@ -120,7 +120,7 @@ Thông báo sản phẩm dùng ngôn ngữ người dùng hiểu được; mã t
 
 **M0-01:** T01–T05 và phần bàn giao T10 cho Phase 01. Phase 01 có thể bắt đầu sau cổng này. **M0-02:** T06–T08 và phần bàn giao T10 cho Phase 02. T09 giữ lịch quyết định tương lai; không biến các ADR tương lai thành điều kiện của M0-01.
 
-Mỗi task gồm triển khai, test liên quan và tự rà soát. Task tích hợp cuối phase kiểm chứng giao tiếp xuyên thành phần; không dồn toàn bộ việc kiểm thử tới cuối. Có thể chia task bằng hậu tố a/b khi diff quá lớn, nhưng phải giữ đầy đủ dependency và AC của task gốc.
+Mỗi task gồm triển khai và viết các test liên quan. A chạy bộ kiểm nghiệm thu khi chốt checkpoint. Task tích hợp cuối phase kiểm chứng giao tiếp xuyên thành phần; không dồn toàn bộ việc kiểm thử tới cuối. Có thể chia task bằng hậu tố a/b khi diff quá lớn, nhưng phải giữ đầy đủ dependency và AC của task gốc.
 
 ## 11. Thẻ task cho AI
 
@@ -325,7 +325,7 @@ Rà thêm diff ngoài phạm vi, API công khai không có consumer, dependency 
 
 ## 15. Điều kiện đóng phase
 
-- [ ] Mọi task/nhóm trong phạm vi cổng có review B **Đạt** còn hiệu lực; đủ AC, kiểm tra bắt buộc và không còn finding chặn. A không tự duyệt phần mình triển khai.
+- [ ] Tất cả task trong phạm vi cổng được bao phủ bởi verdict B **Đạt** còn hiệu lực trên các checkpoint tương ứng; đủ AC, kiểm tra bắt buộc và không còn finding chặn. A không tự duyệt phần mình triển khai.
 - [ ] B đã review bản tích hợp cuối theo [mẫu review phase](../../workflows/templates/REVIEW.md); candidate và căn cứ khớp, bằng chứng các task còn áp dụng hoặc đã được kiểm lại theo ảnh hưởng.
 
 M0-01 nhận review riêng cho T01–T05 và phần T10 bàn giao nền tảng; M0-02 nhận review riêng cho T06–T08 và phần T10 bàn giao storage. Đạt một cổng sớm không đóng toàn T10 hoặc Phase 00; các checkbox toàn phase bên dưới áp dụng khi đóng toàn M0.
@@ -340,7 +340,7 @@ M0-01 nhận review riêng cho T01–T05 và phần T10 bàn giao nền tảng; 
 
 ## 16. Bàn giao và bằng chứng
 
-A dùng [mẫu bàn giao task](../../workflows/templates/HANDOFF.md); B dùng [mẫu review task](../../workflows/templates/REVIEW.md), và [mẫu review phase](../../workflows/templates/REVIEW.md) khi nghiệm thu cổng. Báo cáo nội bộ đặt theo lượt trong `docs/roadmap/evidence/phase-00/`: `P00-TYY.handoff-r01.md` và `P00-TYY.review-r01.md`; giữ lượt trước khi sửa. Hồ sơ cổng dùng ID M0-01/M0-02/M0 hoặc M1…M9 theo phạm vi. Các mẫu chưa phải bằng chứng thực thi.
+Mỗi checkpoint dùng một [handoff A](../../workflows/templates/HANDOFF.md) và một [review B](../../workflows/templates/REVIEW.md) theo revision trong `docs/roadmap/evidence/phase-00/`. Ghi kết quả từng task trong cùng hồ sơ. Giữ manifest, report và ID finding của các lượt trước. Hồ sơ cổng M0-01/M0-02/M0 ghi thêm exit gate và kết quả bắt buộc của milestone.
 
 Sổ task/cổng khi thực hiện ghi trạng thái, candidate, link báo cáo A, review B, finding còn mở và bước tiếp theo. A cập nhật sổ này cùng PLAN sau bàn giao/kết luận; B chỉ ghi báo cáo review. Thiếu review B hoặc kiểm tra bắt buộc thì chưa đánh dấu hoàn thành.
 
@@ -360,7 +360,7 @@ Sổ task/cổng khi thực hiện ghi trạng thái, candidate, link báo cáo 
 | P00-M0 | Toàn phase M0 | **M0-r02: Cần sửa — B** | Handoff (‘phase-00/M0.handoff-r02.md’ trong evidence), manifest (‘phase-00/M0.candidate-r02.sha256’ trong evidence), review B r02 (‘phase-00/M0.review-r02.md’ trong evidence). M0-F01 đóng; M0-F02 mở vì manifest thiếu review r01 và 20 tệp evidence V-00/audit. A tạo lượt mới; phase chưa đóng. |
 | P00-M0 | Toàn phase M0 | **Hoàn thành — B Đạt trên Windows** | Candidate `M0-r03`; handoff (‘phase-00/M0.handoff-r03.md’ trong evidence), manifest (‘phase-00/M0.candidate-r03.sha256’ trong evidence), review B — Đạt (‘phase-00/M0.review-r03.md’ trong evidence). M0-F01/F02 đóng; Linux native hoãn theo quyết định người dùng. |
 
-Ghi chú nhóm T09–T10 (08/11/2026): A kiểm kê đủ 16 TD, 18 DB và 14 W7 ID; phân loại trạng thái, ghi owner/hạn trước consumer và đưa mục ADR ngoài ID vào lịch. B review r01 kết luận **Cần sửa** F01–F03; A cập nhật ADR-007/ADR-008 và walkthrough. B review r02 kết luận **Đạt**, đóng F01–F03; kiểm độc lập 48 ID, 13 hàng off-ID, 118 owner refs, 405 liên kết và 57/57 hash, handoff khớp đầu/cuối. M0-01-r01 và M0-02-r01 sau đó đều qua review tích hợp Đạt riêng; đóng toàn Phase 00 vẫn theo exit gate §15.
+Ghi chú nhóm T09–T10 (08/11/2026). Lượt này ghi A là Codex GPT-6 và phân công B dùng `gpt-6.1-sol`. A kiểm kê đủ 16 TD, 18 DB và 14 W7 ID; phân loại trạng thái, ghi owner/hạn trước consumer và đưa mục ADR ngoài ID vào lịch. B review r01 kết luận **Cần sửa** F01–F03; A cập nhật ADR-007/ADR-008 và walkthrough. B review r02 kết luận **Đạt**, đóng F01–F03; kiểm độc lập 48 ID, 13 hàng off-ID, 118 owner refs, 405 liên kết và 57/57 hash, handoff khớp đầu/cuối. M0-01-r01 và M0-02-r01 sau đó đều qua review tích hợp Đạt riêng; đóng toàn Phase 00 vẫn theo exit gate §15.
 
 Ghi chú T01 (07/11/2026): r01–r02 xử lý review B (Cần sửa, F01–F07); r03 nối Q05 từ lõi [P04-T02](PHASE-04.md#p04-t02) tới ranh giới người dùng [P05-T13](PHASE-05.md#p05-t13) và [P05-T15](PHASE-05.md#p05-t15). Review B r03 kết luận **Đạt** cho đúng candidate; F01 đóng, F02–F07 giữ Đóng, Q07 deferred không chặn P00-AC01. Xem handoff r03 (‘phase-00/P00-T01.handoff-r03.md’ trong evidence) và review r03 (‘phase-00/P00-T01.review-r03.md’ trong evidence).
 
@@ -370,7 +370,9 @@ Ghi chú nhóm T03–T05 (07/11/2026): người dùng yêu cầu gom T03, T04, T
 
 Ghi chú nhóm T06–T08 (08/11/2026): T06 storage worker/transaction, T07 source identity/hash/range và T08 generation/CAS/file-reference/migration liên quan trực tiếp tới write path Phase 02. T05 là dependency ngoài nhóm đã B Đạt; T06–T07–T08 được thực hiện nối tiếp và chưa task nào hoàn tất tới khi cả nhóm đủ AC và review. Review r01/r02 ghi F01–F03; A xử lý no-clobber ở r03. Review kỹ thuật r03 ghi Cần sửa F04/F05 và không xác nhận model B; A xử lý ở r04 bằng transaction bootstrap có rollback/retry cùng đồng bộ ADR/test strategy. Review độc lập B r04 kết luận **Đạt** cho AC06–08/TC06–08; 32/32 ca mỗi toolchain, F01–F05 đóng, 120/120 hash. Xem handoff (‘phase-00/P00-T06-T08.handoff-r04.md’ trong evidence), review B (‘phase-00/P00-T06-T08.review-r04.md’ trong evidence), manifest (‘phase-00/P00-T06-T08.candidate-r04.sha256’ trong evidence). Nhóm T09–T10 đã đăng ký trước khi làm.
 
-### 16.2. Báo cáo mỗi task
+<a id="162-báo-cáo-mỗi-task"></a>
+
+### 16.2. Bằng chứng từng task trong báo cáo checkpoint
 
 Ghi task/AC, thay đổi hành vi, file/module, quyết định và tác động migration/compatibility; lệnh đã chạy, toolchain/OS, tên/số ca liên quan, kết quả; test thủ công và ca chưa chạy; rủi ro còn lại và task có thể nhận tiếp. Nếu lưu log/báo cáo, dùng `docs/roadmap/evidence/phase-00/`, đã redaction, không chứa dữ liệu cá nhân hoặc nội dung sách thật.
 

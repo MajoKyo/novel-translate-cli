@@ -177,7 +177,7 @@ P04-T01 nhận resolver P03-T07 qua P03-CP04. P04-T04 chờ riêng approval/publ
 
 ### 10.2. Checkpoint công bố sớm
 
-Danh sách sau giữ ID của task và AC. Chọn CP theo dependency và bằng chứng trong PLAN. Review từng task hoặc nhóm, sau đó kiểm bản tích hợp.
+Danh sách sau giữ ID của task và AC. Chọn CP theo dependency và bằng chứng trong PLAN. Chạy các ca bên dưới trên bản ghép, sau đó giao B [review một lượt cho cả CP](../../workflows/DEVELOPMENT.md#review).
 
 Công bố ngay từng CP đủ điều kiện theo [Git](../../workflows/GIT.md). Khi cần đổi ranh giới CP, ghi lại mapping, bảo toàn AC và dependency, cập nhật graph và review trước khi áp dụng.
 
@@ -712,7 +712,7 @@ A công bố khi đủ gate của CP theo [Git](../../workflows/GIT.md). Giữ c
 
 ## 16. Bàn giao và bằng chứng
 
-A dùng [mẫu handoff task](../../workflows/templates/HANDOFF.md). B dùng [mẫu review task](../../workflows/templates/REVIEW.md) và [mẫu review phase](../../workflows/templates/REVIEW.md) cho M4. Báo cáo trong `docs/roadmap/evidence/phase-04/` theo lượt, ví dụ `P04-T01.handoff-r01.md`, `P04-T01.candidate-r01.sha256` và `P04-T01.review-r01.md`. Giữ finding IDs và report cũ khi sửa.
+Mỗi checkpoint dùng một [handoff A](../../workflows/templates/HANDOFF.md) và một [review B](../../workflows/templates/REVIEW.md) theo revision trong `docs/roadmap/evidence/phase-04/`. Ghi kết quả từng task trong cùng hồ sơ. Giữ manifest, report và ID finding của các lượt trước. Hồ sơ cổng M4 ghi thêm exit gate và kết quả bắt buộc của milestone.
 
 PLAN nội bộ ghi trạng thái thực, candidate, report A/B, finding và bước kế tiếp. Giữ các kiểm tra bắt buộc còn thiếu ở trạng thái chờ.
 
@@ -737,7 +737,9 @@ Theo dõi đủ 7 checkpoint của lịch v2: [P04-CP01](#p04-cp01), [P04-CP02](
 | P04-E | [T13](#p04-t13) | Chưa bắt đầu | — |
 | P04-E | M4 | Chưa bắt đầu | — |
 
-### 16.2. Báo cáo mỗi task
+<a id="162-báo-cáo-mỗi-task"></a>
+
+### 16.2. Bằng chứng từng task trong báo cáo checkpoint
 
 1. Ghi task/AC, phạm vi và hành vi đã đổi, ADR và baseline.
 2. Định danh candidate bằng commit nếu có, diff và hashes của file liên quan, kể cả untracked, config/dependency, fixture và tài liệu.

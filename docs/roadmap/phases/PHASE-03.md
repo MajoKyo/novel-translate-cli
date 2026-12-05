@@ -258,7 +258,7 @@ P03-T01 nhận P02-T09 đã Đạt và checkpoint P02-CP05 đã công bố. P03-
 
 ### 10.2. Checkpoint công bố sớm
 
-Danh sách sau giữ ID của task và AC. Chọn CP theo dependency và bằng chứng trong PLAN. Review từng task hoặc nhóm, sau đó kiểm bản tích hợp.
+Danh sách sau giữ ID của task và AC. Chọn CP theo dependency và bằng chứng trong PLAN. Chạy các ca bên dưới trên bản ghép, sau đó giao B [review một lượt cho cả CP](../../workflows/DEVELOPMENT.md#review).
 
 Công bố ngay từng CP đủ điều kiện theo [Git](../../workflows/GIT.md). Khi cần đổi ranh giới CP, ghi lại mapping, bảo toàn AC và dependency, cập nhật graph và review trước khi áp dụng.
 
@@ -862,7 +862,7 @@ A công bố khi đủ gate của CP theo [Git](../../workflows/GIT.md). Giữ c
 
 ## 16. Bàn giao và bằng chứng
 
-A dùng [mẫu handoff task](../../workflows/templates/HANDOFF.md), B dùng [mẫu review task](../../workflows/templates/REVIEW.md) và [mẫu review phase](../../workflows/templates/REVIEW.md) cho M3. Lưu ở `docs/roadmap/evidence/phase-03/`, ví dụ `P03-T01.handoff-r01.md`, `P03-T01.candidate-r01.sha256` và `P03-T01.review-r01.md`. Giữ các lượt và finding IDs.
+Mỗi checkpoint dùng một [handoff A](../../workflows/templates/HANDOFF.md) và một [review B](../../workflows/templates/REVIEW.md) theo revision trong `docs/roadmap/evidence/phase-03/`. Ghi kết quả từng task trong cùng hồ sơ. Giữ manifest, report và ID finding của các lượt trước. Hồ sơ cổng M3 ghi thêm exit gate và kết quả bắt buộc của milestone.
 
 PLAN nội bộ ghi trạng thái thực, candidate, report A/B, finding và bước kế tiếp. Giữ các kiểm tra bắt buộc còn thiếu ở trạng thái chờ.
 
@@ -889,7 +889,9 @@ Theo dõi đủ 8 checkpoint của lịch v2: [P03-CP01](#p03-cp01), [P03-CP02](
 | P03-E | [T15](#p03-t15) | Chưa bắt đầu | — |
 | P03-E | M3 | Chưa bắt đầu | — |
 
-### 16.2. Báo cáo mỗi task
+<a id="162-báo-cáo-mỗi-task"></a>
+
+### 16.2. Bằng chứng từng task trong báo cáo checkpoint
 
 1. Ghi task/AC, hành vi đã đổi, quyết định consumer, baseline và phần ngoài phạm vi có sẵn.
 2. Định danh commit nếu có, file/diff và SHA-256 của đầu vào. Gồm code untracked cần review, dependency/config, spec và fixture.
