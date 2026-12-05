@@ -637,6 +637,7 @@ fn stage(
         source_images: &images,
         volume,
         epub: digest,
+        source_layout: novel_translate::import_codec::SourceImageLayout::Legacy,
     };
     let draft = SnapshotDraft::capture(
         SnapshotInputs {

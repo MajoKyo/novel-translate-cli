@@ -297,7 +297,7 @@ fn process_exit_inside_import_before_commit_leaves_previous_state_usable() {
             .open(&fixture.root)
             .unwrap()
             .schema_version,
-        4
+        5
     );
 }
 

@@ -60,13 +60,12 @@ impl BookReader {
         let root =
             std::fs::canonicalize(&context.workspace.path).map_err(|_| BookError::InvalidSource)?;
         let store = FileImportSourceStore::new(&root).map_err(|_| BookError::InvalidSource)?;
+        let relative = image
+            .source_relative_path
+            .as_deref()
+            .ok_or(BookError::InvalidSource)?;
         let source = store
-            .open_verified(
-                &context.volume,
-                context.version.epub_sha256,
-                &image.canonical_path,
-                expected,
-            )
+            .open_verified_at(relative, expected)
             .map_err(|_| BookError::InvalidSource)?;
         if image.source_relative_path.as_deref() != Some(source.relative_path.as_str()) {
             return Err(BookError::InvalidSource);

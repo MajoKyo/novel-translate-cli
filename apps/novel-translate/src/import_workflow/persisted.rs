@@ -11,7 +11,8 @@ use nt_storage::{
 };
 
 use crate::import_codec::{
-    CaptureVerificationError, CodecError, Digest, ResourceFiles, StoredScope, VolumeRecord,
+    CaptureVerificationError, CodecError, Digest, ResourceFiles, SourceImageLayout, StoredScope,
+    VolumeRecord,
 };
 
 use super::eligibility::{BlockingSource, check_dependencies};
@@ -115,10 +116,12 @@ pub fn read_saved_volume(
             }
             let record = VolumeRecord::read_unverified(&mut payload)?;
             drop(payload);
+            let folder = snapshot.volume_folder(volume)?;
             let (record, malformed_cover_marker_count) = verify_import_record(
                 workspace,
                 &snapshot,
                 volume,
+                folder.as_deref(),
                 state,
                 &version.resources,
                 record,
@@ -156,6 +159,7 @@ pub(super) fn verify_import_record(
     workspace: &Path,
     snapshot: &VolumeImportSnapshot<'_>,
     volume: &VolumeId,
+    folder: Option<&str>,
     state: &ImportedVolumeState,
     resources: &[VolumeResource],
     mut record: VolumeRecord,
@@ -163,11 +167,13 @@ pub(super) fn verify_import_record(
     check_identity(&record, state)?;
     let objects = FileObjectStore::new(workspace).map_err(ImportFlowError::Files)?;
     let images = FileImportSourceStore::new(workspace).map_err(ImportFlowError::Files)?;
+    let source_layout = folder.map_or(SourceImageLayout::Legacy, SourceImageLayout::VolumeFolder);
     let files = ResourceFiles {
         objects: &objects,
         source_images: &images,
         volume,
         epub: Digest(state.epub_sha256),
+        source_layout,
     };
     let evidence = record
         .verify_capture(&files, resources, 0)
@@ -218,11 +224,16 @@ pub(super) fn read_scope(
     check_identity(record, &state)?;
     let objects = FileObjectStore::new(workspace).map_err(ImportFlowError::Files)?;
     let source_images = FileImportSourceStore::new(workspace).map_err(ImportFlowError::Files)?;
+    let folder = snapshot.volume_folder(volume)?;
+    let source_layout = folder
+        .as_deref()
+        .map_or(SourceImageLayout::Legacy, SourceImageLayout::VolumeFolder);
     let files = ResourceFiles {
         objects: &objects,
         source_images: &source_images,
         volume,
         epub: Digest(state.epub_sha256),
+        source_layout,
     };
     let scope = take_scope(&snapshot, volume, &files, record, 0)?;
     snapshot.finish()?;

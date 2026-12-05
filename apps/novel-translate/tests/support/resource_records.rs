@@ -120,6 +120,7 @@ fn staged_resources_reopen_against_original_bytes_and_reject_changed_use_or_copy
         source_images: &images,
         volume: &volume,
         epub: Digest(*original.hash.as_bytes()),
+        source_layout: novel_translate::import_codec::SourceImageLayout::Legacy,
     };
     let mut archive = EpubZip::new(objects.open_import_object(original).unwrap()).unwrap();
     let inventory = inspect(&mut archive);

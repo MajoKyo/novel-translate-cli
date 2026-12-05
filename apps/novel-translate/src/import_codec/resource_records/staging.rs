@@ -32,11 +32,30 @@ impl From<CodecError> for ResourceFileError {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum SourceImageLayout<'a> {
+    #[default]
+    Legacy,
+    VolumeFolder(&'a str),
+    VolumeRevision(&'a str),
+}
+
+impl<'a> SourceImageLayout<'a> {
+    pub fn folder(self) -> Option<&'a str> {
+        match self {
+            Self::Legacy => None,
+            Self::VolumeFolder(folder) | Self::VolumeRevision(folder) => Some(folder),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
 pub struct ResourceFiles<'a> {
     pub objects: &'a FileObjectStore,
     pub source_images: &'a FileImportSourceStore,
     pub volume: &'a VolumeId,
     pub epub: Digest,
+    pub source_layout: SourceImageLayout<'a>,
 }
 
 impl ResourceFiles<'_> {
@@ -148,10 +167,51 @@ impl ResourceFiles<'_> {
             drop(bytes);
 
             let source_path = if role == ResourceRole::Image {
-                Some(
-                    FileImportSourceStore::source_relative_path(self.volume, self.epub.0, path)
+                match action {
+                    Action::Stage => Some(
+                        match self.source_layout {
+                            SourceImageLayout::VolumeFolder(folder) => {
+                                FileImportSourceStore::volume_source_relative_path(folder, path)
+                            }
+                            SourceImageLayout::VolumeRevision(folder) => {
+                                FileImportSourceStore::revision_source_relative_path(
+                                    folder,
+                                    self.epub.0,
+                                    path,
+                                )
+                            }
+                            SourceImageLayout::Legacy => {
+                                FileImportSourceStore::source_relative_path(
+                                    self.volume,
+                                    self.epub.0,
+                                    path,
+                                )
+                            }
+                        }
                         .map_err(ResourceFileError::Storage)?,
-                )
+                    ),
+                    Action::Verify { .. } => {
+                        let row = stored_rows
+                            .get(path)
+                            .ok_or(ResourceFileError::EvidenceMismatch)?;
+                        let relative = row
+                            .source_relative_path
+                            .as_deref()
+                            .ok_or(ResourceFileError::EvidenceMismatch)?;
+                        if !FileImportSourceStore::is_valid_source_relative_path(
+                            self.volume,
+                            self.source_layout.folder(),
+                            self.epub.0,
+                            path,
+                            relative,
+                        )
+                        .map_err(ResourceFileError::Storage)?
+                        {
+                            return Err(ResourceFileError::EvidenceMismatch);
+                        }
+                        Some(relative.to_owned())
+                    }
+                }
             } else {
                 None
             };
@@ -165,13 +225,13 @@ impl ResourceFiles<'_> {
             };
             match action {
                 Action::Stage => {
-                    if source_path.is_some() {
+                    if let Some(relative) = source_path.as_deref() {
                         let mut original = self
                             .objects
                             .open_import_object(object)
                             .map_err(ResourceFileError::Storage)?;
                         self.source_images
-                            .materialize(self.volume, self.epub.0, path, object, &mut original)
+                            .materialize_at(relative, object, &mut original)
                             .map_err(ResourceFileError::Storage)?;
                     }
                     result.push(ResourceRecord::capture_with_budget(
@@ -191,9 +251,9 @@ impl ResourceFiles<'_> {
                     self.objects
                         .open_import_object(object)
                         .map_err(ResourceFileError::Storage)?;
-                    if source_path.is_some() {
+                    if let Some(relative) = source_path.as_deref() {
                         self.source_images
-                            .open_verified(self.volume, self.epub.0, path, object)
+                            .open_verified_at(relative, object)
                             .map_err(ResourceFileError::Storage)?;
                     }
                 }

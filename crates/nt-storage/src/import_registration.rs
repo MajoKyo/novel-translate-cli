@@ -53,6 +53,46 @@ impl VolumeImportSnapshot<'_> {
         VolumeId::parse(random_id(&self.transaction)?).map_err(|_| corrupt())
     }
 
+    pub fn volume_folder(&self, volume: &VolumeId) -> Result<Option<String>, ImportWriteError> {
+        volume_folder_for(&self.transaction, &self.series_id, volume)
+    }
+
+    /// Propose the next short stable folder name (`vol-01`, `vol-02`, ...).
+    pub fn next_volume_folder(&self) -> Result<String, ImportWriteError> {
+        let mut used = std::collections::BTreeSet::new();
+        if schema_version(&self.transaction)? >= 5 {
+            let mut statement = self
+                .transaction
+                .prepare("SELECT folder_name FROM volume_folders WHERE series_id = ?1")
+                .map_err(sql)?;
+            let mut rows = statement.query([self.series_id.as_str()]).map_err(sql)?;
+            while let Some(row) = rows.next().map_err(sql)? {
+                used.insert(row.get::<_, String>(0).map_err(sql)?);
+            }
+        }
+        let existing_volumes: i64 = self
+            .transaction
+            .query_row(
+                "SELECT count(*) FROM volumes WHERE series_id = ?1",
+                [self.series_id.as_str()],
+                |row| row.get(0),
+            )
+            .map_err(sql)?;
+        let existing = usize::try_from(existing_volumes).map_err(|_| corrupt())?;
+        let mut index = existing
+            .checked_add(1)
+            .ok_or(ImportWriteError::ResourceLimit)?;
+        loop {
+            let candidate = format!("vol-{index:02}");
+            if !used.contains(&candidate) {
+                return Ok(candidate);
+            }
+            index = index
+                .checked_add(1)
+                .ok_or(ImportWriteError::ResourceLimit)?;
+        }
+    }
+
     pub fn new_write_ids(&self) -> Result<(OperationId, GenerationId), ImportWriteError> {
         let operation = OperationId::parse(random_id(&self.transaction)?).map_err(|_| corrupt())?;
         let generation =
@@ -108,12 +148,37 @@ pub(super) fn ensure_visible(
     Ok(())
 }
 
+pub(crate) fn volume_folder_for(
+    connection: &Connection,
+    series: &SeriesId,
+    volume: &VolumeId,
+) -> Result<Option<String>, ImportWriteError> {
+    if schema_version(connection)? < 5 {
+        return Ok(None);
+    }
+    let folder: Option<String> = connection
+        .query_row(
+            "SELECT folder_name FROM volume_folders WHERE series_id = ?1 AND volume_id = ?2",
+            (series.as_str(), volume.as_str()),
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(sql)?;
+    if let Some(name) = folder.as_deref()
+        && crate::FileImportSourceStore::validate_folder_name(name).is_err()
+    {
+        return Err(corrupt());
+    }
+    Ok(folder)
+}
+
 pub(crate) fn check_registration(
     connection: &Connection,
     series: &SeriesId,
     parent: &GenerationId,
     volume: &VolumeId,
     mode: ScopeMode,
+    registration: &VolumeRegistration,
 ) -> Result<(), ImportWriteError> {
     match super::volume_exists(connection, series, volume) {
         Ok(()) => return Err(ImportWriteError::InvalidVolume),
@@ -122,6 +187,23 @@ pub(crate) fn check_registration(
     }
     if read_default(connection, series, parent)? != mode {
         return Err(ImportWriteError::InvalidRequest);
+    }
+    if let Some(folder) = registration.folder_name.as_deref() {
+        if schema_version(connection)? < 5
+            || crate::FileImportSourceStore::validate_folder_name(folder).is_err()
+        {
+            return Err(ImportWriteError::InvalidRequest);
+        }
+        let taken: bool = connection
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM volume_folders WHERE series_id = ?1 AND folder_name = ?2)",
+                (series.as_str(), folder),
+                |row| row.get(0),
+            )
+            .map_err(sql)?;
+        if taken {
+            return Err(ImportWriteError::InvalidRequest);
+        }
     }
     Ok(())
 }
@@ -145,6 +227,15 @@ pub(crate) fn register_volume(
             ),
         )
         .map_err(sql)?;
+    if let Some(folder) = registration.folder_name.as_deref() {
+        transaction
+            .execute(
+                "INSERT INTO volume_folders (series_id, volume_id, folder_name)
+                 VALUES (?1, ?2, ?3)",
+                (series.as_str(), volume.as_str(), folder),
+            )
+            .map_err(sql)?;
+    }
     Ok(())
 }
 
@@ -173,6 +264,10 @@ pub(crate) fn verify_registration_replay(
             )
             .map_err(sql)?;
         if !matches {
+            return Err(corrupt());
+        }
+        let stored_folder = volume_folder_for(connection, series, volume)?;
+        if stored_folder != registration.folder_name {
             return Err(corrupt());
         }
     } else if first.as_ref() == Some(generation) {

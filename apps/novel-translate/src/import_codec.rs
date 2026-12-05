@@ -28,7 +28,7 @@ pub use records::{BlockLocator, Digest, ElementLocator, Span, TextLocator, UnitR
 pub(crate) use resource_records::ReferenceTarget;
 pub use resource_records::{
     ReferenceIssue, ResourceFileError, ResourceFiles, ResourceInput, ResourceRecord, ResourceRole,
-    ResourceUse,
+    ResourceUse, SourceImageLayout,
 };
 pub use scope_records::DecisionMatch as ScopeDecisionMatch;
 pub(crate) use scope_records::RelationTarget as ScopeTarget;

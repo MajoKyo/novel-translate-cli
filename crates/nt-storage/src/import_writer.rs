@@ -170,8 +170,15 @@ fn commit_with_hook(
             resources,
             default_delta,
         } => {
-            if request.registration().is_some() {
-                import::check_registration(&preflight, series, &current, volume_id, state.mode)?;
+            if let Some(registration) = request.registration() {
+                import::check_registration(
+                    &preflight,
+                    series,
+                    &current,
+                    volume_id,
+                    state.mode,
+                    registration,
+                )?;
             } else {
                 import::read_volume_with_budget(
                     &preflight,
@@ -249,31 +256,34 @@ fn commit_with_hook(
                 .map_err(object_error)?,
         );
         let volume = volume.ok_or(ImportWriteError::InvalidRequest)?;
+        let folder = match request.registration() {
+            Some(registration) => registration.folder_name.clone(),
+            None => import::volume_folder_for(&preflight, series, volume)?,
+        };
         for resource in resources {
-            let expected = crate::FileImportSourceStore::source_relative_path(
-                volume,
-                state.epub_sha256,
-                &resource.canonical_path,
-            )
-            .map_err(|_| ImportWriteError::InvalidRequest)?;
+            crate::FileImportSourceStore::validate_resource_path(&resource.canonical_path)
+                .map_err(|_| ImportWriteError::InvalidRequest)?;
             if let Some(relative) = &resource.source_relative_path {
-                if relative != &expected {
+                if !crate::FileImportSourceStore::is_valid_source_relative_path(
+                    volume,
+                    folder.as_deref(),
+                    state.epub_sha256,
+                    &resource.canonical_path,
+                    relative,
+                )
+                .map_err(|_| ImportWriteError::InvalidRequest)?
+                {
                     return Err(ImportWriteError::InvalidRequest);
                 }
                 budget.add(
-                    expected
+                    relative
                         .len()
                         .checked_mul(8)
                         .and_then(|size| size.checked_add(512))
                         .ok_or(ImportWriteError::ResourceLimit)?,
                 )?;
                 let pin = source_store
-                    .open_verified(
-                        volume,
-                        state.epub_sha256,
-                        &resource.canonical_path,
-                        resource.object,
-                    )
+                    .open_verified_at(relative, resource.object)
                     .map_err(object_error)?;
                 source_pins
                     .try_reserve_exact(1)
@@ -313,7 +323,14 @@ fn commit_with_hook(
     hook(CommitStage::AfterReferences)?;
     if let (Some(volume), Some(state)) = (volume, &state) {
         if let Some(registration) = request.registration() {
-            import::check_registration(&transaction, series, &current, volume, state.mode())?;
+            import::check_registration(
+                &transaction,
+                series,
+                &current,
+                volume,
+                state.mode(),
+                registration,
+            )?;
             import::register_volume(&transaction, series, volume, timestamp, registration)?;
         }
         match state {
@@ -574,6 +591,9 @@ pub(super) fn fingerprint_import(request: &VolumeImportWriteRequest) -> [u8; 32]
                 .unwrap_or_default()
                 .as_bytes(),
         );
+        if let Some(folder) = registration.folder_name.as_deref() {
+            field(&mut hash, folder.as_bytes());
+        }
     }
     hash.finalize().into()
 }

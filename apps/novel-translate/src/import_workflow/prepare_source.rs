@@ -17,6 +17,7 @@ pub(super) struct SourceReservation {
     pub source_bytes: usize,
     metadata_bytes: usize,
     archive_peak: usize,
+    peak_block_slack: usize,
 }
 
 impl SourceReservation {
@@ -33,6 +34,7 @@ impl SourceReservation {
             source_bytes: 0,
             metadata_bytes: crate::import_codec::memory::working(inventory, retained_inputs)?,
             archive_peak: 0,
+            peak_block_slack: 0,
         };
         let spine_paths: HashSet<_> = inventory
             .spine
@@ -112,15 +114,18 @@ impl SourceReservation {
         let locator = locator_bytes(&block.locator);
         let mut source = 1024 + path_bytes + locator;
         let units = block.unit_count as usize;
-        // Eager vectors may grow geometrically. Most spans occupy the first
-        // four slots, with an extra span per lexical projection boundary.
-        let unit_slot = 2 * size_of::<SourceUnit>() + 4 * size_of::<SourceSpan>() + locator + 32;
+        // Each grapheme allocates a 1-slot span vector and each block shrinks
+        // its unit vector after materialization. Geometric Vec growth slack
+        // applies to one active block at a time via peak_block_slack.
+        let unit_slot = size_of::<SourceUnit>() + size_of::<SourceSpan>() + locator + 16;
+        let block_units_bytes = checked_product(units, size_of::<SourceUnit>())?;
+        self.peak_block_slack = self.peak_block_slack.max(block_units_bytes);
         source = checked_add(source, checked_product(units, unit_slot)?)?;
         for run in &block.runs {
             let extra = match run {
                 CapturedUnitRun::Text { text, segments, .. } => checked_add(
                     text.len(),
-                    checked_product(segments.len(), 4 * size_of::<SourceSpan>() + locator)?,
+                    checked_product(segments.len(), size_of::<SourceSpan>() + locator)?,
                 )?,
                 CapturedUnitRun::Protected { unit, spans } => {
                     use nt_application::volume_import::source_range::ProtectedSourceUnit::*;
@@ -210,7 +215,10 @@ impl SourceReservation {
     }
 
     pub fn remaining(&self) -> Result<usize, CapturedSourceError> {
-        let reserved = checked_add(self.retained_bytes()?, self.archive_peak)?;
+        let reserved = checked_add(
+            checked_add(self.retained_bytes()?, self.archive_peak)?,
+            self.peak_block_slack,
+        )?;
         MAX_IMPORT_WORKING_BYTES
             .checked_sub(reserved)
             .ok_or(CapturedSourceError::ResourceLimit)

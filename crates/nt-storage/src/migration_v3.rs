@@ -188,7 +188,7 @@ fn migrate_with_hook(
         .map_err(map_sqlite_error)?;
         configure_connection(&backup)?;
         let backup_metadata = validate_database(&backup)?;
-        if matches!(backup_metadata.schema_version, 3 | 4) {
+        if matches!(backup_metadata.schema_version, 3..=5) {
             return Err(WorkspaceError::Busy);
         }
         ensure_same_workspace(&before, &backup_metadata)?;
@@ -434,7 +434,8 @@ mod tests {
         let connection = Connection::open(root.join("series.sqlite3")).unwrap();
         connection
             .execute_batch(
-                "DROP TABLE cp06_volume_registrations;
+                "DROP TABLE volume_folders;
+             DROP TABLE cp06_volume_registrations;
              DROP TABLE cp05_resource_refs;
              DROP TABLE cp05_volume_versions;
              DROP TABLE cp05_series_defaults;
@@ -548,6 +549,6 @@ mod tests {
         assert_v2(&connection);
         drop(connection);
         let reopened = SqliteWorkspaceRepository.open(&root).unwrap();
-        assert_eq!(reopened.schema_version, 4);
+        assert_eq!(reopened.schema_version, 5);
     }
 }

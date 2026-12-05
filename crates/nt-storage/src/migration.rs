@@ -7,6 +7,10 @@ pub(super) use migration_v3::{apply_m003, migrate_v2_to_v3, validate_m003};
 mod migration_v4;
 pub(super) use migration_v4::{apply_m004, migrate_v3_to_v4, validate_m004};
 
+#[path = "migration_v5.rs"]
+mod migration_v5;
+pub(super) use migration_v5::{apply_m005, migrate_v4_to_v5, validate_m005};
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};

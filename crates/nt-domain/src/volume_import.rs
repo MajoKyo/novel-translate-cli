@@ -8,6 +8,7 @@ pub const MAX_IMPORT_PAYLOAD_BYTES: u64 = 512 * 1024 * 1024;
 pub const MAX_IMPORT_WORKING_BYTES: usize = 256 * 1024 * 1024;
 pub const MAX_IMPORT_RECORDS: usize = 32_000_000;
 pub const MAX_VOLUME_TITLE_BYTES: usize = 512;
+pub const MAX_VOLUME_FOLDER_BYTES: usize = 64;
 
 #[path = "captured_source.rs"]
 mod captured_source;
@@ -111,6 +112,7 @@ pub struct VolumeImportWriteRequest {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct VolumeRegistration {
     pub display_title: Option<String>,
+    pub folder_name: Option<String>,
 }
 
 impl VolumeImportWriteRequest {
@@ -245,8 +247,24 @@ impl VolumeImportWriteRequest {
     /// A first import must atomically create its volume and keep the parent's
     /// series default. Only an ordinary publication can be a registration.
     pub fn with_registration(
+        self,
+        display_title: Option<String>,
+    ) -> Result<Self, InvalidImportRequest> {
+        self.with_registration_details(display_title, None)
+    }
+
+    pub fn with_folder_registration(
+        self,
+        display_title: Option<String>,
+        folder_name: String,
+    ) -> Result<Self, InvalidImportRequest> {
+        self.with_registration_details(display_title, Some(folder_name))
+    }
+
+    fn with_registration_details(
         mut self,
         display_title: Option<String>,
+        folder_name: Option<String>,
     ) -> Result<Self, InvalidImportRequest> {
         if !matches!(
             self.operation,
@@ -258,6 +276,9 @@ impl VolumeImportWriteRequest {
             || display_title
                 .as_ref()
                 .is_some_and(|title| title.trim().is_empty() || title.chars().any(char::is_control))
+            || folder_name
+                .as_deref()
+                .is_some_and(|name| !is_valid_volume_folder_name(name))
         {
             return Err(InvalidImportRequest::Invalid);
         }
@@ -265,12 +286,20 @@ impl VolumeImportWriteRequest {
         if title_capacity > MAX_VOLUME_TITLE_BYTES {
             return Err(InvalidImportRequest::ResourceLimit);
         }
+        let folder_capacity = folder_name.as_ref().map_or(0, String::capacity);
+        if folder_capacity > MAX_VOLUME_FOLDER_BYTES {
+            return Err(InvalidImportRequest::ResourceLimit);
+        }
         self.working_bytes = self
             .working_bytes
             .checked_add(title_capacity)
+            .and_then(|bytes| bytes.checked_add(folder_capacity))
             .filter(|bytes| *bytes <= MAX_IMPORT_WORKING_BYTES)
             .ok_or(InvalidImportRequest::ResourceLimit)?;
-        self.registration = Some(VolumeRegistration { display_title });
+        self.registration = Some(VolumeRegistration {
+            display_title,
+            folder_name,
+        });
         Ok(self)
     }
 
@@ -316,4 +345,27 @@ pub struct VolumeImportVersion {
 pub enum InvalidImportRequest {
     Invalid,
     ResourceLimit,
+}
+
+pub fn is_valid_volume_folder_name(name: &str) -> bool {
+    if name.is_empty()
+        || name.len() > MAX_VOLUME_FOLDER_BYTES
+        || !name.bytes().all(|byte| {
+            byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'-' | b'_')
+        })
+    {
+        return false;
+    }
+    let upper = name.to_ascii_uppercase();
+    if matches!(
+        upper.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CLOCK$" | "CONIN$" | "CONOUT$"
+    ) {
+        return false;
+    }
+    !["COM", "LPT"].iter().any(|prefix| {
+        upper.strip_prefix(prefix).is_some_and(|suffix| {
+            matches!(suffix, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9")
+        })
+    })
 }

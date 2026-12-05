@@ -1086,3 +1086,43 @@ fn required_image_blocked_by_t04_entry_cap_cannot_be_complete() {
     assert!(diagnostic.column.is_some());
     assert_image_relation(&result);
 }
+
+#[test]
+fn remote_script_src_flags_remote_resources_even_without_manifest_property() {
+    let package = package(
+        r#"<item id="local" href="local.xhtml" media-type="application/xhtml+xml"/><item id="remote" href="remote.xhtml" media-type="application/xhtml+xml"/><item id="shim" href="js/kobo.js" media-type="application/javascript"/>"#,
+        r#"><itemref idref="local"/><itemref idref="remote"/>"#,
+        METADATA,
+    );
+    let local = r#"<html xmlns="http://www.w3.org/1999/xhtml"><head><script type="text/javascript" src="js/kobo.js"/></head><body><p>本文</p></body></html>"#;
+    let remote = r#"<html xmlns="http://www.w3.org/1999/xhtml"><head><script type="text/javascript" src="https://blocked.invalid/app.js"/></head><body><p>本文</p></body></html>"#;
+    let mut source = archive(&[
+        ("META-INF/container.xml", CONTAINER),
+        ("OPS/book.opf", &package),
+        ("OPS/local.xhtml", local),
+        ("OPS/remote.xhtml", remote),
+        ("OPS/js/kobo.js", "function paginate() {}"),
+    ]);
+
+    let result = inspect(&mut source);
+    let rendered = format!("{:?}", result.diagnostics);
+
+    assert_eq!(result.coverage, InventoryCoverage::Partial);
+    assert!(result.diagnostics.iter().any(|diagnostic| {
+        diagnostic.code == DiagnosticCode::ScriptedContentUnsupported
+            && diagnostic.related_resource.as_deref() == Some("local")
+    }));
+    assert!(!result.diagnostics.iter().any(|diagnostic| {
+        diagnostic.code == DiagnosticCode::RemoteResourcesUnsupported
+            && diagnostic.related_resource.as_deref() == Some("local")
+    }));
+    assert!(result.diagnostics.iter().any(|diagnostic| {
+        diagnostic.code == DiagnosticCode::ScriptedContentUnsupported
+            && diagnostic.related_resource.as_deref() == Some("remote")
+    }));
+    assert!(result.diagnostics.iter().any(|diagnostic| {
+        diagnostic.code == DiagnosticCode::RemoteResourcesUnsupported
+            && diagnostic.related_resource.as_deref() == Some("remote")
+    }));
+    assert!(!rendered.contains("blocked.invalid"));
+}
