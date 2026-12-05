@@ -246,7 +246,7 @@ Nhờ Research đề xuất phân loại được nối ở P06 sau import; impo
 
 ## 8. Phạm vi hiện đã thực hiện
 
-Phase 00 và 01 đã được B duyệt trong phạm vi Windows. Phase 02 đã công bố và hậu kiểm đến [CP11](phases/PHASE-02.md#p02-cp11). M2 còn [T22/CP12](phases/PHASE-02.md#p02-cp12) trong kế hoạch, chờ triển khai, UT01–15 và Owner nghiệm thu. P09-T02 còn cần kiểm nghĩa của con người. Đối chiếu PLAN khi nhận việc.
+Phase 00 và 01 đã được B duyệt trong phạm vi Windows. Phase 02 đã công bố và hậu kiểm đến [CP11](phases/PHASE-02.md#p02-cp11), và đã triển khai [T22/CP12](phases/PHASE-02.md#p02-cp12) (được Owner duyệt gộp ngày 05/12/2026 cùng bản sửa thư mục tập gọn `vol-XX` và nhập nhiều tập/Kobo EPUB); **Phase 02 / M2 vẫn mở** chờ kiểm tra bổ sung và nghiệm thu cuối của Owner. P09-T02 còn cần kiểm nghĩa của con người. Đối chiếu PLAN khi nhận việc.
 
 <a id="go-retirement-plan"></a>
 

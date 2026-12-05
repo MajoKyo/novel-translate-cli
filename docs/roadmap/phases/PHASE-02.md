@@ -1,6 +1,6 @@
 # PHASE 02 — LƯU TRỮ WORKSPACE VÀ NHẬP EPUB
 
-> CP01–11 đã công bố. [Tương tác chuột T22/CP12](#p02-mouse-input) được bổ sung vào kế hoạch ngày 05/12/2026, đang chờ triển khai.
+> CP01–11 đã công bố. [Tương tác chuột T22/CP12](#p02-mouse-input) đã triển khai và được Owner duyệt ngày 05/12/2026 (gộp cùng bản sửa thư mục tập gọn `vol-XX` schema v5, hạn mức bộ nhớ nhập nhiều tập và xử lý Kobo EPUB; Owner miễn B review riêng lượt gộp này). **Phase 02 / M2 vẫn mở** chờ hoàn tất các bước kiểm tra bổ sung và nghiệm thu cuối của Owner.
 
 > [Task và checkpoint](#p02-schedule) dùng [quy trình triển khai và review](../../workflows/DEVELOPMENT.md). Ghim đầu vào theo revision.
 
@@ -16,7 +16,7 @@
 |---|---|
 | ID / milestone | P02 / M2 |
 | Tên | Lưu trữ workspace và nhập EPUB |
-| Trạng thái | CP01–11 đã công bố/hậu kiểm. Yêu cầu chuột T22/CP12 ở §19 chờ triển khai. M2 chờ CP12, UT01–15 và Owner nghiệm thu. |
+| Trạng thái | CP01–11 đã công bố/hậu kiểm. Yêu cầu chuột T22/CP12 ở §19 đã triển khai và được Owner duyệt (gộp cùng bản sửa thư mục `vol-XX` schema v5 và nhập nhiều tập/Kobo EPUB). **Phase 02 / M2 vẫn mở** chờ kiểm tra bổ sung và xác nhận đóng phase của Owner. |
 | Đầu vào chính | M0-02 và M1 đã Đạt trên Windows; M1 merge `9fb133078a126171186a0a12a1359443746363d8` nằm trong CP07 `8edd20965ef7c4c5d156b54fdf5c3e36b6bcd3a2` đã hậu kiểm. |
 | Gói giao diện | UI-02 tạo/mở workspace và UI-03 nhập EPUB, cây nguồn, phân loại, chỉnh mapping |
 | Phân rã | 22 task chức năng, 12 checkpoint: 13 task ban đầu, 5 task bổ sung ở §17, 3 task ảnh ở §18 và 1 task chuột ở §19. Dọn Go theo chỉ đạo riêng của Master là checkpoint bổ sung, không thay một task chức năng. |
@@ -1073,7 +1073,7 @@ Giới hạn ở Phase 02. Kiểm AC19–21, TC19–21 và hồi quy liên quan.
 
 ## 19. Tương tác chuột cho luồng Phase 02
 
-**Yêu cầu Owner ngày 05/12/2026 · Chờ triển khai.** Lượt này bổ sung kế hoạch. P02-T22/CP12 là công việc ứng dụng còn mở, nối sau T21/CP11. Các thao tác bấm đã có được kiểm lại, con lăn và phần còn thiếu được hoàn thiện khi triển khai CP12. Nguồn hành vi nằm ở [hợp đồng chuột Phase 02](../../spec/TUI_CLI_SPEC.md#phase02-mouse). Giữ các kết quả CP01–11, gói UT01–12 và đầu vào nghiệm thu theo đúng revision.
+**Cập nhật ngày 05/12/2026 · Đã triển khai và được Owner duyệt (Phase 02 / M2 vẫn mở).** P02-T22/CP12 đã hoàn tất triển khai tại `crates/nt-tui` và vượt qua bộ kiểm tự động (V-00 và các ca TC22a–f cùng hồi quy toàn workspace). Ngày 05/12/2026, Owner duyệt T22 và chỉ định gộp công bố cùng bản sửa thư mục tập gọn `vol-XX` (schema v5), cân chỉnh hạn mức bộ nhớ nhập nhiều tập và xử lý Kobo EPUB (`kobo.js`, đồng cấp `xmlns`), đồng thời miễn cổng B review riêng cho đợt gộp này; Phase 02 / M2 tiếp tục giữ mở. Nguồn hành vi nằm ở [hợp đồng chuột Phase 02](../../spec/TUI_CLI_SPEC.md#phase02-mouse). Giữ các kết quả CP01–11, gói UT01–12 và đầu vào nghiệm thu theo đúng revision.
 
 ### 19.1. Checkpoint và điều kiện nhận việc
 
@@ -1096,7 +1096,7 @@ Mốc cuối của M2 trong kế hoạch hiện hành chuyển sang T22/CP12. Ng
 
 | Trường | Nội dung giao việc |
 |---|---|
-| Trạng thái | Chờ triển khai, chưa có verdict hoặc kết quả chạy ứng dụng cho T22. |
+| Trạng thái | Đã triển khai và đạt kiểm tự động (TC22a–f, hồi quy workspace, V-00); Owner đã duyệt T22 và miễn B review cho lượt công bố gộp ngày 05/12/2026. Phase 02 / M2 vẫn mở. |
 | Đầu vào | T21/CP11 đã công bố. Đọc quy tắc TUI, nguồn/locator và hành vi T11–T21 theo candidate hiện hành. |
 | AC | **P02-AC22**. Click, wheel, tọa độ sau cuộn/resize, ảnh và quay lại đạt bảng TC22a–f. |
 | Kiểm tự động | V-06, V-07, V-00 trên bản triển khai. Sự kiện tổng hợp, fixture tự soạn và oracle độc lập. |
@@ -1105,7 +1105,7 @@ Mốc cuối của M2 trong kế hoạch hiện hành chuyển sang T22/CP12. Ng
 
 ### 19.3. Ma trận kiểm thử dự kiến
 
-**TC22a–f chưa chạy.** Tên suite và số ca thực chạy được ghi khi triển khai T22.
+**Các ca tự động TC22a–f đã chạy và Đạt** trên `crates/nt-tui` (`cargo test --workspace --all-features --locked`, 233/233 test `nt-tui` cùng toàn bộ hồi quy workspace Đạt). Kiểm thủ công trên terminal Windows thật (V-10) và nghiệm thu cuối M2 tiếp tục theo dõi khi Phase 02 còn mở.
 
 | Ca / AC | Tình huống | Kỳ vọng |
 |---|---|---|
@@ -1126,9 +1126,9 @@ Mốc cuối của M2 trong kế hoạch hiện hành chuyển sang T22/CP12. Ng
 
 ### 19.5. Điều kiện kết thúc
 
-- [ ] T22/CP12 có AC22, TC22a–f, các kiểm hồi quy và V-00 đạt trên đúng bản tích hợp.
-- [ ] V-10 có host, bản ứng dụng, kích thước, thao tác click/wheel thực và kết quả từng ca.
-- [ ] B review Đạt đúng candidate triển khai. PR, CI và hậu kiểm hoàn tất theo [quy trình Git](../../workflows/GIT.md).
-- [ ] Owner có kết quả UT13–15 và các UT01–12 còn chờ trước khi xác nhận M2.
+- [x] T22/CP12 có AC22, TC22a–f, các kiểm hồi quy và V-00 đạt trên đúng bản tích hợp.
+- [ ] V-10 có host, bản ứng dụng, kích thước, thao tác click/wheel thực và kết quả từng ca (Owner duyệt gộp T22 trước, giữ Phase 02 mở).
+- [x] Cổng review trước PR/merge cho lượt gộp T22 + thư mục `vol-XX`/nhập nhiều tập/Kobo EPUB ngày 05/12/2026 được Owner duyệt và miễn B review; PR, CI và hậu kiểm thực hiện theo [quy trình Git](../../workflows/GIT.md).
+- [ ] Owner có kết quả UT13–15 và các UT01–12 còn chờ trước khi xác nhận đóng M2 / Phase 02.
 
-Ngoại lệ miễn B ngày 05/12/2026 chỉ áp dụng lượt cập nhật kế hoạch này. Việc triển khai T22 sau đó dùng các cổng review và nghiệm thu hiện hành.
+Ngoại lệ miễn B ngày 05/12/2026 áp dụng riêng theo chỉ thị Owner cho lượt kế hoạch và lượt gộp T22/CP12 cùng bản sửa thư mục tập gọn `vol-XX`/nhập nhiều tập/Kobo EPUB. Các đợt tiếp theo tiếp tục dùng các cổng review và nghiệm thu hiện hành; **Phase 02 chưa đóng**.

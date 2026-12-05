@@ -440,7 +440,7 @@
       ],
       "checkpoint": "P02-CP12",
       "parallelExamples": [],
-      "status": "Chờ triển khai; Owner yêu cầu bổ sung kế hoạch ngày 05/12/2026. AC22, TC22a–f và UT13–15 chưa có kết quả chạy."
+      "status": "Đã triển khai và đạt kiểm tự động TC22a–f/V-00; Owner duyệt T22 ngày 05/12/2026 và miễn B review cho lượt công bố gộp (cùng thư mục tập gọn vol-XX schema v5, hạn mức bộ nhớ nhiều tập và Kobo EPUB). Phase 02 / M2 vẫn mở chờ V-10/UT01–15 và nghiệm thu đóng phase."
     },
     {
       "id": "P03-T01",
@@ -2862,10 +2862,10 @@
             "V-10",
             "V-00"
           ],
-          "scope": "P02-AC22, TC22a–f theo §19. Click/wheel đúng vùng tại 80×24 và từ 120 cột, ảnh/locator và quay lại, modal/focus/resize, hồi quy bàn phím và dữ liệu, native Windows V-10, UT13–15. Kế hoạch, chưa triển khai hoặc nghiệm thu."
+          "scope": "P02-AC22, TC22a–f theo §19. Click/wheel đúng vùng tại 80×24 và từ 120 cột, ảnh/locator và quay lại, modal/focus/resize, hồi quy bàn phím và dữ liệu; tự động TC22a–f/V-00 đã đạt, V-10/UT13–15 tiếp tục theo dõi khi Phase 02 còn mở."
         }
       ],
-      "status": "Chờ triển khai; nhận CP11 đã công bố/hậu kiểm, bổ sung cổng cuối M2 theo yêu cầu Owner ngày 05/12/2026."
+      "status": "Đã triển khai, Owner duyệt T22 và miễn B review cho lượt công bố gộp ngày 05/12/2026 (cùng schema v5 vol-XX, nhập nhiều tập và Kobo EPUB); Phase 02 / M2 vẫn mở chờ nghiệm thu cuối."
     },
     {
       "id": "P03-CP01",
