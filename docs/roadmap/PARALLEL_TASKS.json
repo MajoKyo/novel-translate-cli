@@ -13,7 +13,7 @@
     "M1"
   ],
   "milestones": {
-    "M2": "P02-T21",
+    "M2": "P02-T22",
     "M3": "P03-T15",
     "M4": "P04-T13",
     "M5": "P05-T16",
@@ -424,6 +424,23 @@
       "checkpoint": "P02-CP11",
       "parallelExamples": [],
       "status": "Hoàn tất kỹ thuật và bàn giao: CP11published/postchecked PR31mergee3da9404/head7b37e43e/treee339/receipt21D7D327; B06technicalM2Đạt4F13596A and B07deliveryĐạtC30F08C7. Final201inputs14B0FB9C/source315exact, audit169rows=156technicalproved+13ownerpending. MasterUT01–12/explicitM2acceptancepending, phaseopen"
+    },
+    {
+      "id": "P02-T22",
+      "phase": "P02",
+      "title": "Hoàn thiện click và con lăn trong luồng Phase 02",
+      "dependencies": [
+        "P02-T21"
+      ],
+      "checks": [
+        "V-06",
+        "V-07",
+        "V-10",
+        "V-00"
+      ],
+      "checkpoint": "P02-CP12",
+      "parallelExamples": [],
+      "status": "Chờ triển khai; Owner yêu cầu bổ sung kế hoạch ngày 05/12/2026. AC22, TC22a–f và UT13–15 chưa có kết quả chạy."
     },
     {
       "id": "P03-T01",
@@ -2809,7 +2826,7 @@
       "dependencies": [
         "P02-CP10"
       ],
-      "final": true,
+      "final": false,
       "checks": [
         {
           "task": "P02-T21",
@@ -2824,6 +2841,31 @@
         }
       ],
       "status": "Đã công bố/hậu kiểm và sẵn sàng MasterUT: receipt21D7D327/PR31mergee3da9404/head7b37e43e/treee339; B06fullM2technicalĐạt/B07deliveryĐạtC30F08C7. AllCI/firewall/bot/packagegatespass. Final201bundle14B0FB9C +guide/launcher approved; ownerUT01–12/phaseacceptancepending. Cleanupretentionrecorded, no phasecomplete"
+    },
+    {
+      "id": "P02-CP12",
+      "phase": "P02",
+      "title": "Tương tác chuột cho workspace, tập, chương và ảnh",
+      "tasks": [
+        "P02-T22"
+      ],
+      "dependencies": [
+        "P02-CP11"
+      ],
+      "final": true,
+      "checks": [
+        {
+          "task": "P02-T22",
+          "groups": [
+            "V-06",
+            "V-07",
+            "V-10",
+            "V-00"
+          ],
+          "scope": "P02-AC22, TC22a–f theo §19. Click/wheel đúng vùng tại 80×24 và từ 120 cột, ảnh/locator và quay lại, modal/focus/resize, hồi quy bàn phím và dữ liệu, native Windows V-10, UT13–15. Kế hoạch, chưa triển khai hoặc nghiệm thu."
+        }
+      ],
+      "status": "Chờ triển khai; nhận CP11 đã công bố/hậu kiểm, bổ sung cổng cuối M2 theo yêu cầu Owner ngày 05/12/2026."
     },
     {
       "id": "P03-CP01",

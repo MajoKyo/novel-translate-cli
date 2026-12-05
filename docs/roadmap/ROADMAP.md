@@ -10,7 +10,7 @@ Lập kế hoạch từ yêu cầu và thiết kế đã duyệt. Đối chiếu
 
 - Bắt đầu ở [bản đồ](../README.md), dòng PLAN nội bộ và [AGENTS](../../AGENTS.md).
 - Mỗi phase có 16 mục: thông tin; mục tiêu/demo; phạm vi; điều kiện bắt đầu; nguồn/bất biến; ADR; thiết kế; dữ liệu/lỗi/recovery; TUI/CLI; gói việc; task; AC; ma trận test; review code; exit gate; bàn giao.
-- Phase 00–01 có 24 task. [Graph Phase 02–09](PARALLEL_TASKS.json) có 121 task và 69 CP, gồm cả CP gỡ Go riêng. Bảng dưới đếm các task chức năng theo phase.
+- Phase 00–01 có 24 task. [Graph Phase 02–09](PARALLEL_TASKS.json) có 122 task và 70 CP, gồm cả CP gỡ Go riêng. Bảng dưới đếm các task chức năng theo phase.
 - Đọc thẻ task, dependency trực tiếp và quyết định còn mở. Kiểm receipt của đầu vào theo [quy trình thực hiện](../workflows/DEVELOPMENT.md).
 - Tích hợp từng CP và [công bố, hậu kiểm, dọn](../workflows/GIT.md) ngay khi đủ điều kiện. A kiểm bản tích hợp và B review một lượt cho mỗi CP theo [quy trình checkpoint](../workflows/DEVELOPMENT.md#review).
 - Tên module/package/test/command kiểm chứng là mục tiêu cần tạo khi triển khai. Lệnh exit 0 với 0 ca liên quan không được ghi đạt.
@@ -22,7 +22,7 @@ Lập kế hoạch từ yêu cầu và thiết kế đã duyệt. Đối chiếu
 |---|---|---|---|---|---:|
 | [00](phases/PHASE-00.md) | Quyết định kiến trúc | M0-01 cho nền tảng; M0-02 cho storage/import | Không có | Contract UI-01 | 10 |
 | [01](phases/PHASE-01.md) | Nền tảng Rust/CLI/TUI | Build/test/lint, boundaries và shell dùng được | M0-01 | UI-01 | 14 |
-| [02](phases/PHASE-02.md) | Workspace và EPUB | Import → commit → reopen đúng source/mapping | M1 + M0-02 | UI-02/03 | 21 |
+| [02](phases/PHASE-02.md) | Workspace và EPUB | Import → commit → reopen đúng source/mapping | M1 + M0-02 | UI-02/03 | 22 |
 | [03](phases/PHASE-03.md) | Revision và context | Revision/Skill/dependency, sửa tay, approval và reuse có recovery | M2 | UI-04; terms CLI | 15 |
 | [04](phases/PHASE-04.md) | Dịch–Review giả lập | Nhiều lượt, source-only, chapter gate, checkpoint tối thiểu | M3 | UI-05 | 13 |
 | [05](phases/PHASE-05.md) | Model và Coordinator | Attempt/tiền/quyền chạy/recovery an toàn | M4 + ADR money/IPC | UI-06/07 | 16 |
@@ -42,7 +42,7 @@ Nghiệm thu đầy đủ: M2 → M3 → M4 → M5 → M6 → M7 → M8 → M9
 Nhận task đủ dependency qua checkpoint trong PARALLEL_TASKS.json
 ```
 
-Cột đầu vào ở §2 là điều kiện nghiệm thu milestone. Từng task có thể nhận sớm theo §4/§11 của phase và graph. M2 nhận T21/CP11 cùng nghiệm thu Owner sau các bổ sung [§17](phases/PHASE-02.md#p02-ux-followup) và [§18](phases/PHASE-02.md#p02-terminal-images). Các cổng mở sớm CP05/CP06 vẫn áp dụng.
+Cột đầu vào ở §2 là điều kiện nghiệm thu milestone. Từng task có thể nhận sớm theo §4/§11 của phase và graph. M2 nhận T22/CP12 và nghiệm thu Owner sau các bổ sung [§17](phases/PHASE-02.md#p02-ux-followup), [§18](phases/PHASE-02.md#p02-terminal-images) và [chuột §19](phases/PHASE-02.md#p02-mouse-input). Các cổng mở sớm CP05/CP06 vẫn áp dụng.
 
 M0-01 chốt đủ nền tảng, CLI/terminal/API và chiến lược test. M0-02 chốt storage, identity/offset và generation/migration. Phase 01 có thể bắt đầu khi M0-01 đủ; không cần đợi quyết định IPC/export của các phase sau.
 
@@ -246,7 +246,7 @@ Nhờ Research đề xuất phân loại được nối ở P06 sau import; impo
 
 ## 8. Phạm vi hiện đã thực hiện
 
-Phase 00 và 01 đã được B duyệt trong phạm vi Windows. Phase 02 đã công bố và hậu kiểm đến [CP11](phases/PHASE-02.md#p02-cp11). M2 chờ UT01–12 và Owner nghiệm thu. P09-T02 còn cần kiểm nghĩa của con người. Đối chiếu PLAN khi nhận việc.
+Phase 00 và 01 đã được B duyệt trong phạm vi Windows. Phase 02 đã công bố và hậu kiểm đến [CP11](phases/PHASE-02.md#p02-cp11). M2 còn [T22/CP12](phases/PHASE-02.md#p02-cp12) trong kế hoạch, chờ triển khai, UT01–15 và Owner nghiệm thu. P09-T02 còn cần kiểm nghĩa của con người. Đối chiếu PLAN khi nhận việc.
 
 <a id="go-retirement-plan"></a>
 

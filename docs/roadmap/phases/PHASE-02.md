@@ -1,12 +1,12 @@
 # PHASE 02 — LƯU TRỮ WORKSPACE VÀ NHẬP EPUB
 
-> CP01–11 đã công bố. Các bổ sung ở §17 và §18 giữ nguyên tiêu chí và điều kiện bàn giao từng phần.
+> CP01–11 đã công bố. [Tương tác chuột T22/CP12](#p02-mouse-input) được bổ sung vào kế hoạch ngày 05/12/2026, đang chờ triển khai.
 
 > [Task và checkpoint](#p02-schedule) dùng [quy trình triển khai và review](../../workflows/DEVELOPMENT.md). Ghim đầu vào theo revision.
 
 > Áp dụng [quy trình Git](../../workflows/GIT.md). Consumer ngoài phase nhận CP code sau merge và hậu kiểm, hoặc manifest và B review của CP private. Trạng thái trong kế hoạch phản ánh thời điểm lập. Xem PLAN nội bộ khi nhận việc.
 
-> **Căn cứ lịch sử — kế hoạch v0.3 · 09/11/2026, trạng thái ban đầu Chưa bắt đầu.** Bản kế hoạch nhận hợp đồng từ M0-02-r01 (‘phase-00/M0-02.review-r01.md’ trong evidence) và chuẩn bị công việc sau M1. Trạng thái hiện hành ở §1, §16 và §17; dòng lịch sử này không thay kết quả công bố. Căn cứ là yêu cầu đã chốt và thiết kế. Thay đổi trong code cũ hoặc spike chỉ dùng để nhận diện phần cần bảo toàn và đối chiếu bằng chứng kỹ thuật.
+> **Căn cứ lịch sử — kế hoạch v0.3 · 09/11/2026, trạng thái ban đầu Chưa bắt đầu.** Bản kế hoạch nhận hợp đồng từ M0-02-r01 (‘phase-00/M0-02.review-r01.md’ trong evidence) và chuẩn bị công việc sau M1. Trạng thái hiện hành ở §1, §16–19; dòng lịch sử này không thay kết quả công bố. Căn cứ là yêu cầu đã chốt và thiết kế. Thay đổi trong code cũ hoặc spike chỉ dùng để nhận diện phần cần bảo toàn và đối chiếu bằng chứng kỹ thuật.
 >
 > Giữ truy vết Q02 đã bổ sung ở P00-T01-r02 sau finding F02. T08/AC08/TC08 kiểm quyết định phân loại theo **vị trí, hash EPUB và phiên bản mapping**, gồm hai ca thay từng căn cứ riêng.
 
@@ -16,10 +16,10 @@
 |---|---|
 | ID / milestone | P02 / M2 |
 | Tên | Lưu trữ workspace và nhập EPUB |
-| Trạng thái | Đã hậu kiểm CP11 và bàn giao bản cuối. M2 chờ Owner thử UT01–12 và xác nhận nghiệm thu. Xem §15–16. |
+| Trạng thái | CP01–11 đã công bố/hậu kiểm. Yêu cầu chuột T22/CP12 ở §19 chờ triển khai. M2 chờ CP12, UT01–15 và Owner nghiệm thu. |
 | Đầu vào chính | M0-02 và M1 đã Đạt trên Windows; M1 merge `9fb133078a126171186a0a12a1359443746363d8` nằm trong CP07 `8edd20965ef7c4c5d156b54fdf5c3e36b6bcd3a2` đã hậu kiểm. |
 | Gói giao diện | UI-02 tạo/mở workspace và UI-03 nhập EPUB, cây nguồn, phân loại, chỉnh mapping |
-| Phân rã | 21 task chức năng, 11 checkpoint: 13 task ban đầu, 5 task bổ sung ở §17 và 3 task ảnh ở §18. Dọn Go theo chỉ đạo riêng của Master là checkpoint bổ sung, không thay một task chức năng. |
+| Phân rã | 22 task chức năng, 12 checkpoint: 13 task ban đầu, 5 task bổ sung ở §17, 3 task ảnh ở §18 và 1 task chuột ở §19. Dọn Go theo chỉ đạo riêng của Master là checkpoint bổ sung, không thay một task chức năng. |
 | Nhánh khi triển khai | Nhánh theo phạm vi `feature/...`, PR Rust vào `rewrite/rust`. |
 | Vai trò | Model A triển khai và bàn giao. Model B khác review độc lập trên đúng candidate. |
 
@@ -34,6 +34,8 @@ Sau M2, người dùng tạo hoặc mở một bộ, nhập EPUB cho một tập
 3. Chuyển tập 1 sang **Chỉ truyện**. Xem trang đang cần phân loại và kiểm phạm vi tập 2 vẫn đúng. Xem trước rồi xác nhận một chỉnh sửa ranh giới hoặc tên chương.
 4. Thoát và mở lại. Đối chiếu cây, phạm vi, mapping và liên kết về nguồn. Chạy ca file nhập lỗi trên tập trống và kiểm hai tập đã công bố.
 5. Dùng bộ thử của T13 để ngắt trước và sau commit. Mở lại phải đọc mốc cũ hoặc mới trọn vẹn. Thiếu hoặc hỏng object đã tham chiếu phải có chẩn đoán và chặn ghi.
+
+6. Dùng chuột bấm các điều khiển Phase 02, cuộn đúng vùng, mở nhãn minh họa trong chương rồi quay lại đúng chỗ theo [T22/CP12](#p02-mouse-input).
 
 Các bước người dùng thao tác ở [mục 16.4](#p02-user-test). Kiểm hash, transaction và điểm ngắt có bằng chứng riêng ở mục 13.
 
@@ -583,6 +585,7 @@ Cột kiểm chứng liệt kê V theo từng task: chạy toàn bộ AC/TC bắ
 | P02-AC11 | CLI/TUI tạo hoặc mở cùng dữ liệu; TUI chọn root và xác nhận riêng theo [hợp đồng picker](../../spec/TUI_CLI_SPEC.md#workspace-folder-picker), giữ dữ liệu/workspace khi hủy, lỗi hoặc kết quả cũ. Bàn phím và chuột khi hỗ trợ sử dụng được. Không đọc key hoặc gọi model. | P02-T11 | P02-TC11 · V-06, V-07, V-10 |
 | P02-AC12 | Mở lại có đúng cây, scope và mapping. Chỉ xác nhận rõ mới ghi. Xem/resize giữ dữ liệu và import chạy cục bộ. Cả hai vị trí trong workspace có nút ＋ nhập tập khi trống/có tập; chọn một EPUB qua chooser Windows, Mở/OK nhập đúng workspace, ứng dụng tự đăng ký ID; hủy/lỗi an toàn và thành công focus tập mới. | P02-T12 | P02-TC12 · V-06, V-07, V-10 |
 | P02-AC13 | Khi lỗi còn mốc nhất quán hoặc có chẩn đoán chặn ghi. Backup/migration/reopen giữ nguồn, history và mapping theo hợp đồng. | P02-T13 | P02-TC13 · V-08, V-10, V-00 |
+| P02-AC22 | Tương tác chuột đúng vùng, hành động và vị trí nguồn theo [§19](#p02-mouse-input). | P02-T22 | P02-TC22a–f · V-06, V-07, V-10, V-00 |
 
 Mỗi AC có phép kiểm và dữ liệu kỳ vọng riêng. Khi bàn giao, A chỉ ra tên test, ca thủ công hoặc artifact nào chứng minh hành vi. B kiểm cả điều kiện khiến test phải thất bại.
 
@@ -734,9 +737,10 @@ A công bố khi đủ gate của CP theo [Git](../../workflows/GIT.md). Giữ c
 - [x] Theo chỉ đạo Master ngày 21/11/2026, README giữ bản gốc; lệnh, layout, nền tảng và bài tự test bàn giao qua guide nội bộ M2 r03 (‘phase-02/CP07-integration-r03/M2.user-test-r03.md’ trong evidence), được B r03 kiểm Đạt. Dữ liệu Go, tài liệu riêng, EPUB, key và output được bảo toàn theo R-REPO.
 - [x] Bàn giao mục 16 đủ để Phase 03 nhận dữ liệu nguồn, lịch sử và hợp đồng ghi.
 - [x] T14–T21 và CP08–CP11 đã được B xác nhận trên bản tích hợp cuối, công bố và hậu kiểm. B r06 Đạt toàn PR31/M2 kỹ thuật, đóng F01/C01 trên tree `e33981e62efd262ebc4cb37a67c2bd2fc0541580`; CI, CodeRabbit và runtime của commit merge đều đạt. B r06 (hồ sơ CP11 trong PLAN nội bộ), biên nhận CP11 (hồ sơ CP11 trong PLAN nội bộ). Nghiệm thu của Master vẫn ở dòng riêng dưới đây.
+- [ ] T22/CP12 hoàn tất [AC22, TC22a–f và UT13–15](#p02-mouse-input), có review, công bố và hậu kiểm trên candidate mới.
 - [ ] Master hoàn tất lượt dùng thử và nghiệm thu Phase 02. Tiếp nhận góp ý thành task có phạm vi, sửa và kiểm/review phần ảnh hưởng trước khi chốt. Chưa có kết luận nghiệm thu của Master.
 
-**Phần kỹ thuật Phase 02/M2 đã hoàn tất; còn chờ Master dùng thử UT01–UT12 và nghiệm thu.** Cả 11 checkpoint chức năng đã công bố; CP11 tại [PR31](https://github.com/MajoKyo/novel-translate-cli/pull/31), head `7b37e43edc2950b87b4dabc44b104cdcb4bfcd7e`, merge `e3da940487a34da2734168ec2923db6aaaab21d0`, tree `e33981e62efd262ebc4cb37a67c2bd2fc0541580`. B r06 Đạt toàn bản tích hợp kỹ thuật; Windows 665, MSRV 665, GNU 636 và 2 ca XFS tùy chọn giữ bỏ qua. CI trước/sau merge, CodeRabbit và gói chạy không cần Go đều đạt theo biên nhận (hồ sơ CP11 trong PLAN nội bộ). Quyền tiếp nhận patch ban đầu đã được Master duyệt và ghi riêng; lịch sử review/proposal cùng các lượt lỗi được giữ nguyên. Go source/CI/build đã dọn tại [PR29](https://github.com/MajoKyo/novel-translate-cli/pull/29); ngoại lệ CodeRabbit chỉ áp dụng việc dọn đó. README/banner giữ nguyên; hồ sơ riêng, EPUB và output không đưa vào Git. Gói thử cuối UT01–12 (‘phase-02/CP11-M2-final-r01/HUONG-DAN-TEST.md’ trong evidence) chưa có kết quả thử hoặc kết luận nghiệm thu của Master.
+**Kỹ thuật CP01–11 đã hoàn tất trên bản đã bàn giao. M2 còn T22/CP12 theo §19, các UT01–15 và nghiệm thu của Master.** Cả 11 checkpoint chức năng đã công bố; CP11 tại [PR31](https://github.com/MajoKyo/novel-translate-cli/pull/31), head `7b37e43edc2950b87b4dabc44b104cdcb4bfcd7e`, merge `e3da940487a34da2734168ec2923db6aaaab21d0`, tree `e33981e62efd262ebc4cb37a67c2bd2fc0541580`. B r06 Đạt toàn bản tích hợp kỹ thuật; Windows 665, MSRV 665, GNU 636 và 2 ca XFS tùy chọn giữ bỏ qua. CI trước/sau merge, CodeRabbit và gói chạy không cần Go đều đạt theo biên nhận (hồ sơ CP11 trong PLAN nội bộ). Quyền tiếp nhận patch ban đầu đã được Master duyệt và ghi riêng; lịch sử review/proposal cùng các lượt lỗi được giữ nguyên. Go source/CI/build đã dọn tại [PR29](https://github.com/MajoKyo/novel-translate-cli/pull/29); ngoại lệ CodeRabbit chỉ áp dụng việc dọn đó. README/banner giữ nguyên; hồ sơ riêng, EPUB và output không đưa vào Git. Gói thử cuối UT01–12 (‘phase-02/CP11-M2-final-r01/HUONG-DAN-TEST.md’ trong evidence) chưa có kết quả thử hoặc kết luận nghiệm thu của Master.
 
 ## 16. Bàn giao và bằng chứng
 
@@ -746,7 +750,7 @@ PLAN nội bộ ghi trạng thái thực, candidate, report A/B, finding và bư
 
 ### 16.1. Sổ trạng thái
 
-Theo dõi 11 checkpoint chức năng: CP01–CP07 tại [§10.2](#p02-checkpoints), [CP08](#p02-cp08)/[CP09](#p02-cp09) tại §17, và CP10/CP11 tại §18. Các checkpoint cũ giữ kết quả theo candidate đã công bố; đích kỹ thuật cuối M2 hiện hành là T21/CP11. PLAN và receipt giữ commit, remote SHA, PR và cổng công bố; dọn Go là checkpoint riêng theo chỉ đạo Master. Cập nhật trạng thái này không sửa AC/TC hoặc các bản yêu cầu đã đóng băng của reviewer.
+Theo dõi 12 checkpoint chức năng: CP01–CP07 tại [§10.2](#p02-checkpoints), [CP08](#p02-cp08)/[CP09](#p02-cp09) tại §17, CP10/CP11 tại §18 và [CP12](#p02-cp12) tại §19. Các checkpoint cũ giữ kết quả theo candidate đã công bố, đích kỹ thuật cuối M2 trong kế hoạch chuyển sang T22/CP12. PLAN và receipt giữ commit, remote SHA, PR và cổng công bố; dọn Go là checkpoint riêng theo chỉ đạo Master. Cập nhật trạng thái này không sửa AC/TC hoặc các bản yêu cầu đã đóng băng của reviewer.
 
 | Gói | Task / cổng | Trạng thái | Candidate / báo cáo A–B |
 |---|---|---|---|
@@ -771,7 +775,8 @@ Theo dõi 11 checkpoint chức năng: CP01–CP07 tại [§10.2](#p02-checkpoint
 | P02-H | [T19](#p02-t19) | Đã công bố/hậu kiểm CP10, PR30/merge7b2d0daf | `PLAN.md` nội bộ |
 | P02-H | [T20](#p02-t20) | Đã công bố/hậu kiểm CP10 cùng T19; Master UT10 hoãn cùng bộ cuối | `PLAN.md` nội bộ |
 | P02-H | [T21](#p02-t21) | B r06 Đạt toàn bản tích hợp, F01/C01 đã đóng; CP11 đã merge và hậu kiểm. Master UT11–12 chờ lượt cuối. | B r06 (hồ sơ CP11 trong PLAN nội bộ), CP11 (hồ sơ CP11 trong PLAN nội bộ) |
-| P02-H | M2 | Kỹ thuật toàn bản cuối Đạt và CP11 đã công bố/hậu kiểm; còn Master UT01–UT12 cùng nghiệm thu Phase 02. | B r06 (hồ sơ CP11 trong PLAN nội bộ), gói thử cuối (‘phase-02/CP11-M2-final-r01/HUONG-DAN-TEST.md’ trong evidence) |
+| P02-I | [T22](#p02-t22) | Chờ triển khai tương tác chuột tại CP12. | [Yêu cầu và phép kiểm dự kiến](#p02-mouse-input) |
+| P02-H | M2 | CP01–11 đã công bố/hậu kiểm. Bổ sung T22/CP12 chờ triển khai, UT01–15 và Owner nghiệm thu. | B r06 (hồ sơ CP11 trong PLAN nội bộ), gói thử cuối (‘phase-02/CP11-M2-final-r01/HUONG-DAN-TEST.md’ trong evidence) |
 
 <a id="162-báo-cáo-mỗi-task"></a>
 
@@ -987,7 +992,7 @@ CP08–09 đã công bố. Khi có phản hồi, dùng [Spec Kit](../../workflow
 
 ## 18. Bìa tập và ảnh EPUB ngay trong terminal
 
-**Bổ sung ngày 26/11/2026 · Cập nhật kết quả 04/12/2026:** CP10/T19–T20 và CP11/T21 đã được B duyệt, công bố và hậu kiểm. CP11 merge `e3da940487a34da2734168ec2923db6aaaab21d0` tại [PR31](https://github.com/MajoKyo/novel-translate-cli/pull/31); biên nhận (hồ sơ CP11 trong PLAN nội bộ) và `PLAN.md` nội bộ giữ danh tính/bằng chứng. Master yêu cầu thử toàn bộ một lượt sau khi xong kỹ thuật; UT01–UT12/M2 vẫn chờ kết quả và nghiệm thu cuối. Khi mở chi tiết một tập, người đọc thấy hình bìa ở góc trên bên trái của vùng chi tiết và có thể mở ảnh EPUB ngay tại terminal theo từng checkpoint dưới đây. Phần này nối sau [CP09](#p02-cp09). Phiếu, quyền sửa và tiêu chí đã ghim của T16–T18 tiếp tục theo §17. Xem [hợp đồng TUI](../../spec/TUI_CLI_SPEC.md#volume-terminal-images), [thiết kế màn tập](../../design/UI_UX_DESIGN_STEP8.md#volume-images-layout), [nguồn EPUB](../../spec/EPUB_INPUT_SPEC.md), [định danh đường dẫn](../../decisions/ADR-003.md), [ranh giới crate](../../decisions/ADR-008.md) và [phạm vi ảnh chỉnh/xuất](../../spec/IMAGE_EDIT_SPEC.md).
+**Bổ sung ngày 26/11/2026 · Cập nhật kết quả 04/12/2026:** CP10/T19–T20 và CP11/T21 đã được B duyệt, công bố và hậu kiểm. CP11 merge `e3da940487a34da2734168ec2923db6aaaab21d0` tại [PR31](https://github.com/MajoKyo/novel-translate-cli/pull/31); biên nhận (hồ sơ CP11 trong PLAN nội bộ) và `PLAN.md` nội bộ giữ danh tính/bằng chứng. Master yêu cầu thử toàn bộ một lượt sau khi xong kỹ thuật; UT01–UT12 còn chờ kết quả, M2 nhận thêm yêu cầu chuột theo [§19](#p02-mouse-input) trước nghiệm thu cuối. Khi mở chi tiết một tập, người đọc thấy hình bìa ở góc trên bên trái của vùng chi tiết và có thể mở ảnh EPUB ngay tại terminal theo từng checkpoint dưới đây. Phần này nối sau [CP09](#p02-cp09). Phiếu, quyền sửa và tiêu chí đã ghim của T16–T18 tiếp tục theo §17. Xem [hợp đồng TUI](../../spec/TUI_CLI_SPEC.md#volume-terminal-images), [thiết kế màn tập](../../design/UI_UX_DESIGN_STEP8.md#volume-images-layout), [nguồn EPUB](../../spec/EPUB_INPUT_SPEC.md), [định danh đường dẫn](../../decisions/ADR-003.md), [ranh giới crate](../../decisions/ADR-008.md) và [phạm vi ảnh chỉnh/xuất](../../spec/IMAGE_EDIT_SPEC.md).
 
 ### 18.1. Lịch nhận việc
 
@@ -996,7 +1001,7 @@ CP08–09 đã công bố. Khi có phản hồi, dùng [Spec Kit](../../workflow
 | <a id="p02-cp10"></a>P02-CP10 | CP09 đã review, merge và hậu kiểm. P02-T19 → P02-T20. | Reader ảnh theo bản nguồn và bìa thật trong chi tiết tập. B kiểm bản ghép, giao UT10. |
 | <a id="p02-cp11"></a>P02-CP11 | CP10 đã review, merge và hậu kiểm. P02-T21. | Xem trực tiếp cả tập, quay lại đúng chỗ. B kiểm tích hợp và hồi quy, giao UT11–12. |
 
-Mốc kỹ thuật cuối của M2 là T21/CP11. Giữ gate kỹ thuật CP09, điều kiện mở T19 sau CP09 đã merge và hậu kiểm, cùng yêu cầu nghiệm thu của Owner sau CP11. Giữ receipt của các consumer đã ghim.
+T21/CP11 là mốc kỹ thuật cuối của phạm vi ảnh ở §18. M2 nhận thêm [T22/CP12](#p02-mouse-input) theo yêu cầu ngày 05/12/2026. Giữ gate kỹ thuật CP09, điều kiện mở T19 sau CP09 đã merge và hậu kiểm, cùng yêu cầu nghiệm thu của Owner theo §19. Giữ receipt của các consumer đã ghim.
 
 <a id="p02-t19"></a>
 
@@ -1063,3 +1068,67 @@ A chuẩn bị hai EPUB tự soạn có họa tiết khác nhau, bảng đáp á
 ### 18.6. Tiếp nhận phản hồi
 
 Giới hạn ở Phase 02. Kiểm AC19–21, TC19–21 và hồi quy liên quan. Ghi lệnh, host/phiên bản terminal, fixture có đáp án, ảnh thật và fallback trên Windows. Bàn giao binary, cách chạy, kết quả, phần còn chờ và UT10–12 cho Owner. Áp dụng [quy trình sửa và review](../../workflows/DEVELOPMENT.md).
+
+<a id="p02-mouse-input"></a>
+
+## 19. Tương tác chuột cho luồng Phase 02
+
+**Yêu cầu Owner ngày 05/12/2026 · Chờ triển khai.** Lượt này bổ sung kế hoạch. P02-T22/CP12 là công việc ứng dụng còn mở, nối sau T21/CP11. Các thao tác bấm đã có được kiểm lại, con lăn và phần còn thiếu được hoàn thiện khi triển khai CP12. Nguồn hành vi nằm ở [hợp đồng chuột Phase 02](../../spec/TUI_CLI_SPEC.md#phase02-mouse). Giữ các kết quả CP01–11, gói UT01–12 và đầu vào nghiệm thu theo đúng revision.
+
+### 19.1. Checkpoint và điều kiện nhận việc
+
+| Checkpoint | Task và dependency | Bản bàn giao cần có |
+|---|---|---|
+| <a id="p02-cp12"></a>P02-CP12 | [P02-T22](#p02-t22), sau T21/CP11 đã công bố và hậu kiểm. | Chuột trên luồng workspace, tập, chương và ảnh. Chạy ca của task và hồi quy tích hợp, B review một lượt cho CP12, công bố qua PR và hậu kiểm. |
+
+Mốc cuối của M2 trong kế hoạch hiện hành chuyển sang T22/CP12. Nghiệm thu cuối cần kết quả CP12, UT13–15 và các UT01–12 còn chờ. Consumer đã ghim CP cũ tiếp tục đối chiếu đúng hợp đồng và receipt đã nhận. Việc thêm kế hoạch chưa chứng minh tương tác chuột đã hoạt động.
+
+<a id="p02-t22"></a>
+
+### 19.2. P02-T22 — Hoàn thiện click và con lăn
+
+1. Bấm chuột trái vào nút hoặc hàng có hiệu lực thực hiện cùng hành động như bàn phím, đúng một lần. Bao gồm tạo/mở workspace, chọn trường nhập, nhập tập bằng hộp chọn, chọn tập/chương, phần nguyên tác, các ghi nhận và Thao tác khác. Bấm vào dòng văn bản chọn vị trí đọc. Hộp chọn gốc tiếp tục dùng cách tương tác của hệ điều hành.
+2. Con lăn lên/xuống cuộn vùng có thể cuộn dưới con trỏ, gồm cây mục lục, phần đọc, danh sách ảnh và các danh sách Phase 02. Cuộn chỉ đổi vị trí xem, giữ vùng khác và lựa chọn đang có cho tới thao tác chọn tiếp theo. Đầu/cuối được giới hạn. Khi cuối một phần nguyên tác có điều khiển đọc tiếp, người dùng bấm điều khiển đó theo luồng hiện có.
+3. Hit-test theo bố cục đang vẽ, kể cả danh sách đã cuộn, tên dài, khoảng trắng và chữ Nhật/Việt. Sau resize, bấm hàng nhìn thấy phải đến đúng tài nguyên, chương hoặc trường. Bố cục 80×24 và từ 120 cột đều có đường thao tác đủ.
+4. Bấm bìa, dòng danh sách ảnh hoặc nhãn minh họa trong nguyên tác mở đúng tài nguyên và đúng lần xuất hiện. Nút tiến/lùi ảnh, trợ giúp và quay lại có thể bấm. Trở về giữ chương, điểm chọn và vị trí cuộn, kể cả ảnh lặp nhiều nơi. Phần đọc tiếp tục dùng nhãn ảnh theo T16/T21.
+5. Form/hội thoại và trợ giúp đang mở nhận chuột theo lớp hiển thị. Bấm khoảng trống, control vô hiệu, phần bị che hoặc màn dưới kích thước tối thiểu không kích hoạt hành động. Giữ/hủy chuột, lăn và đổi focus không tự gửi lệnh hai lần hoặc thao tác ở workspace khác.
+6. Bàn phím tiếp tục thực hiện đầy đủ luồng trên host thiếu chuột. Xem, chọn và cuộn giữ nguồn bất biến. Ghi dữ liệu từ import hoặc sửa mapping vẫn theo bước xác nhận hiện có. Đối chiếu caller, giao thức input terminal và vùng focus, giữ CLI, schema và contract ứng dụng.
+
+| Trường | Nội dung giao việc |
+|---|---|
+| Trạng thái | Chờ triển khai, chưa có verdict hoặc kết quả chạy ứng dụng cho T22. |
+| Đầu vào | T21/CP11 đã công bố. Đọc quy tắc TUI, nguồn/locator và hành vi T11–T21 theo candidate hiện hành. |
+| AC | **P02-AC22**. Click, wheel, tọa độ sau cuộn/resize, ảnh và quay lại đạt bảng TC22a–f. |
+| Kiểm tự động | V-06, V-07, V-00 trên bản triển khai. Sự kiện tổng hợp, fixture tự soạn và oracle độc lập. |
+| Kiểm thủ công | V-10 trên terminal Windows thật, xác minh host và đường nhận chuột. Kết quả buffer/sự kiện tổng hợp ghi riêng. |
+| Review và bàn giao | A kiểm bản tích hợp, ghim candidate và giao B do Owner chọn. Nộp report, regression, binary/hướng dẫn thử đúng bản, UT13–15 và phần chưa kiểm. |
+
+### 19.3. Ma trận kiểm thử dự kiến
+
+**TC22a–f chưa chạy.** Tên suite và số ca thực chạy được ghi khi triển khai T22.
+
+| Ca / AC | Tình huống | Kỳ vọng |
+|---|---|---|
+| P02-TC22a / P02-AC22 | Bấm các nút, hàng và trường của luồng tạo/mở workspace, nhập tập, cây tập/chương, ghi nhận và Thao tác khác. | Cùng kết quả với bàn phím, một hành động cho một click. Chọn trường, hủy và xác nhận giữ đúng nháp và focus. |
+| P02-TC22b / P02-AC22 | Lăn lên/xuống ở từng vùng dài, tại hai đầu, nhiều nấc liên tiếp và khi con trỏ ngoài vùng cuộn. | Đúng vùng thay đổi viewport, có giới hạn. Vùng khác, mục chọn và dữ liệu nguồn giữ đúng. Bấm đọc phần tiếp theo vẫn đúng chương. |
+| P02-TC22c / P02-AC22 | Cuộn nhiều màn hình rồi bấm hàng ở 80×24, từ 120 cột và sau đổi bố cục, với tên Nhật/Việt dài. | Hit-test khớp hàng đang thấy. Đúng tập, chương, ảnh, trường và vị trí nguồn. |
+| P02-TC22d / P02-AC22 | Bấm bìa, ảnh toàn tập, ảnh trong chương và hai nhãn dùng lại cùng ảnh. Bấm tiến/lùi, help, quay lại. | Mở đúng ảnh và locator. Trở về đúng lần xuất hiện cùng mục chọn/cuộn. Ảnh lỗi có đường quay lại và tiếp tục. |
+| P02-TC22e / P02-AC22 | Bấm khoảng trống, control vô hiệu, vùng dưới hội thoại/help, giữ/thả nút, mất focus, đổi workspace và thu dưới kích thước tối thiểu. | Không kích hoạt control bị che, gửi lệnh trùng hoặc áp sự kiện lên ngữ cảnh cũ. Luồng hủy/xác nhận giữ đúng quyền. |
+| P02-TC22f / P02-AC22 | Terminal có chuột và host thiếu chuột, nhập EPUB tự soạn, mở ảnh, resize và trở về chương. | V-10 native xác nhận click/wheel thật. Hồi quy bàn phím TC11–12, TC15–18, TC21 cùng UT06–12 giữ kết quả tương ứng. Hash nguồn và generation khớp trước/sau các thao tác xem/cuộn. |
+
+### 19.4. Người dùng thử khi CP12 được bàn giao
+
+| Ca | Thao tác | Điều kiện đạt |
+|---|---|---|
+| **P02-UT13 · CP12** | Dùng chuột tạo/mở workspace thử, nhập EPUB tự soạn, chọn tập/chương, chọn trường và thử hủy/xác nhận một thao tác. | Nút/hàng thực hiện đúng một lần, chọn đúng mục và giữ dữ liệu khi hủy. |
+| **P02-UT14 · CP12** | Cuộn cây, nguyên tác và ảnh dài, bấm hàng sau nhiều màn cuộn, đổi 80×24 và từ 120 cột. | Đúng vùng cuộn và đúng hàng nhận click, giữ vị trí cùng trạng thái theo ngữ cảnh. |
+| **P02-UT15 · CP12** | Bấm nhãn minh họa trong chương, mở ảnh lặp, tiến/lùi và quay lại. Thử help, ảnh lỗi và tiếp tục bằng bàn phím. | Đúng tài nguyên/lần xuất hiện, trở về đúng chỗ và đầy đủ đường thao tác. |
+
+### 19.5. Điều kiện kết thúc
+
+- [ ] T22/CP12 có AC22, TC22a–f, các kiểm hồi quy và V-00 đạt trên đúng bản tích hợp.
+- [ ] V-10 có host, bản ứng dụng, kích thước, thao tác click/wheel thực và kết quả từng ca.
+- [ ] B review Đạt đúng candidate triển khai. PR, CI và hậu kiểm hoàn tất theo [quy trình Git](../../workflows/GIT.md).
+- [ ] Owner có kết quả UT13–15 và các UT01–12 còn chờ trước khi xác nhận M2.
+
+Ngoại lệ miễn B ngày 05/12/2026 chỉ áp dụng lượt cập nhật kế hoạch này. Việc triển khai T22 sau đó dùng các cổng review và nghiệm thu hiện hành.
