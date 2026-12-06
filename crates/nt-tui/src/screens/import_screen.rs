@@ -225,6 +225,37 @@ impl ImportScreen {
         self.is_browser_screen() && self.browser.is_viewer_active()
     }
 
+    pub(crate) fn report_stats(&self) -> crate::rendering::WorkspaceReportStats {
+        let active_volume = self
+            .selected
+            .as_ref()
+            .and_then(|id| {
+                self.catalog
+                    .iter()
+                    .find(|book| &book.id == id)
+                    .map(|book| book.title.clone())
+            })
+            .or_else(|| (!self.browser.title.is_empty()).then(|| self.browser.title.clone()));
+        let (chapters, images, issues) = if let Some(outline) = self.browser.outline.as_ref() {
+            (
+                outline.entries.len(),
+                outline.images.len(),
+                outline.issue_records,
+            )
+        } else if let Some(view) = self.view.as_ref() {
+            (view.rows, 0, view.review_count)
+        } else {
+            (0, 0, 0)
+        };
+        crate::rendering::WorkspaceReportStats {
+            volumes: self.catalog.len(),
+            active_volume,
+            chapters,
+            images,
+            issues,
+        }
+    }
+
     pub(crate) fn set_shell_context(&mut self, in_shell: bool, sidebar_full: bool) {
         self.browser.set_shell_context(in_shell, sidebar_full);
     }

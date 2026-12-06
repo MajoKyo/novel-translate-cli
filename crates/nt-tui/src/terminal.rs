@@ -73,6 +73,19 @@ trait TerminalDriver {
         self.draw_shell_with_volumes(area, state, workspace, volumes)
     }
     #[allow(clippy::too_many_arguments)] // Carries all immutable inputs for one shell-hosted BookBrowser/Hero/Viewer frame.
+    fn draw_shell_browser_with_reports_and_sixel(
+        &mut self,
+        area: Rect,
+        state: &AppState,
+        workspace: &WorkspaceFormSnapshot,
+        recent: &[std::path::PathBuf],
+        frame: &crate::book_browser::BrowserFrame,
+        _reports: crate::rendering::ReportContext<'_>,
+        sixel: Option<frame::SixelOverlay<'_>>,
+    ) -> io::Result<()> {
+        self.draw_shell_browser_with_sixel(area, state, workspace, recent, frame, sixel)
+    }
+    #[allow(clippy::too_many_arguments)] // Carries all immutable inputs for one shell-hosted BookBrowser/Hero/Viewer frame.
     fn draw_shell_browser_with_sixel(
         &mut self,
         area: Rect,
@@ -85,6 +98,18 @@ trait TerminalDriver {
         let _ = frame;
         self.draw_hybrid_with_context(area, state, workspace, recent, None, None, None)
     }
+    #[allow(clippy::too_many_arguments)] // Carries report context for shell-hosted ImportEpub frames.
+    fn draw_shell_import_epub_with_reports(
+        &mut self,
+        area: Rect,
+        state: &AppState,
+        workspace: &WorkspaceFormSnapshot,
+        recent: &[std::path::PathBuf],
+        imports: &ImportScreen,
+        _reports: crate::rendering::ReportContext<'_>,
+    ) -> io::Result<()> {
+        self.draw_shell_import_epub(area, state, workspace, recent, imports)
+    }
     fn draw_shell_import_epub(
         &mut self,
         area: Rect,
@@ -94,6 +119,20 @@ trait TerminalDriver {
         _imports: &ImportScreen,
     ) -> io::Result<()> {
         self.draw_hybrid_with_context(area, state, workspace, recent, None, None, None)
+    }
+    #[allow(clippy::too_many_arguments)] // Carries report context alongside frame inputs.
+    fn draw_hybrid_with_reports(
+        &mut self,
+        area: Rect,
+        state: &AppState,
+        workspace: &WorkspaceFormSnapshot,
+        recent: &[std::path::PathBuf],
+        body: Option<&str>,
+        form: Option<&crate::rendering::input_form::InputForm>,
+        _reports: crate::rendering::ReportContext<'_>,
+        sixel: Option<frame::SixelOverlay<'_>>,
+    ) -> io::Result<()> {
+        self.draw_hybrid_with_context(area, state, workspace, recent, body, form, sixel)
     }
     #[allow(clippy::too_many_arguments)] // Carries all immutable inputs for one terminal frame.
     fn draw_hybrid_with_context(
@@ -387,6 +426,11 @@ fn run_shell_loop<D: TerminalDriver>(
                 };
                 welcome_artwork.sync(target, imports.cover_controller_mut().cell_pixel_size())
             };
+            let report_stats = imports.report_stats();
+            let reports = crate::rendering::ReportContext {
+                diagnostics: Some(&diagnostic_snapshot),
+                stats: Some(&report_stats),
+            };
             let browser_frame = if imports_visible && imports.is_browser_screen() {
                 imports.shell_browser_frame(shell.main)
             } else {
@@ -431,36 +475,39 @@ fn run_shell_loop<D: TerminalDriver>(
                     }
                 });
                 let result = if let Some(frame) = &browser_frame {
-                    driver.draw_shell_browser_with_sixel(
+                    driver.draw_shell_browser_with_reports_and_sixel(
                         area,
                         &state,
                         &workspace,
                         preferences.recent_workspaces(),
                         frame,
+                        reports,
                         sixel_overlay,
                     )
                 } else if screen == crate::navigation::Screen::ImportEpub
                     && imports_visible
                     && !imports.editing()
                 {
-                    driver.draw_shell_import_epub(
+                    driver.draw_shell_import_epub_with_reports(
                         area,
                         &state,
                         &workspace,
                         preferences.recent_workspaces(),
                         &imports,
+                        reports,
                     )
                 } else {
                     let form = (imports_visible && controls_focused)
                         .then(|| imports.input_form())
                         .flatten();
-                    driver.draw_hybrid_with_context(
+                    driver.draw_hybrid_with_reports(
                         area,
                         &state,
                         &workspace,
                         preferences.recent_workspaces(),
                         body,
                         form.as_ref(),
+                        reports,
                         sixel_overlay,
                     )
                 };
@@ -564,10 +611,17 @@ fn run_shell_loop<D: TerminalDriver>(
                 if !state.terminal_size_supported() {
                     continue;
                 }
-                if state.help_open() {
-                    let _ = state
-                        .overlay_focus()
-                        .absorbs_mouse(area, mouse.column, mouse.row);
+                if let Some(top_overlay) = state.overlays().top() {
+                    if handle_overlay_mouse(
+                        top_overlay,
+                        area,
+                        &mut state,
+                        &mut workspace_form,
+                        mouse,
+                    ) {
+                        sync_preferences(&state, &mut preferences, &diagnostics);
+                        redraw_needed = true;
+                    }
                     continue;
                 }
                 if mouse.kind == MouseEventKind::Down(MouseButton::Left)
@@ -617,10 +671,29 @@ fn run_shell_loop<D: TerminalDriver>(
                                 mouse.column,
                                 mouse.row,
                             );
-                        if (form_preview || shell.main.contains((mouse.column, mouse.row).into()))
-                            && state.scroll_lines(down, 3)
-                        {
-                            redraw_needed = true;
+                        if form_preview || shell.main.contains((mouse.column, mouse.row).into()) {
+                            match state.current_screen() {
+                                crate::navigation::Screen::Diagnostics => {
+                                    state.scroll_diagnostics(down, 3);
+                                    let filtered_count = diagnostic_snapshot
+                                        .records
+                                        .iter()
+                                        .filter(|record| {
+                                            state.diagnostics_filter().matches(record.severity)
+                                        })
+                                        .count();
+                                    state.clamp_diagnostics_scroll(filtered_count);
+                                    redraw_needed = true;
+                                }
+                                crate::navigation::Screen::Help => {
+                                    state.scroll_help(down, 3);
+                                    redraw_needed = true;
+                                }
+                                _ if state.scroll_lines(down, 3) => {
+                                    redraw_needed = true;
+                                }
+                                _ => {}
+                            }
                         }
                     }
                     MouseEventKind::Down(MouseButton::Left) => {
@@ -789,6 +862,48 @@ fn run_shell_loop<D: TerminalDriver>(
                                 imports.open_picker();
                                 redraw_needed = true;
                             }
+                            crate::navigation::Screen::SettingsReportsAndHelp
+                                if shell.main.contains((mouse.column, mouse.row).into()) =>
+                            {
+                                match crate::rendering::settings_hit(
+                                    shell.main,
+                                    &state,
+                                    mouse.column,
+                                    mouse.row,
+                                ) {
+                                    Some(crate::rendering::SettingsHit::Category(cat)) => {
+                                        state.select_settings_category(cat);
+                                        redraw_needed = true;
+                                    }
+                                    Some(crate::rendering::SettingsHit::Option(cat, opt)) => {
+                                        state.select_settings_option(cat, opt);
+                                        sync_preferences(&state, &mut preferences, &diagnostics);
+                                        redraw_needed = true;
+                                    }
+                                    None => {}
+                                }
+                            }
+                            crate::navigation::Screen::Diagnostics
+                                if shell.main.contains((mouse.column, mouse.row).into()) =>
+                            {
+                                if let Some(crate::rendering::ReportsHit::Filter(filter)) =
+                                    crate::rendering::reports_hit(
+                                        shell.main,
+                                        &state,
+                                        mouse.column,
+                                        mouse.row,
+                                    )
+                                {
+                                    state.set_diagnostics_filter(filter);
+                                    redraw_needed = true;
+                                }
+                            }
+                            crate::navigation::Screen::Help
+                                if shell.main.contains((mouse.column, mouse.row).into()) =>
+                            {
+                                state.set_help_search_focused(mouse.row == shell.main.y + 1);
+                                redraw_needed = true;
+                            }
                             screen => {
                                 if let Some(group) = crate::rendering::topbar_hit(
                                     area,
@@ -807,8 +922,24 @@ fn run_shell_loop<D: TerminalDriver>(
                                     state.navigate_to(screen);
                                     workspace_form.route_left();
                                     redraw_needed = true;
-                                } else if shell.status.contains((mouse.column, mouse.row).into()) {
-                                    state.navigate_to(crate::navigation::Screen::Tasks);
+                                } else if let Some(hit) = crate::rendering::status_hit(
+                                    shell.status,
+                                    &state,
+                                    Some(&workspace),
+                                    reports,
+                                    mouse.column,
+                                    mouse.row,
+                                ) {
+                                    match hit {
+                                        crate::rendering::StatusHit::Tasks => {
+                                            state.navigate_to(crate::navigation::Screen::Tasks);
+                                        }
+                                        crate::rendering::StatusHit::Diagnostics => {
+                                            state.navigate_to(
+                                                crate::navigation::Screen::Diagnostics,
+                                            );
+                                        }
+                                    }
                                     redraw_needed = true;
                                 } else if matches!(
                                     screen,
@@ -877,8 +1008,22 @@ fn run_shell_loop<D: TerminalDriver>(
                 state.set_scroll_anchor_byte(0);
             }
             refresh_scroll_layout(&mut state, area, body);
+            if state.current_screen() == crate::navigation::Screen::Diagnostics {
+                let filtered_count = diagnostic_snapshot
+                    .records
+                    .iter()
+                    .filter(|record| state.diagnostics_filter().matches(record.severity))
+                    .count();
+                state.clamp_diagnostics_scroll(filtered_count);
+            }
             if state.current_screen() != screen_before_dispatch {
-                workspace_form.route_left();
+                if state.current_screen() == crate::navigation::Screen::WorkspaceForm
+                    && !workspace_form.is_active_form()
+                {
+                    workspace_form.start_open();
+                } else {
+                    workspace_form.route_left();
+                }
                 let offset = crate::rendering::scroll_offset_for_anchor(area, &state, None);
                 state.set_scroll_offset(offset);
             } else if state.scroll_offset() != scroll_offset_before_dispatch {
@@ -888,6 +1033,87 @@ fn run_shell_loop<D: TerminalDriver>(
             redraw_needed = true;
         }
     })
+}
+
+fn handle_overlay_mouse(
+    top: crate::overlay::OverlayKind,
+    area: Rect,
+    state: &mut AppState,
+    workspace_form: &mut WorkspaceForm,
+    mouse: &crossterm::event::MouseEvent,
+) -> bool {
+    let _ = state
+        .overlay_focus()
+        .absorbs_mouse(area, mouse.column, mouse.row);
+    match top {
+        crate::overlay::OverlayKind::CommandPalette => match mouse.kind {
+            MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
+                if matches!(
+                    crate::rendering::palette_hit(area, state, mouse.column, mouse.row),
+                    crate::rendering::PaletteHit::Backdrop
+                ) {
+                    return false;
+                }
+                state.move_palette_selection(mouse.kind == MouseEventKind::ScrollDown, 1);
+                true
+            }
+            MouseEventKind::Down(MouseButton::Left) => {
+                match crate::rendering::palette_hit(area, state, mouse.column, mouse.row) {
+                    crate::rendering::PaletteHit::Close => {
+                        state.close_command_palette();
+                        true
+                    }
+                    crate::rendering::PaletteHit::Row(idx) => {
+                        let matches = crate::palette::filter_commands(
+                            state.palette_query(),
+                            state.workspace_open(),
+                        );
+                        if let Some(entry) = matches.get(idx)
+                            && entry.enabled
+                        {
+                            state.select_palette_index(idx);
+                            crate::palette::apply_palette_command(state, entry.command.id);
+                            if state.current_screen() == crate::navigation::Screen::WorkspaceForm
+                                && !workspace_form.is_active_form()
+                            {
+                                workspace_form.start_open();
+                            }
+                            return true;
+                        }
+                        false
+                    }
+                    crate::rendering::PaletteHit::Input
+                    | crate::rendering::PaletteHit::Backdrop => false,
+                }
+            }
+            _ => false,
+        },
+        crate::overlay::OverlayKind::Help => match mouse.kind {
+            MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
+                if matches!(
+                    crate::rendering::help_overlay_hit(area, state, mouse.column, mouse.row),
+                    crate::rendering::HelpHit::Backdrop
+                ) {
+                    return false;
+                }
+                state.scroll_help(mouse.kind == MouseEventKind::ScrollDown, 2);
+                true
+            }
+            MouseEventKind::Down(MouseButton::Left) => {
+                if matches!(
+                    crate::rendering::help_overlay_hit(area, state, mouse.column, mouse.row),
+                    crate::rendering::HelpHit::Close
+                ) {
+                    state.close_help();
+                    true
+                } else {
+                    false
+                }
+            }
+            _ => false,
+        },
+        crate::overlay::OverlayKind::Modal => false,
+    }
 }
 
 fn sync_preferences(
@@ -1221,24 +1447,26 @@ impl CrosstermTerminal {
 }
 
 impl TerminalDriver for CrosstermTerminal {
-    fn draw_shell_browser_with_sixel(
+    fn draw_shell_browser_with_reports_and_sixel(
         &mut self,
         area: Rect,
         state: &AppState,
         workspace: &WorkspaceFormSnapshot,
         recent: &[std::path::PathBuf],
         frame: &crate::book_browser::BrowserFrame,
+        reports: crate::rendering::ReportContext<'_>,
         sixel: Option<frame::SixelOverlay<'_>>,
     ) -> io::Result<()> {
         let mut buffer = Buffer::empty(area);
         let shell = crate::rendering::shell_areas(area, state, workspace.has_workspace());
         let sidebar_full = shell.sidebar.width >= 24;
-        crate::rendering::render_hybrid_with_main(
+        crate::rendering::render_hybrid_with_main_and_reports(
             &mut buffer,
             area,
             state,
             Some(workspace),
             recent,
+            reports,
             |buf, main_area, tokens, symbols, no_color| {
                 frame.render_in_shell(
                     buf,
@@ -1255,6 +1483,50 @@ impl TerminalDriver for CrosstermTerminal {
             .draw_with_cursor_and_sixel(&mut io::stdout().lock(), &buffer, None, sixel)
     }
 
+    fn draw_shell_browser_with_sixel(
+        &mut self,
+        area: Rect,
+        state: &AppState,
+        workspace: &WorkspaceFormSnapshot,
+        recent: &[std::path::PathBuf],
+        frame: &crate::book_browser::BrowserFrame,
+        sixel: Option<frame::SixelOverlay<'_>>,
+    ) -> io::Result<()> {
+        self.draw_shell_browser_with_reports_and_sixel(
+            area,
+            state,
+            workspace,
+            recent,
+            frame,
+            crate::rendering::ReportContext::default(),
+            sixel,
+        )
+    }
+
+    fn draw_shell_import_epub_with_reports(
+        &mut self,
+        area: Rect,
+        state: &AppState,
+        workspace: &WorkspaceFormSnapshot,
+        recent: &[std::path::PathBuf],
+        imports: &ImportScreen,
+        reports: crate::rendering::ReportContext<'_>,
+    ) -> io::Result<()> {
+        let mut buffer = Buffer::empty(area);
+        crate::rendering::render_hybrid_with_main_and_reports(
+            &mut buffer,
+            area,
+            state,
+            Some(workspace),
+            recent,
+            reports,
+            |buf, main_area, tokens, symbols, no_color| {
+                imports.render_import_epub_in_shell(buf, main_area, tokens, symbols, no_color);
+            },
+        );
+        self.frame.draw(&mut io::stdout(), &buffer)
+    }
+
     fn draw_shell_import_epub(
         &mut self,
         area: Rect,
@@ -1263,18 +1535,14 @@ impl TerminalDriver for CrosstermTerminal {
         recent: &[std::path::PathBuf],
         imports: &ImportScreen,
     ) -> io::Result<()> {
-        let mut buffer = Buffer::empty(area);
-        crate::rendering::render_hybrid_with_main(
-            &mut buffer,
+        self.draw_shell_import_epub_with_reports(
             area,
             state,
-            Some(workspace),
+            workspace,
             recent,
-            |buf, main_area, tokens, symbols, no_color| {
-                imports.render_import_epub_in_shell(buf, main_area, tokens, symbols, no_color);
-            },
-        );
-        self.frame.draw(&mut io::stdout(), &buffer)
+            imports,
+            crate::rendering::ReportContext::default(),
+        )
     }
 
     #[cfg(windows)]
@@ -1394,6 +1662,34 @@ impl TerminalDriver for CrosstermTerminal {
             .draw_with_cursor(&mut io::stdout(), &buffer, caret)
     }
 
+    fn draw_hybrid_with_reports(
+        &mut self,
+        area: Rect,
+        state: &AppState,
+        workspace: &WorkspaceFormSnapshot,
+        recent: &[std::path::PathBuf],
+        body: Option<&str>,
+        form: Option<&crate::rendering::input_form::InputForm>,
+        reports: crate::rendering::ReportContext<'_>,
+        sixel: Option<frame::SixelOverlay<'_>>,
+    ) -> io::Result<()> {
+        let mut buffer = Buffer::empty(area);
+        let shell = crate::rendering::render_hybrid_with_reports(
+            &mut buffer,
+            area,
+            state,
+            Some(workspace),
+            recent,
+            body,
+            reports,
+        );
+        let caret = form.and_then(|form| {
+            crate::rendering::input_form::render_in_panel(&mut buffer, shell.main, state, form)
+        });
+        self.frame
+            .draw_with_cursor_and_sixel(&mut io::stdout().lock(), &buffer, caret, sixel)
+    }
+
     fn draw_hybrid_with_context(
         &mut self,
         area: Rect,
@@ -1404,20 +1700,16 @@ impl TerminalDriver for CrosstermTerminal {
         form: Option<&crate::rendering::input_form::InputForm>,
         sixel: Option<frame::SixelOverlay<'_>>,
     ) -> io::Result<()> {
-        let mut buffer = Buffer::empty(area);
-        let shell = crate::rendering::render_hybrid(
-            &mut buffer,
+        self.draw_hybrid_with_reports(
             area,
             state,
-            Some(workspace),
+            workspace,
             recent,
             body,
-        );
-        let caret = form.and_then(|form| {
-            crate::rendering::input_form::render_in_panel(&mut buffer, shell.main, state, form)
-        });
-        self.frame
-            .draw_with_cursor_and_sixel(&mut io::stdout().lock(), &buffer, caret, sixel)
+            form,
+            crate::rendering::ReportContext::default(),
+            sixel,
+        )
     }
 
     fn read_event(&mut self) -> io::Result<Event> {
@@ -2928,6 +3220,92 @@ mod tests {
             self.frames.borrow_mut().push(buffer_text(&buffer, area));
             Ok(())
         }
+        fn draw_shell_browser_with_reports_and_sixel(
+            &mut self,
+            area: Rect,
+            state: &AppState,
+            workspace: &WorkspaceFormSnapshot,
+            recent: &[std::path::PathBuf],
+            frame: &crate::book_browser::BrowserFrame,
+            reports: crate::rendering::ReportContext<'_>,
+            _sixel: Option<frame::SixelOverlay<'_>>,
+        ) -> io::Result<()> {
+            let mut buffer = Buffer::empty(area);
+            let shell = crate::rendering::shell_areas(area, state, workspace.has_workspace());
+            let sidebar_full = shell.sidebar.width >= 24;
+            crate::rendering::render_hybrid_with_main_and_reports(
+                &mut buffer,
+                area,
+                state,
+                Some(workspace),
+                recent,
+                reports,
+                |buf, main_area, tokens, symbols, no_color| {
+                    frame.render_in_shell(
+                        buf,
+                        main_area,
+                        state,
+                        tokens,
+                        symbols,
+                        no_color,
+                        sidebar_full,
+                    );
+                },
+            );
+            self.frames.borrow_mut().push(buffer_text(&buffer, area));
+            Ok(())
+        }
+        fn draw_shell_import_epub_with_reports(
+            &mut self,
+            area: Rect,
+            state: &AppState,
+            workspace: &WorkspaceFormSnapshot,
+            recent: &[std::path::PathBuf],
+            imports: &ImportScreen,
+            reports: crate::rendering::ReportContext<'_>,
+        ) -> io::Result<()> {
+            let mut buffer = Buffer::empty(area);
+            crate::rendering::render_hybrid_with_main_and_reports(
+                &mut buffer,
+                area,
+                state,
+                Some(workspace),
+                recent,
+                reports,
+                |buf, main_area, tokens, symbols, no_color| {
+                    imports.render_import_epub_in_shell(buf, main_area, tokens, symbols, no_color);
+                },
+            );
+            self.frames.borrow_mut().push(buffer_text(&buffer, area));
+            Ok(())
+        }
+        fn draw_hybrid_with_reports(
+            &mut self,
+            area: Rect,
+            state: &AppState,
+            workspace: &WorkspaceFormSnapshot,
+            recent: &[std::path::PathBuf],
+            body: Option<&str>,
+            form: Option<&crate::rendering::input_form::InputForm>,
+            reports: crate::rendering::ReportContext<'_>,
+            _sixel: Option<frame::SixelOverlay<'_>>,
+        ) -> io::Result<()> {
+            let mut buffer = Buffer::empty(area);
+            let shell = crate::rendering::render_hybrid_with_reports(
+                &mut buffer,
+                area,
+                state,
+                Some(workspace),
+                recent,
+                body,
+                reports,
+            );
+            if let Some(form) = form {
+                crate::rendering::input_form::render_in_panel(&mut buffer, shell.main, state, form);
+            }
+            self.frames.borrow_mut().push(buffer_text(&buffer, area));
+            Ok(())
+        }
         fn draw_hybrid_with_context(
             &mut self,
             area: Rect,
@@ -4352,6 +4730,153 @@ mod tests {
                 && last_populated.contains("◆ Tập và chương")
                 && last_populated.contains("┌Mục lục"),
             "Pressing Esc in ImagesAndExport viewer must navigate to VolumesAndChapters with Sidebar restored:\n{last_populated}"
+        );
+    }
+
+    #[test]
+    fn tc27_terminal_shell_palette_settings_reports_help_and_mouse_isolation() {
+        let ws = Arc::new(HybridMockWorkspace {
+            picker_result: Mutex::new(None),
+            fail_bad: false,
+        });
+        let vols = Arc::new(RichHeroVolumes {
+            choose_calls: std::sync::atomic::AtomicUsize::new(0),
+        });
+        let diagnostics = DiagnosticStore::default();
+        diagnostics.record(
+            DiagnosticSeverity::Warn,
+            DiagnosticComponent::Tui,
+            DiagnosticEvent::ConfigurationFailed,
+        );
+        diagnostics.record(
+            DiagnosticSeverity::Info,
+            DiagnosticComponent::Application,
+            DiagnosticEvent::ArgumentsInvalid,
+        );
+
+        let (state, workspace_form, imports) = seed_loaded_workspace_loop(
+            ws,
+            Some(vols),
+            None,
+            crate::navigation::Screen::VolumesAndChapters,
+        );
+        // Flow:
+        // 1. Ctrl+P -> open Command Palette
+        // 2. Click outside Palette backdrop (0, 0) -> MUST NOT trigger background controls
+        // 3. Type "cai dat" + Enter -> opens Settings 2-column screen
+        // 4. Click Theme B (Sakura Dream) directly on details column -> theme changes immediately
+        // 5. Click StatusBar diagnostics ("▲ 1 (Ctrl+D)") at bottom -> opens Reports & Diagnostics
+        // 6. Press F1 -> Help overlay, filter "F2", Esc closes Help
+        // 7. Ctrl+C -> clean shutdown
+        let events = vec![
+            None,
+            Some(key(KeyCode::Char('p'), KeyModifiers::CONTROL)),
+            Some(mouse_click(0, 0)),
+            Some(key(KeyCode::Char('c'), KeyModifiers::NONE)),
+            Some(key(KeyCode::Char('a'), KeyModifiers::NONE)),
+            Some(key(KeyCode::Char('i'), KeyModifiers::NONE)),
+            Some(key(KeyCode::Char(' '), KeyModifiers::NONE)),
+            Some(key(KeyCode::Char('d'), KeyModifiers::NONE)),
+            Some(key(KeyCode::Char('a'), KeyModifiers::NONE)),
+            Some(key(KeyCode::Char('t'), KeyModifiers::NONE)),
+            Some(key(KeyCode::Enter, KeyModifiers::NONE)),
+            Some(mouse_click(62, 7)),
+            Some(key(KeyCode::Char('d'), KeyModifiers::CONTROL)),
+            Some(key(KeyCode::F(1), KeyModifiers::NONE)),
+            Some(key(KeyCode::Char('F'), KeyModifiers::SHIFT)),
+            Some(key(KeyCode::Char('2'), KeyModifiers::NONE)),
+            Some(key(KeyCode::Esc, KeyModifiers::NONE)),
+            Some(key(KeyCode::Char('c'), KeyModifiers::CONTROL)),
+        ];
+        let driver = HybridTestDriver::new(120, 40, events);
+        let frames = driver.frames.clone();
+        assert!(
+            run_shell_loop(
+                driver,
+                state,
+                workspace_form,
+                imports,
+                UiPreferences::default(),
+                diagnostics,
+            )
+            .is_ok()
+        );
+        let all = frames.borrow();
+        assert!(
+            all.iter()
+                .any(|f| f.contains("⌘ COMMAND PALETTE") && f.contains("Tìm: cai dat_")),
+            "Command Palette must filter with Vietnamese/ASCII folding"
+        );
+        assert!(
+            all.iter()
+                .any(|f| f.contains("DANH MỤC CÀI ĐẶT") && f.contains("AI Provider & Budget")),
+            "Settings must render 2-column 4-category layout"
+        );
+        assert!(
+            all.iter().any(|f| f.contains("● Theme B — Sakura Dream")),
+            "Clicking Sakura Dream option must immediately activate Theme B"
+        );
+        assert!(
+            all.iter().any(|f| f.contains("Chẩn đoán")
+                && f.contains("tui.config_failed")
+                && f.contains("Tập: 2")),
+            "Reports/Diagnostics must display real DiagnosticStore events and Phase 02 volume counts"
+        );
+        assert!(
+            all.iter()
+                .any(|f| f.contains("Tìm (/): F2_") && f.contains("Thao tác khác")),
+            "Help overlay must filter live and show F2 Thao tác khác"
+        );
+    }
+
+    #[test]
+    fn tc28_terminal_shell_v04_round_trip_preserves_state_across_resizes() {
+        let ws = Arc::new(HybridMockWorkspace {
+            picker_result: Mutex::new(None),
+            fail_bad: false,
+        });
+        let vols = Arc::new(RichHeroVolumes {
+            choose_calls: std::sync::atomic::AtomicUsize::new(0),
+        });
+        let (state, workspace_form, imports) =
+            seed_loaded_workspace_loop(ws, Some(vols), None, crate::navigation::Screen::Overview);
+        // Visit Volume Hero -> Settings (F10) -> Reports (Ctrl+D) -> Shrink 72x20 -> Restore 100x30 -> Esc back -> Palette Ctrl+P -> Library
+        let events = vec![
+            None,
+            Some(key(KeyCode::F(10), KeyModifiers::NONE)),
+            Some(key(KeyCode::Char('d'), KeyModifiers::CONTROL)),
+            Some(Event::Resize(72, 20)),
+            Some(Event::Resize(100, 30)),
+            Some(key(KeyCode::Char('p'), KeyModifiers::CONTROL)),
+            Some(key(KeyCode::Char('t'), KeyModifiers::NONE)),
+            Some(key(KeyCode::Char('a'), KeyModifiers::NONE)),
+            Some(key(KeyCode::Char('p'), KeyModifiers::NONE)),
+            Some(key(KeyCode::Enter, KeyModifiers::NONE)),
+            None,
+            Some(key(KeyCode::Char('c'), KeyModifiers::CONTROL)),
+        ];
+        let driver = HybridTestDriver::new(120, 40, events);
+        let frames = driver.frames.clone();
+        assert!(
+            run_shell_loop(
+                driver,
+                state,
+                workspace_form,
+                imports,
+                UiPreferences::default(),
+                DiagnosticStore::default(),
+            )
+            .is_ok()
+        );
+        let all = frames.borrow();
+        assert!(
+            all.iter().any(|f| f.contains("Terminal 72×20 quá nhỏ")),
+            "72x20 resize must trigger undersized guard"
+        );
+        let last = all.last().unwrap();
+        assert!(
+            last.contains("Tap 01") && last.contains("Chuong 1"),
+            "After resize round-trip and Command Palette return to Library, loaded EPUB volume must remain intact:\n{last}"
         );
     }
 }

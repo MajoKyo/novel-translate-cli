@@ -13,6 +13,7 @@ mod import_commands;
 mod input;
 mod navigation;
 mod overlay;
+mod palette;
 mod rendering;
 mod screens;
 mod state;

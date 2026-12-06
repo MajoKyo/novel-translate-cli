@@ -1,7 +1,67 @@
 use crate::companion::{CompanionEvent, CompanionMode, ShaulaCompanion};
+use crate::diagnostics::DiagnosticFilter;
 use crate::navigation::{Screen, TopbarGroup};
 use crate::overlay::{FocusScope, OverlayKind, OverlayStack};
 use crate::theme::{SymbolMode, ThemeId};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct FixedQuery<const N: usize> {
+    bytes: [u8; N],
+    len: u8,
+}
+
+impl<const N: usize> FixedQuery<N> {
+    pub(crate) const fn new() -> Self {
+        Self {
+            bytes: [0; N],
+            len: 0,
+        }
+    }
+
+    pub(crate) fn as_str(&self) -> &str {
+        std::str::from_utf8(&self.bytes[..usize::from(self.len)]).unwrap_or("")
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.len = 0;
+    }
+
+    pub(crate) fn push(&mut self, ch: char) -> bool {
+        if ch.is_control() {
+            return false;
+        }
+        let mut encoded = [0u8; 4];
+        let slice = ch.encode_utf8(&mut encoded).as_bytes();
+        let current = usize::from(self.len);
+        if current + slice.len() > N || current + slice.len() > usize::from(u8::MAX) {
+            return false;
+        }
+        self.bytes[current..current + slice.len()].copy_from_slice(slice);
+        self.len = (current + slice.len()) as u8;
+        true
+    }
+
+    pub(crate) fn pop(&mut self) -> bool {
+        let current = usize::from(self.len);
+        if current == 0 {
+            return false;
+        }
+        let text = std::str::from_utf8(&self.bytes[..current]).unwrap_or("");
+        if let Some((last_idx, _)) = text.char_indices().next_back() {
+            self.len = last_idx as u8;
+            true
+        } else {
+            self.len = 0;
+            false
+        }
+    }
+}
+
+impl<const N: usize> Default for FixedQuery<N> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 pub(crate) const MIN_TERMINAL_COLUMNS: u16 = 80;
 pub(crate) const MIN_TERMINAL_ROWS: u16 = 24;
@@ -57,7 +117,16 @@ pub(crate) struct AppState {
     theme: ThemeId,
     symbol_mode: SymbolMode,
     companion: ShaulaCompanion,
+    settings_category: u8,
     settings_selection: u8,
+    settings_options_focused: bool,
+    diagnostics_filter: DiagnosticFilter,
+    diagnostics_scroll: usize,
+    help_query: FixedQuery<160>,
+    help_scroll: usize,
+    help_search_focused: bool,
+    palette_query: FixedQuery<160>,
+    palette_selected: usize,
     text_input_active: bool,
     overlays: OverlayStack,
     overlay_focus: FocusScope,
@@ -91,7 +160,16 @@ impl AppState {
             theme: ThemeId::StarlightLibrary,
             symbol_mode: SymbolMode::Unicode,
             companion: ShaulaCompanion::new(CompanionMode::Compact),
+            settings_category: 0,
             settings_selection: 0,
+            settings_options_focused: false,
+            diagnostics_filter: DiagnosticFilter::All,
+            diagnostics_scroll: 0,
+            help_query: FixedQuery::new(),
+            help_scroll: 0,
+            help_search_focused: false,
+            palette_query: FixedQuery::new(),
+            palette_selected: 0,
             text_input_active: false,
             overlays: OverlayStack::new(),
             overlay_focus: FocusScope::new(2),
@@ -168,12 +246,58 @@ impl AppState {
         }
     }
 
+    pub(crate) const fn settings_category(self) -> usize {
+        self.settings_category as usize
+    }
+
     pub(crate) const fn settings_selection(self) -> usize {
         self.settings_selection as usize
     }
 
+    pub(crate) const fn settings_options_focused(self) -> bool {
+        self.settings_options_focused
+    }
+
+    pub(crate) const fn diagnostics_filter(self) -> DiagnosticFilter {
+        self.diagnostics_filter
+    }
+
+    pub(crate) const fn diagnostics_scroll(self) -> usize {
+        self.diagnostics_scroll
+    }
+
+    pub(crate) fn help_query(&self) -> &str {
+        self.help_query.as_str()
+    }
+
+    pub(crate) const fn help_scroll(self) -> usize {
+        self.help_scroll
+    }
+
+    pub(crate) const fn help_search_focused(self) -> bool {
+        self.help_search_focused
+    }
+
+    pub(crate) fn palette_query(&self) -> &str {
+        self.palette_query.as_str()
+    }
+
+    pub(crate) const fn palette_selected(self) -> usize {
+        self.palette_selected
+    }
+
+    #[cfg(test)]
+    pub(crate) const fn command_palette_open(self) -> bool {
+        matches!(self.overlays.top(), Some(OverlayKind::CommandPalette))
+    }
+
     pub(crate) const fn text_input_active(self) -> bool {
         self.text_input_active
+            || matches!(
+                self.overlays.top(),
+                Some(OverlayKind::CommandPalette | OverlayKind::Help)
+            )
+            || (matches!(self.current_screen, Screen::Help) && self.help_search_focused)
     }
 
     pub(crate) const fn overlays(self) -> OverlayStack {
@@ -285,17 +409,139 @@ impl AppState {
 
     pub(crate) fn open_help(&mut self) {
         self.help_open = true;
+        self.help_query.clear();
+        self.help_scroll = 0;
         if self.overlays.top() != Some(OverlayKind::Help) {
             let _ = self.overlays.push(OverlayKind::Help);
         }
-        self.overlay_focus.set_controls(2);
+        self.overlay_focus.set_controls(3);
     }
 
     pub(crate) fn close_help(&mut self) {
         self.help_open = false;
+        self.help_search_focused = false;
         if self.overlays.top() == Some(OverlayKind::Help) {
             let _ = self.overlays.pop();
         }
+    }
+
+    pub(crate) fn open_command_palette(&mut self) {
+        self.palette_query.clear();
+        let initial = crate::palette::filter_commands("", self.workspace_open);
+        self.palette_selected = crate::palette::first_enabled_index(&initial).unwrap_or(0);
+        if self.overlays.top() != Some(OverlayKind::CommandPalette) {
+            let _ = self.overlays.push(OverlayKind::CommandPalette);
+        }
+        self.overlay_focus.set_controls(3);
+    }
+
+    pub(crate) fn close_command_palette(&mut self) {
+        if self.overlays.top() == Some(OverlayKind::CommandPalette) {
+            let _ = self.overlays.pop();
+        }
+    }
+
+    pub(crate) fn push_palette_char(&mut self, ch: char) -> bool {
+        if self.palette_query.push(ch) {
+            let matches =
+                crate::palette::filter_commands(self.palette_query.as_str(), self.workspace_open);
+            self.palette_selected = crate::palette::first_enabled_index(&matches).unwrap_or(0);
+            true
+        } else {
+            false
+        }
+    }
+
+    pub(crate) fn pop_palette_char(&mut self) -> bool {
+        if self.palette_query.pop() {
+            let matches =
+                crate::palette::filter_commands(self.palette_query.as_str(), self.workspace_open);
+            self.palette_selected = crate::palette::first_enabled_index(&matches).unwrap_or(0);
+            true
+        } else {
+            false
+        }
+    }
+
+    pub(crate) fn move_palette_selection(&mut self, down: bool, step: usize) {
+        let matches =
+            crate::palette::filter_commands(self.palette_query.as_str(), self.workspace_open);
+        for _ in 0..step.max(1) {
+            self.palette_selected =
+                crate::palette::next_enabled_index(&matches, self.palette_selected, down);
+        }
+    }
+
+    pub(crate) fn select_palette_index(&mut self, index: usize) {
+        self.palette_selected = index;
+    }
+
+    pub(crate) fn push_help_char(&mut self, ch: char) -> bool {
+        if self.help_query.push(ch) {
+            self.help_scroll = 0;
+            true
+        } else {
+            false
+        }
+    }
+
+    pub(crate) fn pop_help_char(&mut self) -> bool {
+        if self.help_query.pop() {
+            self.help_scroll = 0;
+            true
+        } else {
+            false
+        }
+    }
+
+    pub(crate) fn clear_help_query(&mut self) {
+        self.help_query.clear();
+        self.help_scroll = 0;
+    }
+
+    pub(crate) fn scroll_help(&mut self, down: bool, lines: usize) {
+        let max_scroll =
+            crate::screens::filter_shortcuts(self.help_query.as_str(), self.current_screen)
+                .len()
+                .saturating_sub(1);
+        self.help_scroll = if down {
+            self.help_scroll.saturating_add(lines).min(max_scroll)
+        } else {
+            self.help_scroll.saturating_sub(lines).min(max_scroll)
+        };
+    }
+
+    pub(crate) fn set_help_search_focused(&mut self, focused: bool) {
+        self.help_search_focused = focused;
+    }
+
+    pub(crate) fn cycle_diagnostics_filter(&mut self, forward: bool) {
+        self.diagnostics_filter = self.diagnostics_filter.next(forward);
+        self.diagnostics_scroll = 0;
+    }
+
+    pub(crate) fn set_diagnostics_filter(&mut self, filter: DiagnosticFilter) {
+        self.diagnostics_filter = filter;
+        self.diagnostics_scroll = 0;
+    }
+
+    pub(crate) fn scroll_diagnostics(&mut self, down: bool, lines: usize) {
+        let max_scroll = crate::diagnostics::DIAGNOSTIC_CAPACITY.saturating_sub(1);
+        self.diagnostics_scroll = if down {
+            self.diagnostics_scroll
+                .saturating_add(lines)
+                .min(max_scroll)
+        } else {
+            self.diagnostics_scroll
+                .saturating_sub(lines)
+                .min(max_scroll)
+        };
+    }
+
+    pub(crate) fn clamp_diagnostics_scroll(&mut self, filtered_count: usize) {
+        self.diagnostics_scroll = self
+            .diagnostics_scroll
+            .min(filtered_count.saturating_sub(1));
     }
 
     pub(crate) fn cycle_overlay_focus(&mut self, reverse: bool) {
@@ -485,28 +731,98 @@ impl AppState {
     }
 
     pub(crate) fn change_settings_selection(&mut self, down: bool) {
-        self.settings_selection = if down {
-            (self.settings_selection + 1) % 4
+        if self.settings_options_focused {
+            let count = settings_option_count(self.settings_category);
+            if count > 0 {
+                self.settings_selection = if down {
+                    (self.settings_selection + 1) % count
+                } else {
+                    (self.settings_selection + count - 1) % count
+                };
+            }
         } else {
-            self.settings_selection.wrapping_add(3) % 4
-        };
+            self.settings_category = if down {
+                (self.settings_category + 1) % 4
+            } else {
+                (self.settings_category + 3) % 4
+            };
+            self.settings_selection = default_settings_option(self);
+        }
+    }
+
+    pub(crate) fn enter_settings_pane(&mut self, into_options: bool) {
+        if into_options && settings_option_count(self.settings_category) > 0 {
+            self.settings_options_focused = true;
+            self.settings_selection = self
+                .settings_selection
+                .min(settings_option_count(self.settings_category) - 1);
+        } else {
+            self.settings_options_focused = false;
+        }
+    }
+
+    pub(crate) fn select_settings_category(&mut self, category: u8) {
+        self.settings_category = category.min(3);
+        self.settings_options_focused = false;
+        self.settings_selection = default_settings_option(self);
+    }
+
+    pub(crate) fn select_settings_option(&mut self, category: u8, option: u8) {
+        self.settings_category = category.min(3);
+        let count = settings_option_count(self.settings_category);
+        if count > 0 {
+            self.settings_selection = option.min(count - 1);
+            self.settings_options_focused = true;
+            self.activate_settings_option();
+        }
+    }
+
+    pub(crate) fn activate_settings_option(&mut self) {
+        match self.settings_category {
+            0 => match self.settings_selection {
+                0 => self.theme = ThemeId::StarlightLibrary,
+                1 => self.theme = ThemeId::SakuraDream,
+                2 => self.theme = ThemeId::MoonlightArchive,
+                3 => self.toggle_symbol_mode(),
+                _ => {}
+            },
+            1 => match self.settings_selection {
+                0 => self.companion.set_mode(CompanionMode::Expanded),
+                1 => self.companion.set_mode(CompanionMode::Compact),
+                2 => self.companion.set_mode(CompanionMode::EventOnly),
+                3 => self.companion.set_mode(CompanionMode::Hidden),
+                _ => {}
+            },
+            _ => {}
+        }
     }
 
     pub(crate) fn change_settings_value(&mut self, forward: bool) {
-        match self.settings_selection {
+        if self.settings_options_focused {
+            if !forward {
+                self.settings_options_focused = false;
+            } else {
+                self.activate_settings_option();
+            }
+            return;
+        }
+        match self.settings_category {
             0 => {
                 self.theme = if forward {
                     self.theme.next()
                 } else {
                     self.theme.previous()
-                }
+                };
+                self.settings_selection = default_settings_option(self);
             }
-            1 => self.companion.set_mode(if forward {
-                self.companion.mode().next()
-            } else {
-                self.companion.mode().previous()
-            }),
-            2 => self.toggle_symbol_mode(),
+            1 => {
+                self.companion.set_mode(if forward {
+                    self.companion.mode().next()
+                } else {
+                    self.companion.mode().previous()
+                });
+                self.settings_selection = default_settings_option(self);
+            }
             _ => {}
         }
     }
@@ -597,6 +913,30 @@ impl AppState {
     fn set_shell_focus_main(&mut self) {
         self.shell_focus = ShellFocus::Main;
         self.focus_region = FocusRegion::Workspace;
+    }
+}
+
+const fn settings_option_count(category: u8) -> u8 {
+    match category {
+        0 | 1 => 4,
+        _ => 0,
+    }
+}
+
+const fn default_settings_option(state: &AppState) -> u8 {
+    match state.settings_category {
+        0 => match state.theme {
+            ThemeId::StarlightLibrary => 0,
+            ThemeId::SakuraDream => 1,
+            ThemeId::MoonlightArchive => 2,
+        },
+        1 => match state.companion.mode() {
+            CompanionMode::Expanded => 0,
+            CompanionMode::Compact => 1,
+            CompanionMode::EventOnly => 2,
+            CompanionMode::Hidden => 3,
+        },
+        _ => 0,
     }
 }
 
