@@ -3202,6 +3202,36 @@ mod tests {
         (state, workspace_form, imports)
     }
 
+    fn wait_imports_ready(imports: &mut ImportScreen) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let mut ready_polls = 0usize;
+        while std::time::Instant::now() < deadline {
+            if imports.poll().0 {
+                ready_polls += 1;
+                if ready_polls >= 2 {
+                    return;
+                }
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!(
+            "timed out waiting for mock Catalog + Outline reads (got {ready_polls} ready polls)"
+        );
+    }
+
+    fn seed_loaded_workspace_loop(
+        ws_commands: Arc<dyn WorkspaceCommands>,
+        volumes: Option<Arc<dyn VolumeCommands>>,
+        images: Option<Arc<dyn crate::image_actions::ImageCommands>>,
+        screen: crate::navigation::Screen,
+    ) -> (AppState, WorkspaceForm, ImportScreen) {
+        let (state, workspace_form, mut imports) =
+            seed_open_workspace_loop(ws_commands, volumes, images, screen);
+        imports.set_screen(screen);
+        wait_imports_ready(&mut imports);
+        (state, workspace_form, imports)
+    }
+
     #[test]
     fn tc24_b05_switching_workspace_via_picker_or_error_stays_on_workspace_form() {
         let ws_picker = Arc::new(HybridMockWorkspace {
@@ -3747,7 +3777,7 @@ mod tests {
         let vols = Arc::new(RichHeroVolumes {
             choose_calls: std::sync::atomic::AtomicUsize::new(0),
         });
-        let (mut state, workspace_form, imports) = seed_open_workspace_loop(
+        let (mut state, workspace_form, imports) = seed_loaded_workspace_loop(
             ws,
             Some(vols.clone()),
             None,
@@ -3760,10 +3790,13 @@ mod tests {
             30,
             vec![
                 None,
-                None,
                 Some(key(KeyCode::Char('b'), KeyModifiers::CONTROL)),
                 // Click Volume Switcher pill "Tap 02" on row y=3 (header=0, topbar=1, companion=2, pills=3)
                 Some(mouse_click(11, 3)),
+                None,
+                None,
+                None,
+                None,
                 None,
                 None,
                 // Enter chapter search '/', type '2' and 'c' (both would trigger topbar/workspace if not guarded!)
@@ -3898,7 +3931,7 @@ mod tests {
         let imgs = Arc::new(HybridMockImages {
             reveals: std::sync::atomic::AtomicUsize::new(0),
         });
-        let (state, workspace_form, imports) = seed_open_workspace_loop(
+        let (state, workspace_form, imports) = seed_loaded_workspace_loop(
             ws,
             Some(vols),
             Some(imgs.clone()),
@@ -3908,7 +3941,6 @@ mod tests {
             120,
             40,
             vec![
-                None,
                 None,
                 // Open Quiet Image Viewer via 'A' (Gallery [Ảnh toàn tập (2)]) -> Enter first image
                 Some(key(KeyCode::Char('a'), KeyModifiers::NONE)),
@@ -3982,7 +4014,7 @@ mod tests {
         let imgs = Arc::new(HybridMockImages {
             reveals: std::sync::atomic::AtomicUsize::new(0),
         });
-        let (state, workspace_form, imports) = seed_open_workspace_loop(
+        let (state, workspace_form, imports) = seed_loaded_workspace_loop(
             ws,
             Some(vols),
             Some(imgs),
@@ -3992,7 +4024,6 @@ mod tests {
             120,
             40,
             vec![
-                None,
                 None,
                 // Click second image entry "scene1.png" on left pane (y = header(1)+topbar(1)+companion(1)+4 = 7, x = 4)
                 Some(mouse_click(4, 7)),
@@ -4043,23 +4074,8 @@ mod tests {
             choose_calls: std::sync::atomic::AtomicUsize::new(0),
         });
         let (mut state, _workspace_form, mut imports) =
-            seed_open_workspace_loop(ws, Some(vols), None, crate::navigation::Screen::Overview);
+            seed_loaded_workspace_loop(ws, Some(vols), None, crate::navigation::Screen::Overview);
         state.set_terminal_size(80, 24);
-        imports.set_screen(crate::navigation::Screen::Overview);
-
-        // Drain Catalog + Outline threads deterministically.
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-        let mut ready_polls = 0usize;
-        while std::time::Instant::now() < deadline {
-            if imports.poll().0 {
-                ready_polls += 1;
-                if ready_polls >= 2 {
-                    break;
-                }
-            }
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        assert!(ready_polls >= 2);
 
         let area = Rect::new(0, 0, 80, 24);
         state.set_volume_hero_root(imports.is_hero_root());
@@ -4134,7 +4150,7 @@ mod tests {
             choose_calls: std::sync::atomic::AtomicUsize::new(0),
         });
         let (mut state, workspace_form, imports) =
-            seed_open_workspace_loop(ws, Some(vols), None, crate::navigation::Screen::Overview);
+            seed_loaded_workspace_loop(ws, Some(vols), None, crate::navigation::Screen::Overview);
         state.set_terminal_size(100, 30);
         // No Ctrl+B pressed: 100x30 shows 5ch icon rail, so Volume Switcher pills MUST be visible.
         // Sidebar occupies x=0..5 -> main_area.x = 5 -> " Tap 01 " at x=5..13, gap x=13, " Tap 02 " at x=14..22 on y=3.
@@ -4143,8 +4159,11 @@ mod tests {
             30,
             vec![
                 None,
-                None,
                 Some(mouse_click(16, 3)),
+                None,
+                None,
+                None,
+                None,
                 None,
                 None,
                 Some(key(KeyCode::Char('c'), KeyModifiers::CONTROL)),
@@ -4187,13 +4206,12 @@ mod tests {
             choose_calls: std::sync::atomic::AtomicUsize::new(0),
         });
         let (mut state, workspace_form, imports) =
-            seed_open_workspace_loop(ws, Some(vols), None, crate::navigation::Screen::Overview);
+            seed_loaded_workspace_loop(ws, Some(vols), None, crate::navigation::Screen::Overview);
         state.set_terminal_size(80, 24);
         let driver = HybridTestDriver::new(
             80,
             24,
             vec![
-                None,
                 None,
                 Some(key(KeyCode::Char('c'), KeyModifiers::NONE)),
                 Some(key(KeyCode::Enter, KeyModifiers::NONE)),
@@ -4227,15 +4245,11 @@ mod tests {
             choose_calls: std::sync::atomic::AtomicUsize::new(0),
         });
         let (state2, workspace_form2, imports2) =
-            seed_open_workspace_loop(ws2, Some(vols2), None, crate::navigation::Screen::Overview);
+            seed_loaded_workspace_loop(ws2, Some(vols2), None, crate::navigation::Screen::Overview);
         let driver2 = HybridTestDriver::new(
             120,
             40,
-            vec![
-                None,
-                None,
-                Some(key(KeyCode::Char('c'), KeyModifiers::CONTROL)),
-            ],
+            vec![None, Some(key(KeyCode::Char('c'), KeyModifiers::CONTROL))],
         );
         let frames_120 = driver2.frames.clone();
         assert!(
@@ -4305,7 +4319,7 @@ mod tests {
         let vols2 = Arc::new(RichHeroVolumes {
             choose_calls: std::sync::atomic::AtomicUsize::new(0),
         });
-        let (state2, workspace_form2, imports2) = seed_open_workspace_loop(
+        let (state2, workspace_form2, imports2) = seed_loaded_workspace_loop(
             ws2,
             Some(vols2),
             None,
@@ -4315,7 +4329,6 @@ mod tests {
             120,
             40,
             vec![
-                None,
                 None,
                 Some(key(KeyCode::Esc, KeyModifiers::NONE)),
                 Some(key(KeyCode::Char('c'), KeyModifiers::CONTROL)),
