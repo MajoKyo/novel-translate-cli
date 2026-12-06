@@ -14,7 +14,9 @@ use nt_application::volume_import::VolumeId;
 use std::collections::HashSet;
 use std::sync::Arc;
 
-pub(crate) use render::{BrowserFrame, cover_viewport};
+#[cfg(test)]
+pub(crate) use render::cover_viewport;
+pub(crate) use render::{BrowserFrame, ascii_safe};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Request {
@@ -51,6 +53,9 @@ pub(crate) enum Effect {
     LeaveFocus,
     Help,
     ShiftVolume(bool),
+    SelectVolume(VolumeId),
+    GoLibrary,
+    GoExport,
     Shutdown,
     Image(ImageSelection, ImageAction),
 }
@@ -135,10 +140,17 @@ pub(crate) enum Action {
     Next,
     Previous,
     Import,
+    #[cfg_attr(not(test), allow(dead_code))]
     Exit,
+    #[cfg_attr(not(test), allow(dead_code))]
     Help,
     PreviousVolume,
     NextVolume,
+    SelectVolume(VolumeId),
+    GoLibrary,
+    GoExport,
+    ToggleChapterSearch,
+    ClearChapterSearch,
     Select(usize),
     Activate(usize),
     ImageAction(ImageAction),
@@ -163,7 +175,12 @@ pub(crate) struct Browser {
     catalog_ready: bool,
     width: u16,
     area_width: u16,
+    in_shell: bool,
+    sidebar_full: bool,
+    chapter_query: String,
+    chapter_search_active: bool,
     pub volume_count: usize,
+    pub volumes: Vec<(VolumeId, String, bool)>,
     pub title: String,
     pub notice: String,
     pub status: String,
@@ -231,6 +248,49 @@ impl Browser {
             .is_some()
     }
 
+    pub(crate) fn searching(&self) -> bool {
+        self.chapter_search_active
+    }
+
+    pub(crate) fn set_shell_context(&mut self, in_shell: bool, sidebar_full: bool) {
+        self.in_shell = in_shell;
+        self.sidebar_full = sidebar_full;
+    }
+
+    pub(crate) fn is_hero_root(&self) -> bool {
+        self.viewer_frame().is_none() && matches!(self.place.mode, Mode::Tree | Mode::Entry(_))
+    }
+
+    pub(crate) fn is_viewer_active(&self) -> bool {
+        self.viewer_frame().is_some()
+    }
+
+    pub(crate) fn open_image_viewer_if_ready(&mut self) -> Effect {
+        if self.viewer_frame().is_some() {
+            return Effect::None;
+        }
+        let Some(catalog) = &self.image_catalog else {
+            return Effect::None;
+        };
+        let Some(first) = catalog
+            .cover
+            .or_else(|| catalog.entries.first().map(|entry| entry.key))
+        else {
+            return Effect::None;
+        };
+        self.action(Action::CatalogImage(first))
+    }
+
+    pub(crate) fn clear_viewer_mode(&mut self) {
+        while self.viewer_frame().is_some() {
+            if self.back.is_empty() {
+                self.place.mode = Mode::Tree;
+                break;
+            }
+            self.place = self.back.pop().unwrap_or_default();
+        }
+    }
+
     fn viewer_frame(&self) -> Option<crate::image_viewer::ViewerFrame> {
         let catalog = self
             .image_catalog
@@ -245,6 +305,19 @@ impl Browser {
             _ => return None,
         };
         let resource = catalog.entries.get(index)?.clone();
+        let entries = catalog
+            .entries
+            .iter()
+            .map(|entry| {
+                let is_cover = catalog.cover == Some(entry.key);
+                let label = if is_cover {
+                    format!("Ảnh bìa ({})", entry.name)
+                } else {
+                    entry.name.clone()
+                };
+                (entry.key, label, is_cover)
+            })
+            .collect();
         let mut status = self
             .cover_status
             .replace("Bìa:", "Ảnh:")
@@ -256,6 +329,7 @@ impl Browser {
             index,
             total: catalog.entries.len(),
             resource,
+            entries,
             occurrence: self.place.image_use,
             status,
             notice: self.status.clone(),
@@ -268,6 +342,25 @@ impl Browser {
         Some(frame.resource.resolution(self.context()?))
     }
 
+    pub(crate) fn image_viewport_in_shell(
+        &self,
+        main_area: ratatui::layout::Rect,
+        sidebar_full: bool,
+    ) -> Option<crate::cover_images::ViewportRect> {
+        if self.viewer_frame().is_some() {
+            crate::image_viewer::shell_viewport(main_area)
+        } else {
+            render::shell_cover_viewport(
+                main_area,
+                self.context().is_some(),
+                self.place.mode,
+                self.volumes.len(),
+                sidebar_full,
+            )
+        }
+    }
+
+    #[cfg(test)]
     pub(crate) fn image_viewport(
         &self,
         area: ratatui::layout::Rect,
@@ -275,11 +368,7 @@ impl Browser {
         if self.viewer_frame().is_some() {
             crate::image_viewer::viewport(area)
         } else {
-            cover_viewport(
-                area,
-                self.context().is_some(),
-                self.effective_mode(area.width),
-            )
+            render::cover_viewport(area, self.context().is_some(), self.place.mode)
         }
     }
 
@@ -315,6 +404,8 @@ impl Browser {
         self.status.clear();
         self.just_imported = false;
         self.title.clear();
+        self.chapter_query.clear();
+        self.chapter_search_active = false;
     }
 
     pub fn catalog_ready(&mut self) {
@@ -350,6 +441,8 @@ impl Browser {
         self.issues = None;
         self.menu = None;
         self.menu_target = None;
+        self.chapter_query.clear();
+        self.chapter_search_active = false;
         self.request(RequestKind::Outline(volume))
     }
 
@@ -588,6 +681,11 @@ impl Browser {
                     | Action::Help
                     | Action::PreviousVolume
                     | Action::NextVolume
+                    | Action::SelectVolume(_)
+                    | Action::GoLibrary
+                    | Action::GoExport
+                    | Action::ToggleChapterSearch
+                    | Action::ClearChapterSearch
                     | Action::Retry
                     | Action::Back
                     | Action::Select(_)
@@ -607,6 +705,26 @@ impl Browser {
             Action::Help => return Effect::Help,
             Action::PreviousVolume => return Effect::ShiftVolume(false),
             Action::NextVolume => return Effect::ShiftVolume(true),
+            Action::SelectVolume(volume) => return Effect::SelectVolume(volume),
+            Action::GoLibrary => return Effect::GoLibrary,
+            Action::GoExport => return Effect::GoExport,
+            Action::ToggleChapterSearch => {
+                self.chapter_search_active = !self.chapter_search_active;
+                if !self.chapter_search_active && !self.chapter_query.is_empty() {
+                    // Keep existing filter until explicitly cleared.
+                }
+                return Effect::None;
+            }
+            Action::ClearChapterSearch => {
+                self.chapter_search_active = false;
+                self.chapter_query.clear();
+                self.place.tree_scroll = 0;
+                self.place.cursor = 0;
+                if let Some(first) = content::tree(self).first().copied() {
+                    self.place.tree = Some(first);
+                }
+                return Effect::None;
+            }
             Action::Retry => {
                 self.remember();
                 self.pending = None;

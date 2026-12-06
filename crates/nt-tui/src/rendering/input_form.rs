@@ -1,3 +1,4 @@
+#[cfg(test)]
 use super::{layout_areas, terminal_size_supported};
 use crate::navigation::Screen;
 use crate::state::{AppState, FocusRegion};
@@ -57,6 +58,7 @@ struct FormLayout {
     buttons: Vec<(InputControl, Rect, String)>,
 }
 
+#[cfg(test)]
 fn layout(area: Rect, state: &AppState, form: &InputForm) -> Option<FormLayout> {
     if !terminal_size_supported(area)
         || state.help_open()
@@ -220,7 +222,10 @@ pub(crate) fn render_in_panel(
     form: &InputForm,
 ) -> Option<(u16, u16)> {
     if state.help_open()
-        || state.current_screen() != Screen::VolumesAndChapters
+        || !matches!(
+            state.current_screen(),
+            Screen::Overview | Screen::VolumesAndChapters
+        )
         || state.focus_region() != FocusRegion::Workspace
     {
         return None;
@@ -229,6 +234,7 @@ pub(crate) fn render_in_panel(
     render_form_layout(buffer, state, form, layout)
 }
 
+#[cfg(test)]
 pub(crate) fn hit(
     area: Rect,
     state: &AppState,
@@ -261,28 +267,6 @@ pub(crate) fn hit_in_panel(panel: Rect, form: &InputForm, x: u16, y: u16) -> Opt
                 .filter(|rect| x >= rect.x && x < rect.right() && y >= rect.y && y < rect.bottom())
                 .map(|_| InputControl::Text)
         })
-}
-
-pub(crate) fn preview_contains(
-    area: Rect,
-    state: &AppState,
-    form: &InputForm,
-    x: u16,
-    y: u16,
-) -> bool {
-    let Some(layout) = layout(area, state, form) else {
-        return false;
-    };
-    if form.text.is_some() {
-        return false;
-    }
-    let content = Rect::new(
-        layout.inner.x,
-        layout.inner.y,
-        layout.inner.width,
-        layout.inner.height.saturating_sub(3),
-    );
-    content.contains((x, y).into())
 }
 
 pub(crate) fn preview_contains_in_panel(panel: Rect, x: u16, y: u16) -> bool {

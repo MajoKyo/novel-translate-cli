@@ -33,25 +33,6 @@ pub(crate) use frame::{SixelOverlay, SixelOverlayMeta};
 const INPUT_POLL_INTERVAL: Duration = Duration::from_millis(100);
 
 trait TerminalDriver {
-    fn draw_book_browser(
-        &mut self,
-        area: Rect,
-        state: &AppState,
-        workspace: &WorkspaceFormSnapshot,
-        _frame: &crate::book_browser::BrowserFrame,
-    ) -> io::Result<()> {
-        self.draw_shell_with_workspace(area, state, workspace)
-    }
-    fn draw_book_browser_with_sixel(
-        &mut self,
-        area: Rect,
-        state: &AppState,
-        workspace: &WorkspaceFormSnapshot,
-        frame: &crate::book_browser::BrowserFrame,
-        _sixel: Option<frame::SixelOverlay<'_>>,
-    ) -> io::Result<()> {
-        self.draw_book_browser(area, state, workspace, frame)
-    }
     #[cfg(windows)]
     fn query_cover_capability(&mut self) -> io::Result<bool> {
         Ok(false)
@@ -90,6 +71,29 @@ trait TerminalDriver {
         _form: Option<&crate::rendering::input_form::InputForm>,
     ) -> io::Result<()> {
         self.draw_shell_with_volumes(area, state, workspace, volumes)
+    }
+    #[allow(clippy::too_many_arguments)] // Carries all immutable inputs for one shell-hosted BookBrowser/Hero/Viewer frame.
+    fn draw_shell_browser_with_sixel(
+        &mut self,
+        area: Rect,
+        state: &AppState,
+        workspace: &WorkspaceFormSnapshot,
+        recent: &[std::path::PathBuf],
+        frame: &crate::book_browser::BrowserFrame,
+        _sixel: Option<frame::SixelOverlay<'_>>,
+    ) -> io::Result<()> {
+        let _ = frame;
+        self.draw_hybrid_with_context(area, state, workspace, recent, None, None, None)
+    }
+    fn draw_shell_import_epub(
+        &mut self,
+        area: Rect,
+        state: &AppState,
+        workspace: &WorkspaceFormSnapshot,
+        recent: &[std::path::PathBuf],
+        _imports: &ImportScreen,
+    ) -> io::Result<()> {
+        self.draw_hybrid_with_context(area, state, workspace, recent, None, None, None)
     }
     #[allow(clippy::too_many_arguments)] // Carries all immutable inputs for one terminal frame.
     fn draw_hybrid_with_context(
@@ -325,10 +329,13 @@ fn run_shell_loop<D: TerminalDriver>(
                     screen,
                     crate::navigation::Screen::Overview
                         | crate::navigation::Screen::VolumesAndChapters
+                        | crate::navigation::Screen::ImagesAndExport
                         | crate::navigation::Screen::ImportEpub
                 );
             state.set_workspace_controls(workspace_visible || imports_visible);
             imports.set_screen(state.current_screen());
+            state.set_image_viewer_active(imports.viewer_active());
+            state.set_volume_hero_root(imports.is_hero_root());
             let controls_focused = matches!(
                 state.shell_focus(),
                 ShellFocus::Main | ShellFocus::Inspector
@@ -340,6 +347,7 @@ fn run_shell_loop<D: TerminalDriver>(
             let workspace = workspace_form.snapshot();
             state.set_text_input_active(
                 workspace_form.text_input_focused()
+                    || (imports_visible && imports.text_input_active())
                     || imports
                         .input_form()
                         .is_some_and(|form| form.text_input_active()),
@@ -348,6 +356,10 @@ fn run_shell_loop<D: TerminalDriver>(
                 .then(|| imports.body_with_symbols(controls_focused, state.symbol_mode()));
             let body = volume_body.as_deref();
             let area = driver.terminal_area().map_err(|_| TuiErrorKind::Render)?;
+            let shell = crate::rendering::shell_areas(area, &state, workspace_open);
+            let sidebar_full = shell.sidebar.width >= 24;
+            imports.set_shell_context(true, sidebar_full);
+            let overlay_blocking = state.help_open() || state.overlays().top().is_some();
             #[cfg(windows)]
             if imports.should_probe_sixel() {
                 match driver.query_cover_capability() {
@@ -356,15 +368,18 @@ fn run_shell_loop<D: TerminalDriver>(
                     Err(_) => imports.mark_cover_probe_error(),
                 }
             }
-            let cover_changed =
-                imports.sync_cover(area, state.help_open(), std::time::Instant::now());
+            let cover_changed = imports.sync_cover_in_shell(
+                shell.main,
+                overlay_blocking,
+                sidebar_full,
+                std::time::Instant::now(),
+            );
             #[cfg(windows)]
             let welcome_art_changed = {
                 let target = if screen == crate::navigation::Screen::Welcome
-                    && !state.help_open()
+                    && !overlay_blocking
                     && state.terminal_size_supported()
                 {
-                    let shell = crate::rendering::shell_areas(area, &state, workspace_open);
                     let art = crate::screens::welcome_artwork_area(shell.main);
                     crate::cover_images::ViewportRect::new(art.x, art.y, art.width, art.height)
                 } else {
@@ -372,12 +387,11 @@ fn run_shell_loop<D: TerminalDriver>(
                 };
                 welcome_artwork.sync(target, imports.cover_controller_mut().cell_pixel_size())
             };
-            let browser_frame =
-                if screen == crate::navigation::Screen::VolumesAndChapters && controls_focused {
-                    imports.browser_frame(area)
-                } else {
-                    None
-                };
+            let browser_frame = if imports_visible && imports.is_browser_screen() {
+                imports.shell_browser_frame(shell.main)
+            } else {
+                None
+            };
             if redraw_needed
                 || rendered_area != Some(area)
                 || workspace_changed
@@ -397,7 +411,7 @@ fn run_shell_loop<D: TerminalDriver>(
                 refresh_scroll_layout(&mut state, area, body);
                 let sixel_overlay =
                     if should_draw_cover_overlay(terminal_focused, browser_frame.is_some()) {
-                        imports.active_sixel(area, state.help_open())
+                        imports.active_sixel_in_shell(shell.main, overlay_blocking, sidebar_full)
                     } else {
                         None
                     };
@@ -405,9 +419,8 @@ fn run_shell_loop<D: TerminalDriver>(
                 let sixel_overlay = sixel_overlay.or_else(|| {
                     if terminal_focused
                         && screen == crate::navigation::Screen::Welcome
-                        && !state.help_open()
+                        && !overlay_blocking
                     {
-                        let shell = crate::rendering::shell_areas(area, &state, workspace_open);
                         let art = crate::screens::welcome_artwork_area(shell.main);
                         let viewport = crate::cover_images::ViewportRect::new(
                             art.x, art.y, art.width, art.height,
@@ -418,12 +431,24 @@ fn run_shell_loop<D: TerminalDriver>(
                     }
                 });
                 let result = if let Some(frame) = &browser_frame {
-                    driver.draw_book_browser_with_sixel(
+                    driver.draw_shell_browser_with_sixel(
                         area,
                         &state,
                         &workspace,
+                        preferences.recent_workspaces(),
                         frame,
                         sixel_overlay,
+                    )
+                } else if screen == crate::navigation::Screen::ImportEpub
+                    && imports_visible
+                    && !imports.editing()
+                {
+                    driver.draw_shell_import_epub(
+                        area,
+                        &state,
+                        &workspace,
+                        preferences.recent_workspaces(),
+                        &imports,
                     )
                 } else {
                     let form = (imports_visible && controls_focused)
@@ -545,236 +570,93 @@ fn run_shell_loop<D: TerminalDriver>(
                         .absorbs_mouse(area, mouse.column, mouse.row);
                     continue;
                 }
-                let shell = crate::rendering::shell_areas(area, &state, workspace_open);
-                if browser_frame.is_none() {
-                    if mouse.kind == MouseEventKind::Down(MouseButton::Left)
-                        && let Some(action) =
-                            crate::rendering::keybar_hit(area, &state, mouse.column, mouse.row)
+                if mouse.kind == MouseEventKind::Down(MouseButton::Left)
+                    && let Some(action) =
+                        crate::rendering::keybar_hit(area, &state, mouse.column, mouse.row)
+                {
+                    if route_keybar_action(
+                        action,
+                        area.width,
+                        &mut state,
+                        &mut workspace_form,
+                        &mut imports,
+                        &preferences,
+                    ) == UiAction::Shutdown
                     {
-                        if route_keybar_action(
-                            action,
-                            area.width,
-                            &mut state,
-                            &mut workspace_form,
-                            &mut imports,
-                            &preferences,
-                        ) == UiAction::Shutdown
-                        {
-                            return Ok(());
-                        }
-                        sync_preferences(&state, &mut preferences, &diagnostics);
-                        redraw_needed = true;
-                        continue;
+                        return Ok(());
                     }
-                    match mouse.kind {
-                        MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
-                            let down = mouse.kind == MouseEventKind::ScrollDown;
-                            let form_preview = imports_visible
-                                && controls_focused
-                                && imports.input_form().is_some()
-                                && crate::rendering::input_form::preview_contains_in_panel(
-                                    shell.main,
-                                    mouse.column,
-                                    mouse.row,
-                                );
-                            if (form_preview
-                                || shell.main.contains((mouse.column, mouse.row).into()))
-                                && state.scroll_lines(down, 3)
-                            {
-                                redraw_needed = true;
-                            }
-                        }
-                        MouseEventKind::Down(MouseButton::Left) => {
-                            if imports_visible
-                                && controls_focused
-                                && let Some(form) = imports.input_form()
-                                && let Some(control) = crate::rendering::input_form::hit_in_panel(
-                                    shell.main,
-                                    &form,
-                                    mouse.column,
-                                    mouse.row,
-                                )
-                            {
-                                let editing_before = imports.editing();
-                                if imports.click_input(control) {
-                                    state.set_shell_focus(ShellFocus::Main);
-                                    state.set_scroll_offset(0);
-                                    state.set_scroll_anchor_byte(0);
-                                    if imports.editing() != editing_before {
-                                        state.set_scroll_metrics(1, 0);
-                                    }
-                                    redraw_needed = true;
-                                }
-                                continue;
-                            }
-                            if let Some(action) = crate::rendering::workspace_header_hit(
-                                area,
-                                &state,
-                                mouse.column,
-                                mouse.row,
-                            ) {
-                                state.open_workspace_form();
-                                match action {
-                                    crate::rendering::WorkspaceHeaderAction::Create => {
-                                        workspace_form.start_create();
-                                    }
-                                    crate::rendering::WorkspaceHeaderAction::Open => {
-                                        workspace_form.start_open();
-                                    }
-                                }
-                                redraw_needed = true;
-                                continue;
-                            }
-                            if crate::rendering::overview_import_hit(
-                                area,
-                                &state,
-                                mouse.column,
-                                mouse.row,
-                            ) {
-                                imports.open_picker();
-                                state.set_shell_focus(ShellFocus::Main);
-                                redraw_needed = true;
-                                continue;
-                            }
-                            match state.current_screen() {
-                                crate::navigation::Screen::Welcome => {
-                                    match crate::rendering::welcome_hit(
-                                        area,
-                                        &state,
-                                        preferences.recent_workspaces().len(),
-                                        mouse.column,
-                                        mouse.row,
-                                    ) {
-                                        Some(crate::rendering::WelcomeHit::Create) => {
-                                            state.open_workspace_form();
-                                            workspace_form.start_create();
-                                            redraw_needed = true;
-                                        }
-                                        Some(crate::rendering::WelcomeHit::Open) => {
-                                            state.open_workspace_form();
-                                            workspace_form.start_open();
-                                            redraw_needed = true;
-                                        }
-                                        Some(crate::rendering::WelcomeHit::Continue) => {
-                                            if let Some(path) =
-                                                preferences.recent_workspaces().first()
-                                            {
-                                                workspace_form.open_recent(path);
-                                                state.open_workspace_form();
-                                            } else {
-                                                state.open_workspace_form();
-                                                workspace_form.start_open();
-                                            }
-                                            redraw_needed = true;
-                                        }
-                                        Some(crate::rendering::WelcomeHit::Recent(index)) => {
-                                            if let Some(path) =
-                                                preferences.recent_workspaces().get(index)
-                                            {
-                                                workspace_form.open_recent(path);
-                                                state.open_workspace_form();
-                                                redraw_needed = true;
-                                            }
-                                        }
-                                        None => {}
-                                    }
-                                }
-                                crate::navigation::Screen::WorkspaceForm => {
-                                    if let Some((row, column)) =
-                                        crate::rendering::workspace_form_hit(
-                                            shell.main,
-                                            mouse.column,
-                                            mouse.row,
-                                        )
-                                        && workspace_form.click_with_symbols(
-                                            row,
-                                            column,
-                                            state.symbol_mode(),
-                                        )
-                                    {
-                                        if !workspace_form.is_active_form() {
-                                            state.close_workspace_form();
-                                        }
-                                        redraw_needed = true;
-                                    }
-                                }
-                                crate::navigation::Screen::ImportEpub
-                                    if shell.main.contains((mouse.column, mouse.row).into()) =>
-                                {
-                                    imports.open_picker();
-                                    redraw_needed = true;
-                                }
-                                screen => {
-                                    if let Some(group) = crate::rendering::topbar_hit(
-                                        area,
-                                        &state,
-                                        mouse.column,
-                                        mouse.row,
-                                    ) {
-                                        state.select_group(group);
-                                        redraw_needed = true;
-                                    } else if let Some(screen) = crate::rendering::sidebar_hit(
-                                        area,
-                                        &state,
-                                        mouse.column,
-                                        mouse.row,
-                                    ) {
-                                        state.navigate_to(screen);
-                                        workspace_form.route_left();
-                                        redraw_needed = true;
-                                    } else if shell
-                                        .status
-                                        .contains((mouse.column, mouse.row).into())
-                                    {
-                                        state.navigate_to(crate::navigation::Screen::Tasks);
-                                        redraw_needed = true;
-                                    } else if screen
-                                        == crate::navigation::Screen::VolumesAndChapters
-                                        && shell.main.contains((mouse.column, mouse.row).into())
-                                    {
-                                        state.set_shell_focus(ShellFocus::Main);
-                                        redraw_needed = true;
-                                    }
-                                }
-                            }
-                        }
-                        _ => {}
+                    if let Some(next_screen) = imports.take_browser_navigation() {
+                        state.navigate_to(next_screen);
+                        workspace_form.route_left();
                     }
+                    sync_preferences(&state, &mut preferences, &diagnostics);
+                    redraw_needed = true;
                     continue;
                 }
                 match mouse.kind {
                     MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
                         let down = mouse.kind == MouseEventKind::ScrollDown;
-                        if browser_frame.is_some() {
-                            if imports.scroll_browser(area, mouse.column, mouse.row, down) {
-                                redraw_needed = true;
-                            }
-                        } else if imports_visible
+                        if browser_frame.is_some()
+                            && imports.scroll_browser_in_shell(
+                                shell.main,
+                                state.symbol_mode(),
+                                sidebar_full,
+                                mouse.column,
+                                mouse.row,
+                                down,
+                            )
+                        {
+                            redraw_needed = true;
+                            continue;
+                        }
+                        let form_preview = imports_visible
+                            && controls_focused
+                            && imports.input_form().is_some()
+                            && crate::rendering::input_form::preview_contains_in_panel(
+                                shell.main,
+                                mouse.column,
+                                mouse.row,
+                            );
+                        if (form_preview || shell.main.contains((mouse.column, mouse.row).into()))
+                            && state.scroll_lines(down, 3)
+                        {
+                            redraw_needed = true;
+                        }
+                    }
+                    MouseEventKind::Down(MouseButton::Left) => {
+                        if imports_visible
                             && controls_focused
                             && let Some(form) = imports.input_form()
-                        {
-                            if crate::rendering::input_form::preview_contains(
-                                area,
-                                &state,
+                            && let Some(control) = crate::rendering::input_form::hit_in_panel(
+                                shell.main,
                                 &form,
                                 mouse.column,
                                 mouse.row,
-                            ) && state.scroll_lines(down, 3)
-                            {
-                                crate::rendering::capture_scroll_anchor(&mut state, area, body);
+                            )
+                        {
+                            let editing_before = imports.editing();
+                            if imports.click_input(control) {
+                                state.set_shell_focus(ShellFocus::Main);
+                                state.set_scroll_offset(0);
+                                state.set_scroll_anchor_byte(0);
+                                if imports.editing() != editing_before {
+                                    state.set_scroll_metrics(1, 0);
+                                }
                                 redraw_needed = true;
                             }
-                        } else if crate::rendering::body_contains(area, mouse.column, mouse.row)
-                            && state.scroll_lines(down, 3)
-                        {
-                            crate::rendering::capture_scroll_anchor(&mut state, area, body);
-                            redraw_needed = true;
+                            continue;
                         }
-                        continue;
-                    }
-                    MouseEventKind::Down(MouseButton::Left) => {
-                        if browser_frame.is_some() {
-                            if imports.click_browser(area, mouse.column, mouse.row) {
+                        if browser_frame.is_some()
+                            && shell.main.contains((mouse.column, mouse.row).into())
+                        {
+                            state.set_shell_focus(ShellFocus::Main);
+                            if imports.click_browser_in_shell(
+                                shell.main,
+                                state.symbol_mode(),
+                                sidebar_full,
+                                mouse.column,
+                                mouse.row,
+                            ) {
                                 if imports.take_browser_quit() {
                                     return Ok(());
                                 }
@@ -782,136 +664,168 @@ fn run_shell_loop<D: TerminalDriver>(
                                     state.open_help();
                                 } else if imports.take_browser_leave() {
                                     state.set_shell_focus(ShellFocus::Topbar);
-                                } else {
-                                    state.focus_workspace();
                                 }
-                                redraw_needed = true;
+                                if let Some(next_screen) = imports.take_browser_navigation() {
+                                    state.navigate_to(next_screen);
+                                    workspace_form.route_left();
+                                }
                             }
+                            redraw_needed = true;
                             continue;
                         }
-                        if imports_visible
-                            && controls_focused
-                            && let Some(form) = imports.input_form()
+                        if screen == crate::navigation::Screen::ImportEpub
+                            && imports_visible
+                            && !imports.editing()
+                            && shell.main.contains((mouse.column, mouse.row).into())
                         {
-                            let editing_before = imports.editing();
-                            if let Some(control) = crate::rendering::input_form::hit(
-                                area,
-                                &state,
-                                &form,
+                            state.set_shell_focus(ShellFocus::Main);
+                            if !imports.click_import_epub_in_shell(
+                                shell.main,
+                                state.symbol_mode(),
                                 mouse.column,
                                 mouse.row,
-                            ) && imports.click_input(control)
-                            {
-                                state.focus_workspace();
-                                if imports.editing() != editing_before {
-                                    state.set_scroll_offset(0);
-                                    state.set_scroll_anchor_byte(0);
+                            ) {
+                                imports.open_picker();
+                            }
+                            if let Some(next_screen) = imports.take_browser_navigation() {
+                                state.navigate_to(next_screen);
+                                workspace_form.route_left();
+                            }
+                            redraw_needed = true;
+                            continue;
+                        }
+                        if let Some(action) = crate::rendering::workspace_header_hit(
+                            area,
+                            &state,
+                            mouse.column,
+                            mouse.row,
+                        ) {
+                            state.open_workspace_form();
+                            match action {
+                                crate::rendering::WorkspaceHeaderAction::Create => {
+                                    workspace_form.start_create();
                                 }
-                                redraw_needed = true;
-                            } else if crate::rendering::footer_help_hit(
-                                area,
-                                &state,
-                                Some(&workspace),
-                                imports_visible,
-                                true,
-                                mouse.column,
-                                mouse.row,
-                            ) {
-                                state.open_help();
-                                redraw_needed = true;
+                                crate::rendering::WorkspaceHeaderAction::Open => {
+                                    workspace_form.start_open();
+                                }
                             }
+                            redraw_needed = true;
                             continue;
                         }
-                        if workspace_form_active {
-                            let form_clicked = workspace_visible
-                                && crate::rendering::workspace_form_hit(
-                                    shell.main,
-                                    mouse.column,
-                                    mouse.row,
-                                )
-                                .is_some_and(|(row, column)| {
-                                    workspace_form.click_with_symbols(
-                                        row,
-                                        column,
-                                        state.symbol_mode(),
-                                    )
-                                });
-                            if form_clicked {
-                                state.focus_workspace();
-                                state.set_scroll_offset(0);
-                                state.set_scroll_anchor_byte(0);
-                                redraw_needed = true;
-                            } else if crate::rendering::footer_help_hit(
-                                area,
-                                &state,
-                                Some(&workspace),
-                                imports_visible,
-                                false,
-                                mouse.column,
-                                mouse.row,
-                            ) {
-                                state.open_help();
-                                redraw_needed = true;
-                            }
-                            continue;
-                        }
-                        let workspace_clicked = workspace_visible
-                            && crate::rendering::workspace_control_position(
+                        if browser_frame.is_none()
+                            && crate::rendering::overview_import_hit(
                                 area,
                                 &state,
                                 mouse.column,
                                 mouse.row,
                             )
-                            .is_some_and(|(row, column)| {
-                                row.checked_sub(u16::from(imports_visible))
-                                    .is_some_and(|row| workspace_form.click(row, column))
-                            });
-                        if workspace_clicked {
-                            state.focus_workspace();
-                            state.set_scroll_offset(0);
-                            state.set_scroll_anchor_byte(0);
-                            redraw_needed = true;
-                            continue;
-                        }
-                        if imports_visible
-                            && crate::rendering::picker_hit(area, &state, mouse.column, mouse.row)
                         {
-                            state.focus_workspace();
-                            workspace_form.focus_import();
                             imports.open_picker();
+                            state.set_shell_focus(ShellFocus::Main);
                             redraw_needed = true;
                             continue;
                         }
-                        if let Some(screen) =
-                            crate::rendering::navigation_hit(area, &state, mouse.column, mouse.row)
-                        {
-                            let previous_screen = state.current_screen();
-                            state.navigate_to(screen);
-                            if screen != previous_screen {
-                                workspace_form.route_left();
-                                let offset =
-                                    crate::rendering::scroll_offset_for_anchor(area, &state, None);
-                                state.set_scroll_offset(offset);
+                        match state.current_screen() {
+                            crate::navigation::Screen::Welcome => {
+                                match crate::rendering::welcome_hit(
+                                    area,
+                                    &state,
+                                    preferences.recent_workspaces().len(),
+                                    mouse.column,
+                                    mouse.row,
+                                ) {
+                                    Some(crate::rendering::WelcomeHit::Create) => {
+                                        state.open_workspace_form();
+                                        workspace_form.start_create();
+                                        redraw_needed = true;
+                                    }
+                                    Some(crate::rendering::WelcomeHit::Open) => {
+                                        state.open_workspace_form();
+                                        workspace_form.start_open();
+                                        redraw_needed = true;
+                                    }
+                                    Some(crate::rendering::WelcomeHit::Continue) => {
+                                        if let Some(path) = preferences.recent_workspaces().first()
+                                        {
+                                            workspace_form.open_recent(path);
+                                            state.open_workspace_form();
+                                        } else {
+                                            state.open_workspace_form();
+                                            workspace_form.start_open();
+                                        }
+                                        redraw_needed = true;
+                                    }
+                                    Some(crate::rendering::WelcomeHit::Recent(index)) => {
+                                        if let Some(path) =
+                                            preferences.recent_workspaces().get(index)
+                                        {
+                                            workspace_form.open_recent(path);
+                                            state.open_workspace_form();
+                                            redraw_needed = true;
+                                        }
+                                    }
+                                    None => {}
+                                }
                             }
-                            redraw_needed = true;
-                            continue;
+                            crate::navigation::Screen::WorkspaceForm => {
+                                if let Some((row, column)) = crate::rendering::workspace_form_hit(
+                                    shell.main,
+                                    mouse.column,
+                                    mouse.row,
+                                ) && workspace_form.click_with_symbols(
+                                    row,
+                                    column,
+                                    state.symbol_mode(),
+                                ) {
+                                    if !workspace_form.is_active_form() {
+                                        state.close_workspace_form();
+                                    }
+                                    redraw_needed = true;
+                                }
+                            }
+                            crate::navigation::Screen::ImportEpub
+                                if shell.main.contains((mouse.column, mouse.row).into()) =>
+                            {
+                                imports.open_picker();
+                                redraw_needed = true;
+                            }
+                            screen => {
+                                if let Some(group) = crate::rendering::topbar_hit(
+                                    area,
+                                    &state,
+                                    mouse.column,
+                                    mouse.row,
+                                ) {
+                                    state.select_group(group);
+                                    redraw_needed = true;
+                                } else if let Some(screen) = crate::rendering::sidebar_hit(
+                                    area,
+                                    &state,
+                                    mouse.column,
+                                    mouse.row,
+                                ) {
+                                    state.navigate_to(screen);
+                                    workspace_form.route_left();
+                                    redraw_needed = true;
+                                } else if shell.status.contains((mouse.column, mouse.row).into()) {
+                                    state.navigate_to(crate::navigation::Screen::Tasks);
+                                    redraw_needed = true;
+                                } else if matches!(
+                                    screen,
+                                    crate::navigation::Screen::Overview
+                                        | crate::navigation::Screen::VolumesAndChapters
+                                        | crate::navigation::Screen::ImagesAndExport
+                                ) && shell.main.contains((mouse.column, mouse.row).into())
+                                {
+                                    state.set_shell_focus(ShellFocus::Main);
+                                    redraw_needed = true;
+                                }
+                            }
                         }
-                        if crate::rendering::footer_help_hit(
-                            area,
-                            &state,
-                            Some(&workspace),
-                            imports_visible,
-                            false,
-                            mouse.column,
-                            mouse.row,
-                        ) {
-                            state.open_help();
-                            redraw_needed = true;
-                        }
-                        continue;
                     }
-                    _ => continue,
+                    _ => {}
                 }
+                continue;
             }
             let screen_before_dispatch = state.current_screen();
             let scroll_offset_before_dispatch = state.scroll_offset();
@@ -928,6 +842,10 @@ fn run_shell_loop<D: TerminalDriver>(
             }
             if imports.take_browser_leave() {
                 state.set_shell_focus(ShellFocus::Topbar);
+            }
+            if let Some(next_screen) = imports.take_browser_navigation() {
+                state.navigate_to(next_screen);
+                workspace_form.route_left();
             }
             if imports.take_browser_quit() {
                 return Ok(());
@@ -1044,7 +962,10 @@ fn route_keybar_action(
                     KeyCode::Enter,
                     KeyModifiers::NONE,
                 )));
-                if state.current_screen() == Screen::VolumesAndChapters {
+                if matches!(
+                    state.current_screen(),
+                    Screen::Overview | Screen::VolumesAndChapters
+                ) {
                     state.set_shell_focus(ShellFocus::Main);
                 }
             }
@@ -1066,7 +987,10 @@ fn route_keybar_action(
                 KeyCode::F(2),
                 KeyModifiers::NONE,
             )));
-            if state.current_screen() == Screen::VolumesAndChapters {
+            if matches!(
+                state.current_screen(),
+                Screen::Overview | Screen::VolumesAndChapters
+            ) {
                 state.set_shell_focus(ShellFocus::Main);
             }
         }
@@ -1088,6 +1012,12 @@ fn route_keybar_action(
                 }
             }
             Screen::SettingsReportsAndHelp => state.close_settings(),
+            _ if imports.is_browser_screen() && !imports.is_hero_root() => {
+                imports.handle_event(&Event::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)));
+                if let Some(next_screen) = imports.take_browser_navigation() {
+                    state.navigate_to(next_screen);
+                }
+            }
             _ => state.navigate_to(if state.workspace_open() {
                 Screen::Overview
             } else {
@@ -1291,31 +1221,60 @@ impl CrosstermTerminal {
 }
 
 impl TerminalDriver for CrosstermTerminal {
-    fn draw_book_browser(
+    fn draw_shell_browser_with_sixel(
         &mut self,
         area: Rect,
         state: &AppState,
-        _workspace: &WorkspaceFormSnapshot,
-        frame: &crate::book_browser::BrowserFrame,
-    ) -> io::Result<()> {
-        let mut buffer = Buffer::empty(area);
-        frame.render(&mut buffer, area, state);
-        self.frame
-            .draw_with_cursor_and_sixel(&mut io::stdout(), &buffer, None, None)
-    }
-
-    fn draw_book_browser_with_sixel(
-        &mut self,
-        area: Rect,
-        state: &AppState,
-        _workspace: &WorkspaceFormSnapshot,
+        workspace: &WorkspaceFormSnapshot,
+        recent: &[std::path::PathBuf],
         frame: &crate::book_browser::BrowserFrame,
         sixel: Option<frame::SixelOverlay<'_>>,
     ) -> io::Result<()> {
         let mut buffer = Buffer::empty(area);
-        frame.render(&mut buffer, area, state);
+        let shell = crate::rendering::shell_areas(area, state, workspace.has_workspace());
+        let sidebar_full = shell.sidebar.width >= 24;
+        crate::rendering::render_hybrid_with_main(
+            &mut buffer,
+            area,
+            state,
+            Some(workspace),
+            recent,
+            |buf, main_area, tokens, symbols, no_color| {
+                frame.render_in_shell(
+                    buf,
+                    main_area,
+                    state,
+                    tokens,
+                    symbols,
+                    no_color,
+                    sidebar_full,
+                );
+            },
+        );
         self.frame
             .draw_with_cursor_and_sixel(&mut io::stdout().lock(), &buffer, None, sixel)
+    }
+
+    fn draw_shell_import_epub(
+        &mut self,
+        area: Rect,
+        state: &AppState,
+        workspace: &WorkspaceFormSnapshot,
+        recent: &[std::path::PathBuf],
+        imports: &ImportScreen,
+    ) -> io::Result<()> {
+        let mut buffer = Buffer::empty(area);
+        crate::rendering::render_hybrid_with_main(
+            &mut buffer,
+            area,
+            state,
+            Some(workspace),
+            recent,
+            |buf, main_area, tokens, symbols, no_color| {
+                imports.render_import_epub_in_shell(buf, main_area, tokens, symbols, no_color);
+            },
+        );
+        self.frame.draw(&mut io::stdout(), &buffer)
     }
 
     #[cfg(windows)]
@@ -1820,19 +1779,68 @@ mod tests {
             self.output.borrow_mut().extend_from_slice(frame.as_bytes());
             Ok(())
         }
-        fn draw_book_browser(
+        fn draw_shell_browser_with_sixel(
             &mut self,
             area: Rect,
             state: &AppState,
             workspace: &crate::screens::WorkspaceFormSnapshot,
+            recent: &[std::path::PathBuf],
             frame: &crate::book_browser::BrowserFrame,
+            _sixel: Option<frame::SixelOverlay<'_>>,
         ) -> io::Result<()> {
             if !self.render_workspace {
                 return self.draw_shell_with_workspace(area, state, workspace);
             }
             self.perform(Operation::Draw)?;
             let mut buffer = ratatui::buffer::Buffer::empty(area);
-            frame.render(&mut buffer, area, state);
+            let shell = crate::rendering::shell_areas(area, state, workspace.has_workspace());
+            let sidebar_full = shell.sidebar.width >= 24;
+            crate::rendering::render_hybrid_with_main(
+                &mut buffer,
+                area,
+                state,
+                Some(workspace),
+                recent,
+                |buf, main_area, tokens, symbols, no_color| {
+                    frame.render_in_shell(
+                        buf,
+                        main_area,
+                        state,
+                        tokens,
+                        symbols,
+                        no_color,
+                        sidebar_full,
+                    );
+                },
+            );
+            let text = buffer_text(&buffer, area);
+            self.frames.borrow_mut().push(text.clone());
+            self.output.borrow_mut().extend_from_slice(text.as_bytes());
+            Ok(())
+        }
+        fn draw_shell_import_epub(
+            &mut self,
+            area: Rect,
+            state: &AppState,
+            workspace: &crate::screens::WorkspaceFormSnapshot,
+            recent: &[std::path::PathBuf],
+            imports: &ImportScreen,
+        ) -> io::Result<()> {
+            if !self.render_workspace {
+                return self.draw_shell_with_workspace(area, state, workspace);
+            }
+            self.perform(Operation::Draw)?;
+            let mut buffer = ratatui::buffer::Buffer::empty(area);
+            crate::rendering::render_hybrid_with_main(
+                &mut buffer,
+                area,
+                state,
+                Some(workspace),
+                recent,
+                |buf, main_area, tokens, symbols, no_color| {
+                    imports.render_import_epub_in_shell(buf, main_area, tokens, symbols, no_color);
+                },
+            );
             let text = buffer_text(&buffer, area);
             self.frames.borrow_mut().push(text.clone());
             self.output.borrow_mut().extend_from_slice(text.as_bytes());
@@ -2865,6 +2873,61 @@ mod tests {
             self.frames.borrow_mut().push(buffer_text(&buffer, area));
             Ok(())
         }
+        fn draw_shell_browser_with_sixel(
+            &mut self,
+            area: Rect,
+            state: &AppState,
+            workspace: &WorkspaceFormSnapshot,
+            recent: &[std::path::PathBuf],
+            frame: &crate::book_browser::BrowserFrame,
+            _sixel: Option<frame::SixelOverlay<'_>>,
+        ) -> io::Result<()> {
+            let mut buffer = Buffer::empty(area);
+            let shell = crate::rendering::shell_areas(area, state, workspace.has_workspace());
+            let sidebar_full = shell.sidebar.width >= 24;
+            crate::rendering::render_hybrid_with_main(
+                &mut buffer,
+                area,
+                state,
+                Some(workspace),
+                recent,
+                |buf, main_area, tokens, symbols, no_color| {
+                    frame.render_in_shell(
+                        buf,
+                        main_area,
+                        state,
+                        tokens,
+                        symbols,
+                        no_color,
+                        sidebar_full,
+                    );
+                },
+            );
+            self.frames.borrow_mut().push(buffer_text(&buffer, area));
+            Ok(())
+        }
+        fn draw_shell_import_epub(
+            &mut self,
+            area: Rect,
+            state: &AppState,
+            workspace: &WorkspaceFormSnapshot,
+            recent: &[std::path::PathBuf],
+            imports: &ImportScreen,
+        ) -> io::Result<()> {
+            let mut buffer = Buffer::empty(area);
+            crate::rendering::render_hybrid_with_main(
+                &mut buffer,
+                area,
+                state,
+                Some(workspace),
+                recent,
+                |buf, main_area, tokens, symbols, no_color| {
+                    imports.render_import_epub_in_shell(buf, main_area, tokens, symbols, no_color);
+                },
+            );
+            self.frames.borrow_mut().push(buffer_text(&buffer, area));
+            Ok(())
+        }
         fn draw_hybrid_with_context(
             &mut self,
             area: Rect,
@@ -2872,11 +2935,11 @@ mod tests {
             workspace: &WorkspaceFormSnapshot,
             recent: &[std::path::PathBuf],
             body: Option<&str>,
-            _form: Option<&crate::rendering::input_form::InputForm>,
+            form: Option<&crate::rendering::input_form::InputForm>,
             _sixel: Option<frame::SixelOverlay<'_>>,
         ) -> io::Result<()> {
             let mut buffer = Buffer::empty(area);
-            crate::rendering::render_hybrid(
+            let shell = crate::rendering::render_hybrid(
                 &mut buffer,
                 area,
                 state,
@@ -2884,18 +2947,9 @@ mod tests {
                 recent,
                 body,
             );
-            self.frames.borrow_mut().push(buffer_text(&buffer, area));
-            Ok(())
-        }
-        fn draw_book_browser(
-            &mut self,
-            area: Rect,
-            state: &AppState,
-            _workspace: &WorkspaceFormSnapshot,
-            frame: &crate::book_browser::BrowserFrame,
-        ) -> io::Result<()> {
-            let mut buffer = Buffer::empty(area);
-            frame.render(&mut buffer, area, state);
+            if let Some(form) = form {
+                crate::rendering::input_form::render_in_panel(&mut buffer, shell.main, state, form);
+            }
             self.frames.borrow_mut().push(buffer_text(&buffer, area));
             Ok(())
         }
@@ -3296,6 +3350,7 @@ mod tests {
                 Some(key(KeyCode::Enter, KeyModifiers::NONE)),
                 None,
                 Some(mouse_click(5, 39)),
+                Some(mouse_click(28, 5)),
                 None,
                 Some(key(KeyCode::Char('c'), KeyModifiers::CONTROL)),
             ],
@@ -3312,9 +3367,19 @@ mod tests {
             )
             .is_ok()
         );
-        let last = frames.borrow().last().unwrap().clone();
-        assert!(!last.contains("┌Thao tác khác"), "last frame:\n{last}");
-        assert!(last.contains("┌Chuong 1"), "last frame:\n{last}");
+        let frames = frames.borrow();
+        assert!(
+            frames.iter().any(|frame| frame.contains("Thao tác khác")),
+            "clicking y=39 Keybar F2 must invoke Thao tác khác under shell-hosted browser:\n{:?}",
+            frames.last()
+        );
+        let last = frames.last().unwrap();
+        assert!(
+            last.contains("1 Thư viện")
+                && !last.contains("› Tập và chương")
+                && last.contains("┌Mục lục"),
+            "clicking [← Quay lại] in shell.main must leave Thao tác khác cleanly while keeping shell chrome:\n{last}"
+        );
     }
 
     #[test]
@@ -3434,6 +3499,7 @@ mod tests {
                 None,
                 Some(key(KeyCode::Esc, KeyModifiers::NONE)),
                 Some(mouse_click(60, 15)),
+                Some(key(KeyCode::F(2), KeyModifiers::NONE)),
                 None,
                 Some(key(KeyCode::Char('c'), KeyModifiers::CONTROL)),
             ],
@@ -3451,18 +3517,828 @@ mod tests {
             .is_ok()
         );
         let frames = frames.borrow();
-        let shell_restored_idx = frames
-            .iter()
-            .position(|frame| frame.contains("1 Thư viện"))
-            .expect("Esc must restore Hybrid shell topbar");
-        let after_click = frames
-            .get(shell_restored_idx + 1)
-            .expect("clicking shell.main after leaving BookBrowser must trigger immediate redraw");
         assert!(
-            !after_click.contains("1 Thư viện")
-                && after_click.contains("┌Mục lục")
-                && after_click.contains("Chuong 1"),
-            "frame immediately after clicking shell.main must show BookBrowser:\n{after_click}"
+            frames.iter().all(|frame| frame.contains("1 Thư viện")),
+            "shell-hosted BookBrowser must keep Hybrid Topbar visible before and after Esc/click"
+        );
+        let last = frames.last().unwrap();
+        assert!(
+            last.contains("Thao tác khác") && last.contains("1 Thư viện"),
+            "clicking shell.main after Esc must focus Main immediately so F2 opens Thao tác khác inside shell:\n{last}"
+        );
+    }
+
+    struct RichHeroVolumes {
+        choose_calls: std::sync::atomic::AtomicUsize,
+    }
+
+    impl VolumeCommands for RichHeroVolumes {
+        fn has_book_browser(&self) -> bool {
+            true
+        }
+        fn choose_epub(
+            &self,
+        ) -> Result<Option<std::path::PathBuf>, crate::import_commands::BookError> {
+            self.choose_calls
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(None)
+        }
+        fn import_epub(
+            &self,
+            _: &BookWorkspace,
+            _: &Path,
+        ) -> Result<crate::import_commands::BookChange, crate::import_commands::BookError> {
+            Err(crate::import_commands::BookError::InvalidEdit)
+        }
+        fn catalog(
+            &self,
+            workspace: &BookWorkspace,
+        ) -> Result<crate::import_commands::BookCatalog, crate::import_commands::BookError>
+        {
+            Ok(crate::import_commands::BookCatalog {
+                generation: workspace.generation.clone(),
+                volumes: vec![
+                    crate::import_commands::BookSummary {
+                        id: nt_application::volume_import::VolumeId::parse(
+                            "00000000000000000000000000000001",
+                        )
+                        .unwrap(),
+                        title: "Tap 01".into(),
+                    },
+                    crate::import_commands::BookSummary {
+                        id: nt_application::volume_import::VolumeId::parse(
+                            "00000000000000000000000000000002",
+                        )
+                        .unwrap(),
+                        title: "Tap 02".into(),
+                    },
+                ],
+            })
+        }
+        fn outline(
+            &self,
+            workspace: &BookWorkspace,
+            volume: &nt_application::volume_import::VolumeId,
+        ) -> Result<Arc<crate::book_reading::BookOutline>, crate::import_commands::BookError>
+        {
+            use crate::book_reading::{
+                BookEntry, BookEntryId, BookEntryKind, BookEvidenceStatus, BookImage, BookImageId,
+                BookImageUses, BookOutline, BookReadContext,
+            };
+            let is_v2 = volume.as_str().ends_with('2');
+            let first_title = if is_v2 { "Mo dau Tap 02" } else { "Chuong 1" };
+            let second_title = if is_v2 {
+                "Chuong 2 Tap 02"
+            } else {
+                "Ngoai truyen"
+            };
+            let ctx = BookReadContext {
+                workspace: workspace.clone(),
+                volume: volume.clone(),
+                version: crate::import_commands::BookVersion {
+                    epub_sha256: [if is_v2 { 9 } else { 1 }; 32],
+                    parser_version: "p".into(),
+                    mapping_version: [2; 32],
+                },
+            };
+            Ok(Arc::new(BookOutline {
+                context: Some(ctx),
+                entries: vec![
+                    BookEntry {
+                        id: BookEntryId(0),
+                        parent: None,
+                        mapping_row: 0,
+                        chapter: Some(1),
+                        title: first_title.into(),
+                        kind: BookEntryKind::Chapter,
+                        role_status: BookEvidenceStatus::Confirmed,
+                        boundary_status: BookEvidenceStatus::Confirmed,
+                        evidence: String::new(),
+                        source: None,
+                        image_uses: BookImageUses::default(),
+                        unit_count: 10,
+                    },
+                    BookEntry {
+                        id: BookEntryId(1),
+                        parent: None,
+                        mapping_row: 1,
+                        chapter: Some(2),
+                        title: second_title.into(),
+                        kind: BookEntryKind::Chapter,
+                        role_status: BookEvidenceStatus::Confirmed,
+                        boundary_status: BookEvidenceStatus::Confirmed,
+                        evidence: String::new(),
+                        source: None,
+                        image_uses: BookImageUses::default(),
+                        unit_count: 12,
+                    },
+                ],
+                images: vec![
+                    BookImage {
+                        id: BookImageId(0),
+                        name: "cover.png".into(),
+                        canonical_path: "images/cover.png".into(),
+                        object_sha256: Some([3; 32]),
+                        byte_len: Some(128),
+                        source_relative_path: Some("images/cover.png".into()),
+                        uses: vec![],
+                        unassigned_reason: None,
+                    },
+                    BookImage {
+                        id: BookImageId(1),
+                        name: "scene1.png".into(),
+                        canonical_path: "images/scene1.png".into(),
+                        object_sha256: Some([4; 32]),
+                        byte_len: Some(256),
+                        source_relative_path: Some("images/scene1.png".into()),
+                        uses: vec![],
+                        unassigned_reason: None,
+                    },
+                ],
+                occurrences: vec![],
+                main_chapters: 2,
+                provisional_chapters: 0,
+                issue_records: 0,
+                issue_counts: vec![],
+            }))
+        }
+        fn resolve_declared_cover(
+            &self,
+            ctx: &crate::book_reading::BookReadContext,
+        ) -> Result<crate::import_commands::BookCoverResolution, crate::import_commands::BookError>
+        {
+            Ok(crate::import_commands::BookCoverResolution::Declared(
+                Box::new(crate::import_commands::BookCoverDeclaration {
+                    context: ctx.clone(),
+                    image: crate::book_reading::BookImageId(0),
+                    name: "cover.png".into(),
+                    media_type: Some("image/png".into()),
+                    byte_len: Some(128),
+                    object_sha256: Some([3; 32]),
+                }),
+            ))
+        }
+        fn terminal_image_catalog(
+            &self,
+            ctx: &crate::book_reading::BookReadContext,
+        ) -> Result<Option<Arc<crate::image_viewer::ImageCatalog>>, crate::import_commands::BookError>
+        {
+            Ok(Some(Arc::new(crate::image_viewer::ImageCatalog {
+                context: ctx.clone(),
+                cover: Some(crate::image_viewer::CatalogImageKey(0)),
+                entries: vec![
+                    crate::image_viewer::ImageResource {
+                        key: crate::image_viewer::CatalogImageKey(0),
+                        image: Some(crate::book_reading::BookImageId(0)),
+                        name: "cover.png".into(),
+                        canonical_path: Some("images/cover.png".into()),
+                        occurrences: vec![],
+                        media_type: Some("image/png".into()),
+                        byte_len: Some(128),
+                        object_sha256: Some([3; 32]),
+                        unavailable: None,
+                    },
+                    crate::image_viewer::ImageResource {
+                        key: crate::image_viewer::CatalogImageKey(1),
+                        image: Some(crate::book_reading::BookImageId(1)),
+                        name: "scene1.png".into(),
+                        canonical_path: Some("images/scene1.png".into()),
+                        occurrences: vec![],
+                        media_type: Some("image/png".into()),
+                        byte_len: Some(256),
+                        object_sha256: Some([4; 32]),
+                        unavailable: None,
+                    },
+                ],
+            })))
+        }
+        fn view(
+            &self,
+            _: &BookWorkspace,
+            _: &nt_application::volume_import::VolumeId,
+            _: crate::import_commands::BookPosition,
+        ) -> Result<crate::import_commands::BookView, crate::import_commands::BookError> {
+            Err(crate::import_commands::BookError::NotSaved)
+        }
+        fn preview(
+            &self,
+            _: &BookWorkspace,
+            _: &nt_application::volume_import::VolumeId,
+            _: &crate::import_commands::BookEdit,
+        ) -> Result<String, crate::import_commands::BookError> {
+            Err(crate::import_commands::BookError::InvalidEdit)
+        }
+        fn save(
+            &self,
+            _: &BookWorkspace,
+            _: &nt_application::volume_import::VolumeId,
+            _: &crate::import_commands::BookEdit,
+        ) -> Result<crate::import_commands::BookChange, crate::import_commands::BookError> {
+            Err(crate::import_commands::BookError::InvalidEdit)
+        }
+    }
+
+    #[test]
+    fn tc25_hero_hosted_in_overview_with_switcher_chapter_search_f2_import_and_f11() {
+        let ws = Arc::new(HybridMockWorkspace {
+            picker_result: Mutex::new(None),
+            fail_bad: false,
+        });
+        let vols = Arc::new(RichHeroVolumes {
+            choose_calls: std::sync::atomic::AtomicUsize::new(0),
+        });
+        let (mut state, workspace_form, imports) = seed_open_workspace_loop(
+            ws,
+            Some(vols.clone()),
+            None,
+            crate::navigation::Screen::Overview,
+        );
+        // Toggle Sidebar off with Ctrl+B at 100x30 so Volume Switcher pills appear inside main_area.
+        state.set_terminal_size(100, 30);
+        let driver = HybridTestDriver::new(
+            100,
+            30,
+            vec![
+                None,
+                None,
+                Some(key(KeyCode::Char('b'), KeyModifiers::CONTROL)),
+                // Click Volume Switcher pill "Tap 02" on row y=3 (header=0, topbar=1, companion=2, pills=3)
+                Some(mouse_click(11, 3)),
+                None,
+                None,
+                // Enter chapter search '/', type '2' and 'c' (both would trigger topbar/workspace if not guarded!)
+                Some(key(KeyCode::Char('/'), KeyModifiers::NONE)),
+                Some(key(KeyCode::Char('2'), KeyModifiers::NONE)),
+                Some(key(KeyCode::Char('c'), KeyModifiers::NONE)),
+                // Esc clears chapter search cleanly
+                Some(key(KeyCode::Esc, KeyModifiers::NONE)),
+                // F2 opens Thao tác khác inside shell.main on Overview
+                Some(key(KeyCode::F(2), KeyModifiers::NONE)),
+                Some(key(KeyCode::Esc, KeyModifiers::NONE)),
+                // Navigate to ImportEpub (Sidebar shortcut via Topbar or Ctrl+F?) -> click '2' vs 'O': open F11 focus mode!
+                Some(key(KeyCode::F(11), KeyModifiers::NONE)),
+                Some(key(KeyCode::F(11), KeyModifiers::NONE)),
+                Some(key(KeyCode::Char('c'), KeyModifiers::CONTROL)),
+            ],
+        );
+        let frames = driver.frames.clone();
+        assert!(
+            run_shell_loop(
+                driver,
+                state,
+                workspace_form,
+                imports,
+                UiPreferences::default(),
+                DiagnosticStore::default(),
+            )
+            .is_ok()
+        );
+        let frames = frames.borrow();
+        // Overview Hero keeps Topbar + Companion + Keybar visible and shows Tap 01/02 switcher pills.
+        assert!(
+            frames.iter().any(|f| f.contains("1 Thư viện")
+                && f.contains("Tap 01")
+                && f.contains("Tap 02")
+                && f.contains("Đang phát triển (Phase 03–04)")),
+            "expected shell-hosted Volume Hero with switcher pills:\n{:?}",
+            frames.first()
+        );
+        // Volume Switcher click switched to Tap 02 outline ("Mo dau Tap 02").
+        assert!(
+            frames.iter().any(|f| f.contains("Mo dau Tap 02")),
+            "clicking Tap 02 pill must switch to Tap 02 outline"
+        );
+        // Chapter search guard kept '2' and 'c' inside Tìm chương without hijacking Topbar or Workspace Create.
+        assert!(
+            frames.iter().any(|f| f.contains("Tìm chương (/): 2c")
+                && f.contains("1 Thư viện")
+                && !f.contains("Tạo workspace")),
+            "chapter search '/' + '2c' must stay guarded inside Overview Volume Hero"
+        );
+        // F2 opened Thao tác khác without hiding F3 Shaula companion bar.
+        assert!(
+            frames
+                .iter()
+                .any(|f| f.contains("Thao tác khác") && f.contains("Shaula")),
+            "F2 on Overview Hero must keep Companion bar intact"
+        );
+        // F11 Focus Mode hides Companion bar in one frame, and second F11 restores it.
+        assert!(
+            frames
+                .iter()
+                .any(|f| !f.contains("Shaula · Đang chờ") && f.contains("Mo dau Tap 02")),
+            "F11 Focus Mode must hide Companion bar while keeping Volume Hero"
+        );
+        let last = frames.last().unwrap();
+        assert!(
+            last.contains("1 Thư viện")
+                && last.contains("Shaula · Đang chờ")
+                && last.contains("F3] Shaula"),
+            "second F11 must restore full Hybrid shell chrome:\n{last}"
+        );
+    }
+
+    #[test]
+    fn tc25_import_epub_screen_in_hybrid_shell_triggers_picker() {
+        let ws = Arc::new(HybridMockWorkspace {
+            picker_result: Mutex::new(None),
+            fail_bad: false,
+        });
+        let vols = Arc::new(RichHeroVolumes {
+            choose_calls: std::sync::atomic::AtomicUsize::new(0),
+        });
+        let (state, workspace_form, imports) = seed_open_workspace_loop(
+            ws,
+            Some(vols.clone()),
+            None,
+            crate::navigation::Screen::ImportEpub,
+        );
+        let driver = HybridTestDriver::new(
+            120,
+            40,
+            vec![
+                None,
+                // Button row inside shell.main (y = header(1)+topbar(1)+companion(1)+breadcrumb(1)+3 = 7)
+                Some(mouse_click(26, 7)),
+                Some(key(KeyCode::Char('c'), KeyModifiers::CONTROL)),
+            ],
+        );
+        let frames = driver.frames.clone();
+        assert!(
+            run_shell_loop(
+                driver,
+                state,
+                workspace_form,
+                imports,
+                UiPreferences::default(),
+                DiagnosticStore::default(),
+            )
+            .is_ok()
+        );
+        assert_eq!(
+            vols.choose_calls.load(std::sync::atomic::Ordering::SeqCst),
+            1
+        );
+        let first = frames.borrow().first().unwrap().clone();
+        assert!(
+            first.contains("NHẬP TẬP TRUYỆN TỪ EPUB") && first.contains("EPUB 2/3"),
+            "Screen 05 v0.4 layout must render inside Hybrid Shell:\n{first}"
+        );
+    }
+
+    #[test]
+    fn tc26_quiet_image_viewer_entry_points_sidebar_autohide_pager_and_actions() {
+        let ws = Arc::new(HybridMockWorkspace {
+            picker_result: Mutex::new(None),
+            fail_bad: false,
+        });
+        let vols = Arc::new(RichHeroVolumes {
+            choose_calls: std::sync::atomic::AtomicUsize::new(0),
+        });
+        let imgs = Arc::new(HybridMockImages {
+            reveals: std::sync::atomic::AtomicUsize::new(0),
+        });
+        let (state, workspace_form, imports) = seed_open_workspace_loop(
+            ws,
+            Some(vols),
+            Some(imgs.clone()),
+            crate::navigation::Screen::Overview,
+        );
+        let driver = HybridTestDriver::new(
+            120,
+            40,
+            vec![
+                None,
+                None,
+                // Open Quiet Image Viewer via 'A' (Gallery [Ảnh toàn tập (2)]) -> Enter first image
+                Some(key(KeyCode::Char('a'), KeyModifiers::NONE)),
+                Some(key(KeyCode::Enter, KeyModifiers::NONE)),
+                // Pager Next ('→') moves 1/2 -> 2/2 (scene1.png), Reveal ('O'), Prev ('←'), Esc restores Sidebar
+                Some(key(KeyCode::Right, KeyModifiers::NONE)),
+                Some(key(KeyCode::Char('o'), KeyModifiers::NONE)),
+                Some(key(KeyCode::Left, KeyModifiers::NONE)),
+                Some(key(KeyCode::Esc, KeyModifiers::NONE)),
+                // Also verify Cover key 'C' -> 'Enter' opens Quiet Image Viewer on Overview
+                Some(key(KeyCode::Char('c'), KeyModifiers::NONE)),
+                Some(key(KeyCode::Enter, KeyModifiers::NONE)),
+                Some(key(KeyCode::Esc, KeyModifiers::NONE)),
+                // Click Sidebar "Ảnh & Xuất bản" (group 1, item 4 -> screen ImagesAndExport)
+                // Or press Tab -> Sidebar -> Down to ImagesAndExport -> Enter:
+                Some(key(KeyCode::Char('4'), KeyModifiers::NONE)),
+                None,
+                Some(key(KeyCode::Char('c'), KeyModifiers::CONTROL)),
+            ],
+        );
+        let frames = driver.frames.clone();
+        assert!(
+            run_shell_loop(
+                driver,
+                state,
+                workspace_form,
+                imports,
+                UiPreferences::default(),
+                DiagnosticStore::default(),
+            )
+            .is_ok()
+        );
+        assert_eq!(imgs.reveals.load(std::sync::atomic::Ordering::SeqCst), 1);
+        let frames = frames.borrow();
+        assert!(
+            frames.iter().any(|f| f.contains("Hình ảnh · Tap 01")
+                && f.contains("1/2")
+                && f.contains("Đối khớp images/edit/: Đang phát triển (Phase 07)")
+                && f.contains("[O Mở thư mục]")
+                && !f.contains("Tổng quan")),
+            "Quiet Image Viewer must render .image-browser layout and auto-hide Sidebar"
+        );
+        assert!(
+            frames
+                .iter()
+                .any(|f| f.contains("2/2") && f.contains("scene1.png")),
+            "Right arrow must advance Quiet Image Viewer pager to 2/2 scene1.png"
+        );
+        assert!(
+            frames
+                .iter()
+                .any(|f| f.contains("Tổng quan") && f.contains("Đang phát triển (Phase 03–04)")),
+            "Esc from Quiet Image Viewer must restore Sidebar and return to Overview Hero"
+        );
+        let last = frames.last().unwrap();
+        assert!(
+            last.contains("Hình ảnh · Tap 01") && last.contains("4 Xuất bản"),
+            "Switching to group 4 must land on ImagesAndExport and auto-open Quiet Image Viewer:\n{last}"
+        );
+    }
+
+    #[test]
+    fn tc26_images_and_export_screen_auto_opens_viewer_and_navigates_to_export() {
+        let ws = Arc::new(HybridMockWorkspace {
+            picker_result: Mutex::new(None),
+            fail_bad: false,
+        });
+        let vols = Arc::new(RichHeroVolumes {
+            choose_calls: std::sync::atomic::AtomicUsize::new(0),
+        });
+        let imgs = Arc::new(HybridMockImages {
+            reveals: std::sync::atomic::AtomicUsize::new(0),
+        });
+        let (state, workspace_form, imports) = seed_open_workspace_loop(
+            ws,
+            Some(vols),
+            Some(imgs),
+            crate::navigation::Screen::ImagesAndExport,
+        );
+        let driver = HybridTestDriver::new(
+            120,
+            40,
+            vec![
+                None,
+                None,
+                // Click second image entry "scene1.png" on left pane (y = header(1)+topbar(1)+companion(1)+4 = 7, x = 4)
+                Some(mouse_click(4, 7)),
+                // Click [Xuất EPUB ›] button on viewer header row (y = 3, right-aligned near x=108..119)
+                Some(mouse_click(110, 3)),
+                Some(key(KeyCode::Char('c'), KeyModifiers::CONTROL)),
+            ],
+        );
+        let frames = driver.frames.clone();
+        assert!(
+            run_shell_loop(
+                driver,
+                state,
+                workspace_form,
+                imports,
+                UiPreferences::default(),
+                DiagnosticStore::default(),
+            )
+            .is_ok()
+        );
+        let frames = frames.borrow();
+        assert!(
+            frames
+                .iter()
+                .any(|f| f.contains("Hình ảnh · Tap 01") && !f.contains("Tổng quan")),
+            "Screen::ImagesAndExport must auto-open Quiet Image Viewer with Sidebar hidden"
+        );
+        assert!(
+            frames
+                .iter()
+                .any(|f| f.contains("2/2") && f.contains("scene1.png")),
+            "clicking scene1.png in left list must switch viewer to 2/2 scene1.png"
+        );
+        let last = frames.last().unwrap();
+        assert!(
+            last.contains("Export sẽ được triển khai") && last.contains("4 Xuất bản"),
+            "clicking [Xuất EPUB ›] must navigate to Screen::Export and restore chrome:\n{last}"
+        );
+    }
+
+    #[test]
+    fn cp14_b01_sixel_cover_viewport_and_scroll_wheel_align_with_volume_switcher() {
+        let ws = Arc::new(HybridMockWorkspace {
+            picker_result: Mutex::new(None),
+            fail_bad: false,
+        });
+        let vols = Arc::new(RichHeroVolumes {
+            choose_calls: std::sync::atomic::AtomicUsize::new(0),
+        });
+        let (mut state, _workspace_form, mut imports) =
+            seed_open_workspace_loop(ws, Some(vols), None, crate::navigation::Screen::Overview);
+        state.set_terminal_size(80, 24);
+        imports.set_screen(crate::navigation::Screen::Overview);
+
+        // Drain Catalog + Outline threads deterministically.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        let mut ready_polls = 0usize;
+        while std::time::Instant::now() < deadline {
+            if imports.poll().0 {
+                ready_polls += 1;
+                if ready_polls >= 2 {
+                    break;
+                }
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(ready_polls >= 2);
+
+        let area = Rect::new(0, 0, 80, 24);
+        state.set_volume_hero_root(imports.is_hero_root());
+        let shell = crate::rendering::shell_areas(area, &state, true);
+        let sidebar_full = shell.sidebar.width >= 24;
+        assert!(!sidebar_full);
+        imports.set_shell_context(true, sidebar_full);
+
+        let frame = imports.shell_browser_frame(shell.main).unwrap();
+        let mut buf = Buffer::empty(area);
+        let mut cover_vp_from_render = None;
+        crate::rendering::render_hybrid_with_main(
+            &mut buf,
+            area,
+            &state,
+            None,
+            &[],
+            |b, main_area, tokens, symbols, no_color| {
+                frame.render_in_shell(
+                    b,
+                    main_area,
+                    &state,
+                    tokens,
+                    symbols,
+                    no_color,
+                    sidebar_full,
+                );
+                // Cover box top border is rendered 2 rows below main_area.y (row 0=pills, row 1=divider, row 2=border) -> inner top is main_area.y + 3.
+                cover_vp_from_render = Some(main_area.y + 3);
+            },
+        );
+        let rendered = buffer_text(&buf, area);
+        assert!(
+            rendered.contains("Tap 01") && rendered.contains("Tap 02"),
+            "Volume Switcher pills must render at 80x24:\n{rendered}"
+        );
+        let line_with_border = rendered.lines().nth(usize::from(shell.main.y + 2)).unwrap();
+        assert!(
+            line_with_border.starts_with('┌'),
+            "Cover box border must start at y = main_area.y + 2 below Volume Switcher, got row:\n{line_with_border}\nfull:\n{rendered}"
+        );
+
+        let computed_vp = imports
+            .browser_image_viewport_in_shell(shell.main, sidebar_full)
+            .expect("browser_image_viewport_in_shell must exist when 2 volumes loaded");
+        assert_eq!(
+            computed_vp.y(),
+            cover_vp_from_render.unwrap(),
+            "Sixel cover viewport y must align exactly inside rendered cover_box below Volume Switcher"
+        );
+        // Verify scroll_wheel_in_shell does not panic and aligns hit coordinates with switcher present.
+        assert!(
+            !imports.scroll_browser_in_shell(
+                shell.main,
+                state.symbol_mode(),
+                sidebar_full,
+                shell.main.x + 1,
+                shell.main.y,
+                true
+            ),
+            "scrolling on switcher bar itself must not scroll list"
+        );
+    }
+
+    #[test]
+    fn cp14_b02_volume_switcher_visible_at_100x30_compact_rail() {
+        let ws = Arc::new(HybridMockWorkspace {
+            picker_result: Mutex::new(None),
+            fail_bad: false,
+        });
+        let vols = Arc::new(RichHeroVolumes {
+            choose_calls: std::sync::atomic::AtomicUsize::new(0),
+        });
+        let (mut state, workspace_form, imports) =
+            seed_open_workspace_loop(ws, Some(vols), None, crate::navigation::Screen::Overview);
+        state.set_terminal_size(100, 30);
+        // No Ctrl+B pressed: 100x30 shows 5ch icon rail, so Volume Switcher pills MUST be visible.
+        // Sidebar occupies x=0..5 -> main_area.x = 5 -> " Tap 01 " at x=5..13, gap x=13, " Tap 02 " at x=14..22 on y=3.
+        let driver = HybridTestDriver::new(
+            100,
+            30,
+            vec![
+                None,
+                None,
+                Some(mouse_click(16, 3)),
+                None,
+                None,
+                Some(key(KeyCode::Char('c'), KeyModifiers::CONTROL)),
+            ],
+        );
+        let frames = driver.frames.clone();
+        assert!(
+            run_shell_loop(
+                driver,
+                state,
+                workspace_form,
+                imports,
+                UiPreferences::default(),
+                DiagnosticStore::default(),
+            )
+            .is_ok()
+        );
+        let frames = frames.borrow();
+        assert!(
+            frames
+                .iter()
+                .any(|f| f.contains("Tap 01") && f.contains("Tap 02") && f.contains("◆2")),
+            "100x30 Compact rail must display Volume Switcher pills alongside 5ch rail"
+        );
+        let last = frames.last().unwrap();
+        assert!(
+            last.contains("Mo dau Tap 02"),
+            "Clicking Tap 02 on Compact 100x30 switcher must switch active volume:\n{last}"
+        );
+    }
+
+    #[test]
+    fn cp14_b04_cover_focus_c_at_80x24_and_120x40_two_pane_chapter_detail() {
+        // Part A: 80x24 Cover focus with 'c' + Enter must open Quiet Image Viewer instead of opening chapter 1.
+        let ws = Arc::new(HybridMockWorkspace {
+            picker_result: Mutex::new(None),
+            fail_bad: false,
+        });
+        let vols = Arc::new(RichHeroVolumes {
+            choose_calls: std::sync::atomic::AtomicUsize::new(0),
+        });
+        let (mut state, workspace_form, imports) =
+            seed_open_workspace_loop(ws, Some(vols), None, crate::navigation::Screen::Overview);
+        state.set_terminal_size(80, 24);
+        let driver = HybridTestDriver::new(
+            80,
+            24,
+            vec![
+                None,
+                None,
+                Some(key(KeyCode::Char('c'), KeyModifiers::NONE)),
+                Some(key(KeyCode::Enter, KeyModifiers::NONE)),
+                Some(key(KeyCode::Char('c'), KeyModifiers::CONTROL)),
+            ],
+        );
+        let frames_80 = driver.frames.clone();
+        assert!(
+            run_shell_loop(
+                driver,
+                state,
+                workspace_form,
+                imports,
+                UiPreferences::default(),
+                DiagnosticStore::default(),
+            )
+            .is_ok()
+        );
+        let last_80 = frames_80.borrow().last().unwrap().clone();
+        assert!(
+            last_80.contains("Hình ảnh · Tap 01"),
+            "At 80x24 in Hybrid Shell, pressing 'c' + Enter must focus Cover and open Quiet Image Viewer:\n{last_80}"
+        );
+
+        // Part B: 120x40 (main_area width = 96 >= 84) must render left "Mục lục" and right chapter detail "Chuong 1" (not duplicate Mục lục!).
+        let ws2 = Arc::new(HybridMockWorkspace {
+            picker_result: Mutex::new(None),
+            fail_bad: false,
+        });
+        let vols2 = Arc::new(RichHeroVolumes {
+            choose_calls: std::sync::atomic::AtomicUsize::new(0),
+        });
+        let (state2, workspace_form2, imports2) =
+            seed_open_workspace_loop(ws2, Some(vols2), None, crate::navigation::Screen::Overview);
+        let driver2 = HybridTestDriver::new(
+            120,
+            40,
+            vec![
+                None,
+                None,
+                Some(key(KeyCode::Char('c'), KeyModifiers::CONTROL)),
+            ],
+        );
+        let frames_120 = driver2.frames.clone();
+        assert!(
+            run_shell_loop(
+                driver2,
+                state2,
+                workspace_form2,
+                imports2,
+                UiPreferences::default(),
+                DiagnosticStore::default(),
+            )
+            .is_ok()
+        );
+        let last_120 = frames_120.borrow().last().unwrap().clone();
+        assert!(
+            last_120.contains("┌Mục lục")
+                && last_120.contains("┌Chuong 1")
+                && last_120.contains("› Đọc chương"),
+            "At 120x40 (shell.main=96ch >= 84), two-pane Hero must show left Mục lục and right Chuong 1 detail:\n{last_120}"
+        );
+        assert_eq!(
+            last_120.matches("┌Mục lục").count(),
+            1,
+            "120x40 Hero must NOT duplicate ┌Mục lục title across both panes:\n{last_120}"
+        );
+    }
+
+    #[test]
+    fn cp14_b05_images_and_export_empty_workspace_keeps_sidebar_and_esc_leaves_viewer_cleanly() {
+        // Case A: Empty workspace on Screen::ImagesAndExport must keep Sidebar visible so Export stays reachable.
+        let ws = Arc::new(HybridMockWorkspace {
+            picker_result: Mutex::new(None),
+            fail_bad: false,
+        });
+        let (state, workspace_form, imports) =
+            seed_open_workspace_loop(ws, None, None, crate::navigation::Screen::ImagesAndExport);
+        let driver = HybridTestDriver::new(
+            120,
+            40,
+            vec![None, Some(key(KeyCode::Char('c'), KeyModifiers::CONTROL))],
+        );
+        let frames_empty = driver.frames.clone();
+        assert!(
+            run_shell_loop(
+                driver,
+                state,
+                workspace_form,
+                imports,
+                UiPreferences::default(),
+                DiagnosticStore::default(),
+            )
+            .is_ok()
+        );
+        let last_empty = frames_empty.borrow().last().unwrap().clone();
+        assert!(
+            last_empty.contains("◆ Hình ảnh")
+                && last_empty.contains("◇ Export")
+                && last_empty.contains("Phase 07"),
+            "Empty workspace on ImagesAndExport must keep Group 4 Sidebar visible:\n{last_empty}"
+        );
+
+        // Case B: Workspace with volumes auto-opens Quiet Image Viewer on ImagesAndExport, and Esc exits cleanly to Library with Sidebar restored.
+        let ws2 = Arc::new(HybridMockWorkspace {
+            picker_result: Mutex::new(None),
+            fail_bad: false,
+        });
+        let vols2 = Arc::new(RichHeroVolumes {
+            choose_calls: std::sync::atomic::AtomicUsize::new(0),
+        });
+        let (state2, workspace_form2, imports2) = seed_open_workspace_loop(
+            ws2,
+            Some(vols2),
+            None,
+            crate::navigation::Screen::ImagesAndExport,
+        );
+        let driver2 = HybridTestDriver::new(
+            120,
+            40,
+            vec![
+                None,
+                None,
+                Some(key(KeyCode::Esc, KeyModifiers::NONE)),
+                Some(key(KeyCode::Char('c'), KeyModifiers::CONTROL)),
+            ],
+        );
+        let frames_populated = driver2.frames.clone();
+        assert!(
+            run_shell_loop(
+                driver2,
+                state2,
+                workspace_form2,
+                imports2,
+                UiPreferences::default(),
+                DiagnosticStore::default(),
+            )
+            .is_ok()
+        );
+        let last_populated = frames_populated.borrow().last().unwrap().clone();
+        assert!(
+            last_populated.contains("◇ Tổng quan")
+                && last_populated.contains("◆ Tập và chương")
+                && last_populated.contains("┌Mục lục"),
+            "Pressing Esc in ImagesAndExport viewer must navigate to VolumesAndChapters with Sidebar restored:\n{last_populated}"
         );
     }
 }

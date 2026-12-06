@@ -69,6 +69,7 @@ pub(crate) struct ImportScreen {
     leave_browser_focus: bool,
     browser_help: bool,
     browser_quit: bool,
+    browser_navigation: Option<Screen>,
     recent_import: Option<VolumeId>,
     image_actions: ImageController,
     cover_controller: CoverController,
@@ -149,7 +150,7 @@ impl ImportScreen {
     }
 
     fn active_image_selection(&self) -> Option<ImageSelection> {
-        if self.screen != Screen::VolumesAndChapters || self.editing {
+        if !self.is_browser_screen() {
             return None;
         }
         let selection = self.browser.image_selection()?;
@@ -190,10 +191,83 @@ impl ImportScreen {
             Effect::LeaveFocus => self.leave_browser_focus = true,
             Effect::Help => self.browser_help = true,
             Effect::ShiftVolume(forward) => self.shift_volume(forward),
+            Effect::SelectVolume(volume) => {
+                self.select_volume(volume);
+                self.editing = false;
+                self.picker_focused = false;
+                self.queue_view();
+            }
+            Effect::GoLibrary => {
+                self.browser.clear_viewer_mode();
+                self.browser_navigation = Some(Screen::VolumesAndChapters);
+            }
+            Effect::GoExport => {
+                self.browser.clear_viewer_mode();
+                self.browser_navigation = Some(Screen::Export);
+            }
             Effect::Shutdown => self.browser_quit = true,
         }
     }
 
+    pub(crate) fn is_browser_screen(&self) -> bool {
+        self.browser_enabled
+            && !self.editing
+            && (self.screen == Screen::VolumesAndChapters
+                || (self.screen == Screen::Overview && !self.catalog.is_empty())
+                || (self.screen == Screen::ImagesAndExport && !self.catalog.is_empty()))
+    }
+
+    pub(crate) fn text_input_active(&self) -> bool {
+        self.editing || (self.is_browser_screen() && self.browser.searching())
+    }
+
+    pub(crate) fn viewer_active(&self) -> bool {
+        self.is_browser_screen() && self.browser.is_viewer_active()
+    }
+
+    pub(crate) fn set_shell_context(&mut self, in_shell: bool, sidebar_full: bool) {
+        self.browser.set_shell_context(in_shell, sidebar_full);
+    }
+
+    fn sync_browser_volumes(&mut self) {
+        self.browser.volume_count = self.catalog.len();
+        self.browser.volumes = self
+            .catalog
+            .iter()
+            .map(|book| {
+                let active = Some(&book.id) == self.selected.as_ref();
+                (book.id.clone(), book.title.clone(), active)
+            })
+            .collect();
+    }
+
+    pub(crate) fn is_hero_root(&self) -> bool {
+        self.browser_enabled
+            && !self.editing
+            && ((self.screen == Screen::Overview
+                && !self.catalog.is_empty()
+                && !self.browser.is_viewer_active())
+                || (self.screen == Screen::VolumesAndChapters && self.browser.is_hero_root()))
+    }
+
+    pub(crate) fn take_browser_navigation(&mut self) -> Option<Screen> {
+        self.browser_navigation.take()
+    }
+
+    fn populate_browser_metadata(&mut self, mut frame: BrowserFrame) -> BrowserFrame {
+        self.sync_browser_volumes();
+        frame.volumes = self.browser.volumes.clone();
+        frame.workspace_label = self
+            .workspace
+            .as_ref()
+            .and_then(|(_, ws)| ws.path.file_name())
+            .map(|name| name.to_string_lossy().into_owned())
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| "Workspace".to_owned());
+        frame
+    }
+
+    #[cfg(test)]
     pub(crate) fn browser_frame(&mut self, area: Rect) -> Option<BrowserFrame> {
         self.browser_area = area;
         if !self.browser_enabled || self.screen != Screen::VolumesAndChapters || self.editing {
@@ -201,8 +275,21 @@ impl ImportScreen {
         }
         self.browser.status = self.notice.clone();
         self.browser.cover_status = self.cover_controller.status_line();
-        self.browser.volume_count = self.catalog.len();
-        Some(self.browser.frame(area))
+        self.sync_browser_volumes();
+        let frame = self.browser.frame(area);
+        Some(self.populate_browser_metadata(frame))
+    }
+
+    pub(crate) fn shell_browser_frame(&mut self, main_area: Rect) -> Option<BrowserFrame> {
+        self.browser_area = main_area;
+        if !self.is_browser_screen() {
+            return None;
+        }
+        self.browser.status = self.notice.clone();
+        self.browser.cover_status = self.cover_controller.status_line();
+        self.sync_browser_volumes();
+        let frame = self.browser.frame(main_area);
+        Some(self.populate_browser_metadata(frame))
     }
 
     #[cfg(windows)]
@@ -229,6 +316,78 @@ impl ImportScreen {
         &mut self.cover_controller
     }
 
+    fn sync_cover_with_viewport(
+        &mut self,
+        active: Option<(
+            crate::book_reading::BookReadContext,
+            crate::cover_images::ViewportRect,
+        )>,
+        now: std::time::Instant,
+    ) -> bool {
+        if active.is_some()
+            && let Some(context) = self.browser.context().cloned()
+        {
+            if let Some(resolution) = self.browser.image_resolution() {
+                self.cover_controller.set_resolution(context, resolution);
+            } else if let Some((ctx, resolution)) = &self.cover_resolution
+                && ctx == &context
+            {
+                self.cover_controller
+                    .set_resolution(ctx.clone(), resolution.clone());
+            } else {
+                self.cover_controller
+                    .clear_resolution_for_pending(Some(context));
+            }
+        }
+        self.cover_controller.sync_ui(active, now)
+    }
+
+    pub(crate) fn sync_cover_in_shell(
+        &mut self,
+        main_area: Rect,
+        help_open: bool,
+        sidebar_full: bool,
+        now: std::time::Instant,
+    ) -> bool {
+        self.sync_browser_volumes();
+        self.browser.set_shell_context(true, sidebar_full);
+        let active = if self.is_browser_screen() && !help_open {
+            self.browser.context().cloned().zip(
+                self.browser
+                    .image_viewport_in_shell(main_area, sidebar_full),
+            )
+        } else {
+            None
+        };
+        self.sync_cover_with_viewport(active, now)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn browser_image_viewport_in_shell(
+        &self,
+        main_area: Rect,
+        sidebar_full: bool,
+    ) -> Option<crate::cover_images::ViewportRect> {
+        self.browser
+            .image_viewport_in_shell(main_area, sidebar_full)
+    }
+
+    pub(crate) fn active_sixel_in_shell(
+        &self,
+        main_area: Rect,
+        help_open: bool,
+        sidebar_full: bool,
+    ) -> Option<crate::terminal::SixelOverlay<'_>> {
+        if !self.is_browser_screen() || help_open {
+            return None;
+        }
+        let vp = self
+            .browser
+            .image_viewport_in_shell(main_area, sidebar_full)?;
+        self.cover_controller.active_sixel(vp)
+    }
+
+    #[cfg(test)]
     pub(crate) fn sync_cover(
         &mut self,
         area: Rect,
@@ -240,19 +399,6 @@ impl ImportScreen {
             && !self.editing
             && !help_open
         {
-            if let Some(context) = self.browser.context().cloned() {
-                if let Some(resolution) = self.browser.image_resolution() {
-                    self.cover_controller.set_resolution(context, resolution);
-                } else if let Some((ctx, resolution)) = &self.cover_resolution
-                    && ctx == &context
-                {
-                    self.cover_controller
-                        .set_resolution(ctx.clone(), resolution.clone());
-                } else {
-                    self.cover_controller
-                        .clear_resolution_for_pending(Some(context));
-                }
-            }
             self.browser
                 .context()
                 .cloned()
@@ -260,9 +406,10 @@ impl ImportScreen {
         } else {
             None
         };
-        self.cover_controller.sync_ui(active, now)
+        self.sync_cover_with_viewport(active, now)
     }
 
+    #[cfg(test)]
     pub(crate) fn active_sixel(
         &self,
         area: Rect,
@@ -279,6 +426,54 @@ impl ImportScreen {
         self.cover_controller.active_sixel(vp)
     }
 
+    pub(crate) fn click_browser_in_shell(
+        &mut self,
+        main_area: Rect,
+        symbol_mode: SymbolMode,
+        sidebar_full: bool,
+        x: u16,
+        y: u16,
+    ) -> bool {
+        self.browser.set_shell_context(true, sidebar_full);
+        let Some(frame) = self.shell_browser_frame(main_area) else {
+            return false;
+        };
+        let Some(action) = frame.hit_in_shell(main_area, symbol_mode, sidebar_full, x, y) else {
+            return false;
+        };
+        self.notice.clear();
+        let viewer_was_active = self.browser.is_viewer_active();
+        let effect = self.browser.action(action);
+        self.browser_effect(effect);
+        if self.screen == Screen::ImagesAndExport
+            && viewer_was_active
+            && !self.browser.is_viewer_active()
+            && self.browser_navigation.is_none()
+        {
+            self.browser.clear_viewer_mode();
+            self.browser_navigation = Some(Screen::VolumesAndChapters);
+        }
+        true
+    }
+
+    pub(crate) fn scroll_browser_in_shell(
+        &mut self,
+        main_area: Rect,
+        symbol_mode: SymbolMode,
+        sidebar_full: bool,
+        x: u16,
+        y: u16,
+        down: bool,
+    ) -> bool {
+        if !self.is_browser_screen() {
+            return false;
+        }
+        self.sync_browser_volumes();
+        self.browser
+            .scroll_wheel_in_shell(main_area, symbol_mode, x, y, down, sidebar_full)
+    }
+
+    #[cfg(test)]
     pub(crate) fn click_browser(&mut self, area: Rect, x: u16, y: u16) -> bool {
         let Some(frame) = self.browser_frame(area) else {
             return false;
@@ -292,6 +487,7 @@ impl ImportScreen {
         true
     }
 
+    #[cfg(test)]
     pub(crate) fn scroll_browser(&mut self, area: Rect, x: u16, y: u16, down: bool) -> bool {
         if !self.browser_enabled || self.screen != Screen::VolumesAndChapters || self.editing {
             return false;
@@ -341,6 +537,7 @@ impl ImportScreen {
             leave_browser_focus: false,
             browser_help: false,
             browser_quit: false,
+            browser_navigation: None,
             recent_import: None,
             image_actions: ImageController::default(),
             cover_controller,
@@ -352,19 +549,211 @@ impl ImportScreen {
         self.workspace.is_some()
             && matches!(
                 screen,
-                Screen::Overview | Screen::VolumesAndChapters | Screen::ImportEpub
+                Screen::Overview
+                    | Screen::VolumesAndChapters
+                    | Screen::ImportEpub
+                    | Screen::ImagesAndExport
             )
     }
 
     pub(crate) fn set_screen(&mut self, screen: Screen) {
         if self.screen != screen {
             self.image_actions.cancel();
-            if screen != Screen::VolumesAndChapters {
-                self.cover_controller
-                    .sync_ui(None, std::time::Instant::now());
+            if self.browser_enabled {
+                if screen == Screen::ImagesAndExport {
+                    let effect = self.browser.open_image_viewer_if_ready();
+                    self.browser_effect(effect);
+                } else if matches!(screen, Screen::Overview | Screen::VolumesAndChapters) {
+                    self.browser.clear_viewer_mode();
+                } else {
+                    self.cover_controller
+                        .sync_ui(None, std::time::Instant::now());
+                }
             }
         }
         self.screen = screen;
+    }
+
+    pub(crate) fn render_import_epub_in_shell(
+        &self,
+        buffer: &mut ratatui::buffer::Buffer,
+        main_area: Rect,
+        tokens: crate::theme::ThemeTokens,
+        symbols: SymbolSet,
+        no_color: bool,
+    ) {
+        use ratatui::buffer::CellWidth;
+        use ratatui::style::{Modifier, Style};
+        use ratatui::text::{Line, Span};
+        use ratatui::widgets::{Block, Paragraph, Widget, Wrap};
+
+        if main_area.width < 30 || main_area.height < 8 {
+            return;
+        }
+        let divider = if symbols.ascii { "|" } else { "·" };
+        let pick_label = if symbols.ascii {
+            "[+ Chọn file .epub...]".to_owned()
+        } else {
+            "[＋ Chọn file .epub…]".to_owned()
+        };
+        let back_label = if symbols.ascii {
+            "[< Quay lại Thư viện]"
+        } else {
+            "[‹ Quay lại Thư viện]"
+        };
+        let mut y = main_area.y;
+        Paragraph::new(Line::from(vec![Span::styled(
+            format!("NHẬP TẬP TRUYỆN TỪ EPUB (nt-epub {divider} Offline, không gọi AI)"),
+            Style::default()
+                .fg(tokens.color(tokens.accent_primary, no_color))
+                .add_modifier(Modifier::BOLD),
+        )]))
+        .render(Rect::new(main_area.x, y, main_area.width, 1), buffer);
+        y = y.saturating_add(1);
+
+        let badge = format!("{} EPUB 2/3 {divider} Không DRM", symbols.check);
+        Paragraph::new(Span::styled(
+            badge,
+            Style::default().fg(tokens.color(tokens.success, no_color)),
+        ))
+        .render(Rect::new(main_area.x, y, main_area.width, 1), buffer);
+        y = y.saturating_add(2);
+
+        let pick_w = pick_label.cell_width().min(main_area.width);
+        Paragraph::new(Span::styled(
+            pick_label,
+            Style::default()
+                .fg(tokens.color(tokens.selection_fg, no_color))
+                .bg(tokens.color(tokens.selection_bg, no_color))
+                .add_modifier(Modifier::BOLD),
+        ))
+        .render(Rect::new(main_area.x, y, pick_w, 1), buffer);
+
+        let back_w = back_label.cell_width();
+        let back_x = main_area.x.saturating_add(pick_w).saturating_add(2);
+        if back_x.saturating_add(back_w) <= main_area.right() {
+            Paragraph::new(Span::styled(
+                back_label,
+                Style::default()
+                    .fg(tokens.color(tokens.text_secondary, no_color))
+                    .add_modifier(Modifier::BOLD),
+            ))
+            .render(Rect::new(back_x, y, back_w, 1), buffer);
+        }
+        y = y.saturating_add(2);
+
+        let notice = if let Some(error) = &self.read_error {
+            error.message().to_owned()
+        } else if !self.notice.is_empty() {
+            self.notice.clone()
+        } else {
+            "Chưa chọn file .epub. Nhấn Enter, I hoặc nút trên để mở hộp chọn tệp.".to_owned()
+        };
+        let notice_style = if self.read_error.is_some()
+            || self.notice.contains("Lỗi")
+            || self.notice.contains("Không")
+            || self.notice.contains("DRM")
+        {
+            Style::default().fg(tokens.color(tokens.error, no_color))
+        } else if self.recent_import.is_some() {
+            Style::default().fg(tokens.color(tokens.success, no_color))
+        } else {
+            Style::default().fg(tokens.color(tokens.info, no_color))
+        };
+        let notice_ascii = crate::book_browser::ascii_safe(&notice, symbols.ascii);
+        Paragraph::new(notice_ascii)
+            .style(notice_style)
+            .wrap(Wrap { trim: true })
+            .render(Rect::new(main_area.x, y, main_area.width, 2), buffer);
+        y = y.saturating_add(3);
+
+        let body_h = main_area.bottom().saturating_sub(y);
+        if body_h < 4 {
+            return;
+        }
+        let scope_text = self.view.as_ref().map_or(
+            "AllText (Dịch tất cả) / Story (Giữ phụ lục)",
+            |view| scope_label(view.mode),
+        );
+        let vol_count = self.catalog.len();
+        let selected_title = self
+            .selected
+            .as_ref()
+            .and_then(|id| self.catalog.iter().find(|v| &v.id == id))
+            .map_or("Chưa có tập", |v| v.title.as_str());
+        let left_lines = vec![
+            Line::from(Span::styled(
+                format!("Số tập hiện có: {vol_count} {divider} Tập đang chọn: {selected_title}"),
+                Style::default().fg(tokens.color(tokens.text_primary, no_color)),
+            )),
+            Line::from(Span::styled(
+                format!("Phạm vi mặc định: {scope_text}"),
+                Style::default().fg(tokens.color(tokens.text_secondary, no_color)),
+            )),
+            Line::from(Span::styled(
+                "Nguyên tác EPUB gốc được lưu bất biến vào objects/*.blob và commit generation mới an toàn.",
+                Style::default().fg(tokens.color(tokens.text_muted, no_color)),
+            )),
+            Line::from(Span::styled(
+                "Kiểm tra EPUB 2/3, từ chối DRM / lỗi đọc trước khi ghi.",
+                Style::default().fg(tokens.color(tokens.text_muted, no_color)),
+            )),
+        ];
+        Paragraph::new(left_lines)
+            .block(
+                Block::bordered()
+                    .border_set(symbols.border_set())
+                    .border_style(Style::default().fg(tokens.color(tokens.border, no_color)))
+                    .title(Span::styled(
+                        "METADATA & CẤU HÌNH",
+                        Style::default().fg(tokens.color(tokens.text_secondary, no_color)),
+                    )),
+            )
+            .wrap(Wrap { trim: true })
+            .render(Rect::new(main_area.x, y, main_area.width, body_h), buffer);
+    }
+
+    pub(crate) fn click_import_epub_in_shell(
+        &mut self,
+        main_area: Rect,
+        symbol_mode: SymbolMode,
+        x: u16,
+        y: u16,
+    ) -> bool {
+        use ratatui::buffer::CellWidth;
+        if main_area.width < 30 || main_area.height < 8 {
+            return false;
+        }
+        let symbols = SymbolSet::for_mode(symbol_mode);
+        let btn_y = main_area.y.saturating_add(3);
+        let pick_label = if symbols.ascii {
+            "[+ Chọn file .epub...]"
+        } else {
+            "[＋ Chọn file .epub…]"
+        };
+        let pick_w = pick_label.cell_width().min(main_area.width);
+        let pick_rect = Rect::new(main_area.x, btn_y, pick_w, 1);
+        if pick_rect.contains((x, y).into()) {
+            self.open_picker();
+            return true;
+        }
+        let back_label = if symbols.ascii {
+            "[< Quay lại Thư viện]"
+        } else {
+            "[‹ Quay lại Thư viện]"
+        };
+        let back_w = back_label.cell_width();
+        let back_rect = Rect::new(
+            main_area.x.saturating_add(pick_w).saturating_add(2),
+            btn_y,
+            back_w,
+            1,
+        );
+        if back_rect.contains((x, y).into()) {
+            self.browser_navigation = Some(Screen::VolumesAndChapters);
+            return true;
+        }
+        false
     }
 
     pub(crate) fn editing(&self) -> bool {
@@ -399,6 +788,7 @@ impl ImportScreen {
         self.catalog.clear();
         self.read_error = None;
         self.selected = None;
+        self.sync_browser_volumes();
         self.view = None;
         self.position = BookPosition::default();
         self.previous_positions.clear();
@@ -508,7 +898,13 @@ impl ImportScreen {
                 }
                 let effect = self.browser.accept(&request, *reply);
                 match image_catalog {
-                    Ok(Some(catalog)) => self.browser.set_image_catalog(catalog),
+                    Ok(Some(catalog)) => {
+                        self.browser.set_image_catalog(catalog);
+                        if self.screen == Screen::ImagesAndExport {
+                            let next = self.browser.open_image_viewer_if_ready();
+                            self.browser_effect(next);
+                        }
+                    }
                     Err(error) => self.browser.image_catalog_failed(error),
                     Ok(None) => {}
                 }
@@ -537,6 +933,7 @@ impl ImportScreen {
                 if self.notice == "Đang đọc danh sách tập…" {
                     self.notice.clear();
                 }
+                self.sync_browser_volumes();
             }
             Ok(ReadResult::View {
                 volume,
@@ -767,6 +1164,7 @@ impl ImportScreen {
             .iter()
             .find(|(id, _)| id == &volume)
             .map_or_else(BookPosition::default, |(_, position)| *position);
+        self.sync_browser_volumes();
     }
 
     fn shift_position(&mut self, selection: KeyCode) {
@@ -938,7 +1336,7 @@ impl ImportScreen {
     }
 
     pub(crate) fn input_form(&self) -> Option<InputForm> {
-        if self.screen != Screen::VolumesAndChapters || !self.editing {
+        if !matches!(self.screen, Screen::Overview | Screen::VolumesAndChapters) || !self.editing {
             return None;
         }
         let index = self.active_draft()?;
@@ -1046,6 +1444,9 @@ impl ImportScreen {
             .iter()
             .position(|book| Some(&book.id) == self.selected.as_ref())
         else {
+            if self.screen == Screen::ImagesAndExport {
+                body.push_str("\nĐối khớp images/edit/: Đang phát triển (Phase 07).");
+            }
             body.push_str("\nWorkspace chưa có tập.");
             return body;
         };
@@ -1117,7 +1518,7 @@ impl ImportScreen {
 impl EventLayer for ImportScreen {
     fn handle_event(&mut self, event: &Event) -> bool {
         let Event::Key(key) = event else { return false };
-        let alt_graph_text = self.screen == Screen::VolumesAndChapters
+        let alt_graph_text = matches!(self.screen, Screen::Overview | Screen::VolumesAndChapters)
             && self.editing
             && matches!(key.code, KeyCode::Char(character) if !character.is_control())
             && (key.modifiers == (KeyModifiers::CONTROL | KeyModifiers::ALT)
@@ -1129,7 +1530,7 @@ impl EventLayer for ImportScreen {
         {
             return false;
         }
-        if self.screen == Screen::VolumesAndChapters && self.editing {
+        if matches!(self.screen, Screen::Overview | Screen::VolumesAndChapters) && self.editing {
             if !matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat)
                 || (key.kind == KeyEventKind::Repeat
                     && !matches!(key.code, KeyCode::Char(_) | KeyCode::Backspace))
@@ -1138,13 +1539,22 @@ impl EventLayer for ImportScreen {
             }
             return self.edit_event(*key);
         }
-        if self.browser_enabled
-            && self.screen == Screen::VolumesAndChapters
-            && let Some(effect) = self.browser.key(*key, self.browser_area)
-        {
-            self.notice.clear();
-            self.browser_effect(effect);
-            return true;
+        if self.is_browser_screen() {
+            self.sync_browser_volumes();
+            let viewer_was_active = self.browser.is_viewer_active();
+            if let Some(effect) = self.browser.key(*key, self.browser_area) {
+                self.notice.clear();
+                self.browser_effect(effect);
+                if self.screen == Screen::ImagesAndExport
+                    && viewer_was_active
+                    && !self.browser.is_viewer_active()
+                    && self.browser_navigation.is_none()
+                {
+                    self.browser.clear_viewer_mode();
+                    self.browser_navigation = Some(Screen::VolumesAndChapters);
+                }
+                return true;
+            }
         }
         if key.kind != KeyEventKind::Press || matches!(key.code, KeyCode::Tab | KeyCode::BackTab) {
             return false;

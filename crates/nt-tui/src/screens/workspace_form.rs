@@ -394,6 +394,7 @@ impl WorkspaceForm {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn click(&mut self, page_row: u16, column: u16) -> bool {
         self.click_with_symbols(page_row, column, crate::theme::SymbolMode::Unicode)
     }

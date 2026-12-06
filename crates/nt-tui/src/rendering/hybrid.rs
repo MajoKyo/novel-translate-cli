@@ -97,7 +97,7 @@ pub(crate) fn shell_areas(area: Rect, state: &AppState, workspace_open: bool) ->
     } else {
         Rect::default()
     };
-    let breadcrumb = if chrome {
+    let breadcrumb = if chrome && !state.volume_hero_root() && !state.image_viewer_active() {
         take_row(area, &mut y, 1)
     } else {
         Rect::default()
@@ -126,7 +126,7 @@ pub(crate) fn shell_areas(area: Rect, state: &AppState, workspace_open: bool) ->
         content_bottom.saturating_sub(y),
     );
 
-    let sidebar_width = if state.focus_mode() || !chrome {
+    let sidebar_width = if state.focus_mode() || state.image_viewer_active() || !chrome {
         0
     } else if area.width >= 116 && state.sidebar_open() {
         24
@@ -212,6 +212,25 @@ pub(crate) fn render_hybrid(
     )
 }
 
+pub(crate) fn render_hybrid_with_main(
+    buffer: &mut Buffer,
+    area: Rect,
+    state: &AppState,
+    workspace: Option<&WorkspaceFormSnapshot>,
+    recent: &[PathBuf],
+    render_center: impl FnOnce(&mut Buffer, Rect, ThemeTokens, SymbolSet, bool),
+) -> ShellAreas {
+    render_hybrid_with_main_and_color_mode(
+        buffer,
+        area,
+        state,
+        workspace,
+        recent,
+        std::env::var_os("NO_COLOR").is_some(),
+        render_center,
+    )
+}
+
 fn render_hybrid_with_color_mode(
     buffer: &mut Buffer,
     area: Rect,
@@ -220,6 +239,30 @@ fn render_hybrid_with_color_mode(
     recent: &[PathBuf],
     body: Option<&str>,
     no_color: bool,
+) -> ShellAreas {
+    render_hybrid_with_main_and_color_mode(
+        buffer,
+        area,
+        state,
+        workspace,
+        recent,
+        no_color,
+        |buf, main_area, tokens, symbols, no_color| {
+            render_main(
+                buf, main_area, state, workspace, body, tokens, symbols, no_color,
+            );
+        },
+    )
+}
+
+fn render_hybrid_with_main_and_color_mode(
+    buffer: &mut Buffer,
+    area: Rect,
+    state: &AppState,
+    workspace: Option<&WorkspaceFormSnapshot>,
+    recent: &[PathBuf],
+    no_color: bool,
+    render_center: impl FnOnce(&mut Buffer, Rect, ThemeTokens, SymbolSet, bool),
 ) -> ShellAreas {
     let workspace_open =
         workspace.is_some_and(WorkspaceFormSnapshot::has_workspace) || state.workspace_open();
@@ -321,9 +364,7 @@ fn render_hybrid_with_color_mode(
     if !areas.sidebar.is_empty() {
         render_sidebar(buffer, areas.sidebar, state, tokens, symbols, no_color);
     }
-    render_main(
-        buffer, areas.main, state, workspace, body, tokens, symbols, no_color,
-    );
+    render_center(buffer, areas.main, tokens, symbols, no_color);
     if !areas.inspector.is_empty() {
         render_inspector(buffer, areas.inspector, state, tokens, no_color);
     }
@@ -1309,13 +1350,14 @@ fn render_overlay(
 #[cfg(test)]
 mod tests {
     use super::{
-        KeybarAction, keybar_hit, render_hybrid, render_hybrid_with_color_mode, shell_areas,
+        KeybarAction, keybar_hit, render_hybrid, render_hybrid_with_color_mode,
+        render_hybrid_with_main, render_hybrid_with_main_and_color_mode, shell_areas,
         workspace_form_hit,
     };
     use crate::navigation::Screen;
     use crate::screens::{WorkspaceForm, workspace_form_inner, workspace_form_panel};
     use crate::state::{AppState, ShellFocus};
-    use crate::theme::SymbolMode;
+    use crate::theme::{SymbolMode, ThemeId};
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
     use ratatui::buffer::Buffer;
@@ -1871,6 +1913,9 @@ mod tests {
 
         struct AsciiVolumes;
         impl VolumeCommands for AsciiVolumes {
+            fn has_book_browser(&self) -> bool {
+                true
+            }
             fn choose_epub(&self) -> Result<Option<PathBuf>, BookError> {
                 Ok(None)
             }
@@ -1885,6 +1930,77 @@ mod tests {
                         title: "Tap 1".into(),
                     }],
                 })
+            }
+            fn outline(
+                &self,
+                ws: &BookWorkspace,
+                vol: &VolumeId,
+            ) -> Result<Arc<crate::book_reading::BookOutline>, BookError> {
+                use crate::book_reading::{
+                    BookEntry, BookEntryId, BookEntryKind, BookEvidenceStatus, BookImage,
+                    BookImageId, BookImageUses, BookOutline, BookReadContext,
+                };
+                let ctx = BookReadContext {
+                    workspace: ws.clone(),
+                    volume: vol.clone(),
+                    version: crate::import_commands::BookVersion {
+                        epub_sha256: [1; 32],
+                        parser_version: "p".into(),
+                        mapping_version: [2; 32],
+                    },
+                };
+                Ok(Arc::new(BookOutline {
+                    context: Some(ctx),
+                    entries: vec![BookEntry {
+                        id: BookEntryId(0),
+                        parent: None,
+                        mapping_row: 0,
+                        chapter: Some(1),
+                        title: "Chuong 1".into(),
+                        kind: BookEntryKind::Chapter,
+                        role_status: BookEvidenceStatus::Confirmed,
+                        boundary_status: BookEvidenceStatus::Confirmed,
+                        evidence: String::new(),
+                        source: None,
+                        image_uses: BookImageUses::default(),
+                        unit_count: 10,
+                    }],
+                    images: vec![BookImage {
+                        id: BookImageId(0),
+                        name: "cover.png".into(),
+                        canonical_path: "images/cover.png".into(),
+                        object_sha256: Some([3; 32]),
+                        byte_len: Some(128),
+                        source_relative_path: Some("images/cover.png".into()),
+                        uses: vec![],
+                        unassigned_reason: None,
+                    }],
+                    occurrences: vec![],
+                    main_chapters: 1,
+                    provisional_chapters: 0,
+                    issue_records: 0,
+                    issue_counts: vec![],
+                }))
+            }
+            fn terminal_image_catalog(
+                &self,
+                ctx: &crate::book_reading::BookReadContext,
+            ) -> Result<Option<Arc<crate::image_viewer::ImageCatalog>>, BookError> {
+                Ok(Some(Arc::new(crate::image_viewer::ImageCatalog {
+                    context: ctx.clone(),
+                    cover: Some(crate::image_viewer::CatalogImageKey(0)),
+                    entries: vec![crate::image_viewer::ImageResource {
+                        key: crate::image_viewer::CatalogImageKey(0),
+                        image: Some(crate::book_reading::BookImageId(0)),
+                        name: "cover.png".into(),
+                        canonical_path: Some("images/cover.png".into()),
+                        occurrences: vec![],
+                        media_type: Some("image/png".into()),
+                        byte_len: Some(128),
+                        object_sha256: Some([3; 32]),
+                        unavailable: None,
+                    }],
+                })))
             }
             fn view(
                 &self,
@@ -1986,12 +2102,20 @@ mod tests {
         assert_no_unicode_ui("Overview loading", &text(&buf, area));
 
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        let mut ready_polls = 0usize;
         while std::time::Instant::now() < deadline {
             if imports.poll().0 {
-                break;
+                ready_polls += 1;
+                if ready_polls >= 2 {
+                    break;
+                }
             }
             std::thread::yield_now();
         }
+        assert!(
+            ready_polls >= 2,
+            "Catalog and Outline+ImageCatalog must finish cleanly"
+        );
         let body_loaded = imports.body_with_symbols(true, SymbolMode::Ascii);
         let mut buf = Buffer::empty(area);
         render_hybrid(&mut buf, area, &state, None, &[], Some(&body_loaded));
@@ -2018,5 +2142,157 @@ mod tests {
         let mut small_buf = Buffer::empty(small_area);
         render_hybrid(&mut small_buf, small_area, &state, None, &[], None);
         assert_no_unicode_ui("Undersized 72x20", &text(&small_buf, small_area));
+
+        // Shell-hosted Volume Hero, Import EPUB, and Quiet Image Viewer in ASCII mode.
+        state.close_help();
+        state.set_terminal_size(120, 40);
+        state.navigate_to(Screen::Overview);
+        imports.set_screen(Screen::Overview);
+        imports.set_shell_context(true, true);
+        let shell_full = shell_areas(area, &state, true);
+        state.set_volume_hero_root(imports.is_hero_root());
+        let hero_frame = imports
+            .shell_browser_frame(shell_full.main)
+            .expect("Overview Hero must be active once catalog loaded");
+        let mut hero_buf = Buffer::empty(area);
+        render_hybrid_with_main(
+            &mut hero_buf,
+            area,
+            &state,
+            None,
+            &[],
+            |buf, main_area, tokens, symbols, no_color| {
+                hero_frame.render_in_shell(buf, main_area, &state, tokens, symbols, no_color, true);
+            },
+        );
+        let hero_text = text(&hero_buf, area);
+        assert!(hero_text.contains("Đang phát triển (Phase 03-04)"));
+        assert_no_unicode_ui("Volume Hero populated", &hero_text);
+
+        state.set_volume_hero_root(false);
+        state.navigate_to(Screen::ImportEpub);
+        imports.set_screen(Screen::ImportEpub);
+        let mut import_buf = Buffer::empty(area);
+        render_hybrid_with_main(
+            &mut import_buf,
+            area,
+            &state,
+            None,
+            &[],
+            |buf, main_area, tokens, symbols, no_color| {
+                imports.render_import_epub_in_shell(buf, main_area, tokens, symbols, no_color);
+            },
+        );
+        assert_no_unicode_ui("Import EPUB v0.4", &text(&import_buf, area));
+
+        state.navigate_to(Screen::ImagesAndExport);
+        imports.set_screen(Screen::ImagesAndExport);
+        imports.set_shell_context(true, false);
+        assert!(imports.viewer_active());
+        state.set_image_viewer_active(imports.viewer_active());
+        let shell_viewer = shell_areas(area, &state, true);
+        let viewer_frame = imports
+            .shell_browser_frame(shell_viewer.main)
+            .expect("Quiet Image Viewer must be active on ImagesAndExport");
+        let mut viewer_buf = Buffer::empty(area);
+        render_hybrid_with_main(
+            &mut viewer_buf,
+            area,
+            &state,
+            None,
+            &[],
+            |buf, main_area, tokens, symbols, no_color| {
+                viewer_frame
+                    .render_in_shell(buf, main_area, &state, tokens, symbols, no_color, false);
+            },
+        );
+        let viewer_text = text(&viewer_buf, area);
+        assert!(
+            viewer_text.contains("Sân khấu ảnh nguyên tác"),
+            "Viewer stage must actually render in tc24_b11:\n{viewer_text}"
+        );
+        assert_no_unicode_ui("Quiet Image Viewer", &viewer_text);
+    }
+
+    #[test]
+    fn tc25_five_breakpoints_three_themes_no_color_and_focus_mode() {
+        let mut state = AppState::default();
+        state.set_workspace_open(true);
+        state.navigate_to(Screen::Overview);
+
+        for (w, h, expect_supported, expect_sidebar) in [
+            (72, 20, false, false),
+            (80, 24, true, false),
+            (100, 30, true, true),
+            (120, 40, true, true),
+            (160, 45, true, true),
+        ] {
+            state.set_terminal_size(w, h);
+            let area = Rect::new(0, 0, w, h);
+            let shell = shell_areas(area, &state, true);
+            assert_eq!(state.terminal_size_supported(), expect_supported, "{w}x{h}");
+            assert_eq!(shell.sidebar.width > 0, expect_sidebar, "{w}x{h}");
+
+            for theme in ThemeId::ALL {
+                state.set_theme(theme);
+                let mut buf = Buffer::empty(area);
+                render_hybrid_with_main_and_color_mode(
+                    &mut buf,
+                    area,
+                    &state,
+                    None,
+                    &[],
+                    false,
+                    |b, main_area, tokens, symbols, no_color| {
+                        let line = if symbols.ascii {
+                            "Hero ASCII"
+                        } else {
+                            "Hero Unicode"
+                        };
+                        b.set_string(
+                            main_area.x,
+                            main_area.y,
+                            line,
+                            ratatui::style::Style::default().fg(tokens.accent_primary),
+                        );
+                        let _ = no_color;
+                    },
+                );
+                let out = text(&buf, area);
+                if expect_supported {
+                    assert!(out.contains("Hero Unicode"), "{theme:?} {w}x{h}:\n{out}");
+                } else {
+                    assert!(out.contains("quá nhỏ"), "{w}x{h}:\n{out}");
+                }
+            }
+
+            // NO_COLOR resets all colors cleanly.
+            let mut no_color_buf = Buffer::empty(area);
+            render_hybrid_with_main_and_color_mode(
+                &mut no_color_buf,
+                area,
+                &state,
+                None,
+                &[],
+                true,
+                |_, _, _, _, _| {},
+            );
+            for cell in &no_color_buf.content {
+                assert_eq!(cell.fg, ratatui::style::Color::Reset, "{w}x{h} fg");
+                assert_eq!(cell.bg, ratatui::style::Color::Reset, "{w}x{h} bg");
+            }
+        }
+
+        // F11 Focus Mode hides Companion, Sidebar, and Inspector while preserving main_area and shell chrome.
+        state.set_terminal_size(120, 40);
+        state.toggle_focus_mode();
+        assert!(state.focus_mode());
+        let focus_shell = shell_areas(Rect::new(0, 0, 120, 40), &state, true);
+        assert_eq!(focus_shell.header.height, 1);
+        assert_eq!(focus_shell.topbar.height, 1);
+        assert_eq!(focus_shell.companion.height, 0);
+        assert_eq!(focus_shell.sidebar.width, 0);
+        assert_eq!(focus_shell.inspector.width, 0);
+        assert!(focus_shell.main.height >= 35);
     }
 }
