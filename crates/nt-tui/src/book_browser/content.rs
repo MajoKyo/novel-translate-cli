@@ -282,6 +282,15 @@ pub(super) fn tree(browser: &Browser) -> Vec<BookEntryId> {
     let Some(outline) = &browser.outline else {
         return Vec::new();
     };
+    let query = browser.chapter_query.trim().to_lowercase();
+    if !query.is_empty() {
+        return outline
+            .entries
+            .iter()
+            .filter(|entry| entry.title.to_lowercase().contains(&query))
+            .map(|entry| entry.id)
+            .collect();
+    }
     let mut children = std::collections::HashMap::<Option<BookEntryId>, Vec<BookEntryId>>::new();
     for entry in &outline.entries {
         children.entry(entry.parent).or_default().push(entry.id);

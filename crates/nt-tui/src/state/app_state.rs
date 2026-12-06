@@ -64,6 +64,8 @@ pub(crate) struct AppState {
     workspace_open: bool,
     workspace_controls: bool,
     help_open: bool,
+    image_viewer_active: bool,
+    volume_hero_root: bool,
     terminal_width: u16,
     terminal_height: u16,
     scroll_offsets: [u16; Screen::ALL.len()],
@@ -96,6 +98,8 @@ impl AppState {
             workspace_open: false,
             workspace_controls: false,
             help_open: false,
+            image_viewer_active: false,
+            volume_hero_root: false,
             terminal_width: MIN_TERMINAL_COLUMNS,
             terminal_height: MIN_TERMINAL_ROWS,
             scroll_offsets: [0; Screen::ALL.len()],
@@ -190,6 +194,23 @@ impl AppState {
 
     pub(crate) const fn help_open(self) -> bool {
         self.help_open
+    }
+
+    pub(crate) const fn image_viewer_active(self) -> bool {
+        self.image_viewer_active
+    }
+
+    pub(crate) const fn volume_hero_root(self) -> bool {
+        self.volume_hero_root
+    }
+
+    pub(crate) fn set_image_viewer_active(&mut self, active: bool) {
+        self.image_viewer_active = active;
+        self.normalize_shell_focus();
+    }
+
+    pub(crate) fn set_volume_hero_root(&mut self, hero: bool) {
+        self.volume_hero_root = hero;
     }
 
     pub(crate) const fn terminal_size_supported(self) -> bool {
@@ -361,6 +382,7 @@ impl AppState {
         let sidebar_available = (area_width >= 96 && self.sidebar_open
             || area_width < 96 && self.small_sidebar_open)
             && !self.focus_mode
+            && !self.image_viewer_active
             && chrome_visible;
         let inspector_available =
             self.inspector_open && area_width >= 136 && !self.focus_mode && chrome_visible;
@@ -538,6 +560,7 @@ impl AppState {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn focus_workspace(&mut self) {
         if self.workspace_controls {
             self.focus_region = FocusRegion::Workspace;
@@ -555,6 +578,7 @@ impl AppState {
             && !matches!(self.current_screen, Screen::Welcome | Screen::WorkspaceForm);
         let sidebar_visible = chrome_visible
             && !self.focus_mode
+            && !self.image_viewer_active
             && ((self.terminal_width >= 96 && self.sidebar_open)
                 || (self.terminal_width < 96 && self.small_sidebar_open));
         let inspector_visible =

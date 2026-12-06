@@ -3,8 +3,8 @@ pub(crate) mod input_form;
 
 pub(crate) use hybrid::{
     KeybarAction, WelcomeHit, WorkspaceHeaderAction, keybar_hit, overview_import_hit,
-    render_hybrid, shell_areas, sidebar_hit, topbar_hit, welcome_hit, workspace_form_hit,
-    workspace_header_hit,
+    render_hybrid, render_hybrid_with_main, shell_areas, sidebar_hit, topbar_hit, welcome_hit,
+    workspace_form_hit, workspace_header_hit,
 };
 
 use crate::navigation::Screen;
@@ -144,99 +144,6 @@ pub(crate) fn scroll_metrics(area: Rect, state: &AppState, volumes: Option<&str>
     let body_area = body_area(area);
     let body = volumes.unwrap_or_else(|| empty_state(state.current_screen()).body);
     scroll_metrics_for_body(body_area, body)
-}
-
-pub(crate) fn workspace_control_position(
-    area: Rect,
-    state: &AppState,
-    column: u16,
-    row: u16,
-) -> Option<(u16, u16)> {
-    if !terminal_size_supported(area) || state.help_open() {
-        return None;
-    }
-    let inner = Block::default()
-        .borders(Borders::ALL)
-        .inner(body_area(area));
-    let x = column.checked_sub(inner.x)?;
-    let y = row.checked_sub(inner.y)?;
-    (x < inner.width && y < inner.height).then(|| (y.saturating_add(state.scroll_offset()), x))
-}
-
-pub(crate) fn picker_hit(area: Rect, state: &AppState, column: u16, row: u16) -> bool {
-    let width =
-        format!("  [{}]", crate::screens::picker_label(state.symbol_mode())).cell_width() as u16;
-    workspace_control_position(area, state, column, row).is_some_and(|(y, x)| y == 0 && x < width)
-}
-
-pub(crate) fn body_contains(area: Rect, column: u16, row: u16) -> bool {
-    if !terminal_size_supported(area) {
-        return false;
-    }
-    let inner = Block::default()
-        .borders(Borders::ALL)
-        .inner(body_area(area));
-    inner.contains((column, row).into())
-}
-
-pub(crate) fn navigation_hit(
-    area: Rect,
-    state: &AppState,
-    column: u16,
-    row: u16,
-) -> Option<Screen> {
-    if !terminal_size_supported(area) || state.help_open() {
-        return None;
-    }
-    let (_, navigation_area, _, _) = layout_areas(area);
-    let inner = Block::default()
-        .borders(Borders::ALL)
-        .inner(navigation_area);
-    if !inner.contains((column, row).into()) {
-        return None;
-    }
-    Screen::ALL.get(usize::from(row - inner.y)).copied()
-}
-
-pub(crate) fn footer_help_hit(
-    area: Rect,
-    state: &AppState,
-    workspace: Option<&WorkspaceFormSnapshot>,
-    volumes_visible: bool,
-    input_form_active: bool,
-    column: u16,
-    row: u16,
-) -> bool {
-    if !terminal_size_supported(area) || state.help_open() {
-        return false;
-    }
-    let (_, _, _, footer_area) = layout_areas(area);
-    if row != footer_area.y {
-        return false;
-    }
-    let text = if input_form_active {
-        "Tab chọn ô/nút · Enter kích hoạt · Esc trở về · F1 trợ giúp".to_owned()
-    } else if volumes_visible {
-        footer_text(state, area.width).to_string()
-    } else if state.current_screen() == Screen::Overview {
-        workspace.map_or_else(
-            || footer_text(state, area.width).to_string(),
-            |workspace| workspace.footer_text().to_owned(),
-        )
-    } else {
-        footer_text(state, area.width).to_string()
-    };
-    ["F1: Trợ giúp", "F1 Trợ giúp", "F1 trợ giúp"]
-        .into_iter()
-        .find_map(|label| {
-            let offset = text.find(label)?;
-            let start = footer_area.x.saturating_add(text[..offset].cell_width());
-            let end = start
-                .saturating_add(label.cell_width())
-                .min(footer_area.right());
-            Some(column >= start && column < end)
-        })
-        .unwrap_or(false)
 }
 
 pub(crate) fn capture_scroll_anchor(state: &mut AppState, area: Rect, volumes: Option<&str>) {
