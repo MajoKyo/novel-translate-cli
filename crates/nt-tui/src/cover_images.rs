@@ -8,7 +8,9 @@ mod worker;
 
 #[cfg(windows)]
 pub(crate) use capability::ReplyOutcome;
-use std::time::{Duration, Instant};
+#[cfg(any(windows, test))]
+use std::time::Duration;
+use std::time::Instant;
 
 use crate::book_reading::{BookImageId, BookImageUseId, BookReadContext};
 
@@ -26,6 +28,7 @@ pub(crate) const MAX_RGBA_BYTES: usize = 4 * MIB;
 pub(crate) const MAX_SIXEL_BYTES: usize = 8 * MIB;
 pub(crate) const MAX_QUANTIZER_PIXELS: usize = MIB;
 pub(crate) const HISTOGRAM_ENTRIES: usize = 32_768;
+#[cfg(any(windows, test))]
 pub(crate) const CAPABILITY_DEADLINE: Duration = Duration::from_millis(500);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -221,6 +224,13 @@ impl CoverSource {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum CapabilityStatus {
+    #[cfg_attr(
+        not(any(windows, test)),
+        expect(
+            dead_code,
+            reason = "Sixel negotiation is currently available on Windows"
+        )
+    )]
     Pending,
     #[cfg_attr(
         not(any(windows, test)),
@@ -230,8 +240,22 @@ pub(crate) enum CapabilityStatus {
         )
     )]
     SixelSupported,
+    #[cfg_attr(
+        not(any(windows, test)),
+        expect(
+            dead_code,
+            reason = "Sixel negotiation is currently available on Windows"
+        )
+    )]
     Unsupported,
     TimedOut,
+    #[cfg_attr(
+        not(windows),
+        expect(
+            dead_code,
+            reason = "Sixel negotiation error is currently produced on Windows"
+        )
+    )]
     QueryError,
 }
 
@@ -272,6 +296,7 @@ pub(crate) struct CapabilityState {
 }
 
 impl CapabilityState {
+    #[cfg(any(windows, test))]
     pub(crate) fn pending(query_started_at: Instant) -> Option<Self> {
         let deadline = query_started_at.checked_add(CAPABILITY_DEADLINE)?;
         Some(Self {
@@ -736,6 +761,7 @@ enum CoverResolutionRecord {
 pub(crate) struct CoverController {
     commands: Option<std::sync::Arc<dyn crate::VolumeCommands>>,
     capability: Option<CapabilityState>,
+    #[cfg(windows)]
     probe_sent: bool,
     cache: cache::CoverCache,
     ledger: MemoryLedger,
@@ -750,6 +776,7 @@ impl CoverController {
         Self {
             commands,
             capability: None,
+            #[cfg(windows)]
             probe_sent: false,
             cache: cache::CoverCache::new(),
             ledger: MemoryLedger::new(),
@@ -760,6 +787,7 @@ impl CoverController {
         }
     }
 
+    #[cfg(windows)]
     pub(crate) fn should_send_probe(&mut self) -> bool {
         if self.probe_sent {
             false
@@ -769,10 +797,21 @@ impl CoverController {
         }
     }
 
+    #[cfg(windows)]
+    pub(crate) fn cell_pixel_size(&self) -> Option<CellPixelSize> {
+        let capability = self
+            .capability
+            .as_ref()
+            .filter(|state| capability::is_ready(state))?;
+        capability.cell_pixel_size
+    }
+
+    #[cfg(any(windows, test))]
     pub(crate) fn begin_probe(&mut self, started_at: Instant) {
         self.capability = CapabilityState::pending(started_at);
     }
 
+    #[cfg(any(windows, test))]
     pub(crate) fn mark_probe_unsupported(&mut self) {
         let now = Instant::now();
         let mut cap = CapabilityState::pending(now).unwrap_or(CapabilityState {
@@ -788,6 +827,7 @@ impl CoverController {
         self.capability = Some(cap);
     }
 
+    #[cfg(windows)]
     pub(crate) fn mark_probe_error(&mut self) {
         let now = Instant::now();
         let mut cap = CapabilityState::pending(now).unwrap_or(CapabilityState {
@@ -1187,6 +1227,198 @@ impl CoverController {
     }
 }
 
+/// Asynchronously prepares the built-in Welcome WebP through the same bounded
+/// decoder and Sixel worker used for EPUB cover images.
+#[cfg(any(windows, test))]
+pub(crate) struct WelcomeArtwork {
+    worker: Option<worker::CoverWorker>,
+    key: Option<CoverRequestKey>,
+    cache: cache::CoverCache,
+    ledger: MemoryLedger,
+    frame: Option<SixelFrame>,
+    status: Option<&'static str>,
+    next_serial: u64,
+}
+
+#[cfg(any(windows, test))]
+impl WelcomeArtwork {
+    pub(crate) fn new() -> Self {
+        Self {
+            worker: None,
+            key: None,
+            cache: cache::CoverCache::new(),
+            ledger: MemoryLedger::new(),
+            frame: None,
+            status: None,
+            next_serial: 1,
+        }
+    }
+
+    pub(crate) fn sync(
+        &mut self,
+        viewport: Option<ViewportRect>,
+        cell_pixel_size: Option<CellPixelSize>,
+    ) -> bool {
+        let (Some(viewport), Some(cell_pixel_size)) = (viewport, cell_pixel_size) else {
+            let changed = self.frame.is_some() || self.key.is_some();
+            self.clear();
+            return changed;
+        };
+        let Some(key) = welcome_request_key(viewport, cell_pixel_size, self.next_serial) else {
+            self.status = Some("Ảnh chào mừng không khả dụng.");
+            return false;
+        };
+        if let Some(active) = &self.key
+            && active.context == key.context
+            && active.image == key.image
+            && active.source_sha256 == key.source_sha256
+            && active.source_len == key.source_len
+            && active.viewport == key.viewport
+            && active.cell_pixel_size == key.cell_pixel_size
+        {
+            return self.poll();
+        }
+
+        self.clear_frame();
+        self.status = Some("Đang chuẩn bị ảnh chào mừng…");
+        self.key = Some(key.clone());
+        self.next_serial = self.next_serial.saturating_add(1).max(1);
+        if self.worker.is_none() {
+            match worker::CoverWorker::spawn(WelcomeArtworkProvider) {
+                Ok(worker) => self.worker = Some(worker),
+                Err(_) => {
+                    self.status = Some("Ảnh chào mừng không khả dụng trên terminal này.");
+                    return true;
+                }
+            }
+        }
+        if let Some(worker) = &self.worker {
+            worker.submit(
+                key.clone(),
+                aspect_fit_max_output(viewport, cell_pixel_size),
+            );
+        }
+        true
+    }
+
+    pub(crate) fn poll(&mut self) -> bool {
+        let (Some(worker), Some(key)) = (&self.worker, &self.key) else {
+            return false;
+        };
+        let Some(result) = worker.try_poll(key, &mut self.cache, &mut self.ledger) else {
+            return false;
+        };
+        match result {
+            worker::WorkerResult::Ready(frame) => {
+                self.frame = Some(frame);
+                self.status = None;
+            }
+            worker::WorkerResult::Unavailable { .. } => {
+                self.status = Some("Ảnh chào mừng không khả dụng; dùng biểu tượng thay thế.");
+            }
+        }
+        true
+    }
+
+    pub(crate) fn active_sixel(
+        &self,
+        expected_viewport: ViewportRect,
+    ) -> Option<crate::terminal::SixelOverlay<'_>> {
+        let frame = self.frame.as_ref()?;
+        if frame.viewport_rectangle != expected_viewport {
+            return None;
+        }
+        Some(crate::terminal::SixelOverlay {
+            meta: crate::terminal::SixelOverlayMeta {
+                x: frame.viewport_rectangle.x(),
+                y: frame.viewport_rectangle.y(),
+                width: frame.viewport_rectangle.width(),
+                height: frame.viewport_rectangle.height(),
+                serial: frame.request_key.serial,
+                source_sha256: frame.request_key.source_sha256,
+                source_len: frame.request_key.source_len,
+                cell_width: frame.request_key.cell_pixel_size.width(),
+                cell_height: frame.request_key.cell_pixel_size.height(),
+            },
+            payload: &frame.encoded_sixel,
+        })
+    }
+
+    #[allow(dead_code)] // The star fallback remains visible; retain the status for future diagnostics.
+    pub(crate) fn status(&self) -> Option<&'static str> {
+        self.status
+    }
+
+    pub(crate) fn clear(&mut self) {
+        if let Some(worker) = &self.worker {
+            worker.cancel_all();
+        }
+        self.clear_frame();
+        self.key = None;
+        self.status = None;
+    }
+
+    fn clear_frame(&mut self) {
+        self.cache.clear(&mut self.ledger);
+        if let Some(frame) = self.frame.take() {
+            let _ = self.ledger.release_cache(frame.cache_weight);
+            drop(frame);
+        }
+    }
+}
+
+#[cfg(any(windows, test))]
+fn welcome_request_key(
+    viewport: ViewportRect,
+    cell_pixel_size: CellPixelSize,
+    serial: u64,
+) -> Option<CoverRequestKey> {
+    use nt_application::volume_import::{GenerationId, SeriesId, VolumeId};
+    let bytes = crate::screens::welcome_artwork_bytes();
+    let series = SeriesId::parse("00000000000000000000000000000000").ok()?;
+    let generation = GenerationId::parse("g0").ok()?;
+    let volume = VolumeId::parse("00000000000000000000000000000000").ok()?;
+    Some(CoverRequestKey {
+        context: BookReadContext {
+            workspace: crate::BookWorkspace {
+                path: std::path::PathBuf::from("builtin://welcome-art"),
+                series,
+                generation,
+            },
+            volume,
+            version: crate::BookVersion {
+                epub_sha256: [0; 32],
+                parser_version: "welcome-art-v1".to_owned(),
+                mapping_version: [0; 32],
+            },
+        },
+        image: BookImageId(0),
+        source_sha256: worker::sha256_bytes(bytes),
+        source_len: bytes.len(),
+        viewport,
+        cell_pixel_size,
+        serial,
+    })
+}
+
+#[cfg(any(windows, test))]
+struct WelcomeArtworkProvider;
+
+#[cfg(any(windows, test))]
+impl worker::CoverSourceProvider for WelcomeArtworkProvider {
+    fn load_cover(&mut self, key: &CoverRequestKey) -> Result<CoverSource, CoverUnavailableReason> {
+        CoverSource::new(
+            key.context.clone(),
+            key.image,
+            None,
+            "welcome-art.webp".to_owned(),
+            "image/webp".to_owned(),
+            crate::screens::welcome_artwork_bytes().to_vec(),
+        )
+        .map_err(|_| CoverUnavailableReason::SourceLimit)
+    }
+}
+
 #[cfg(test)]
 mod fallback_tests;
 #[cfg(test)]
@@ -1198,3 +1430,45 @@ mod tests;
 #[cfg(test)]
 #[path = "image_viewer/pipeline_tests.rs"]
 mod viewer_pipeline_tests;
+
+#[cfg(test)]
+mod welcome_artwork_tests {
+    use super::{CellPixelSize, ViewportRect, WelcomeArtwork};
+    #[cfg(any(windows, test))]
+    use std::time::Duration;
+    use std::time::Instant;
+
+    #[test]
+    fn tc24_builtin_webp_runs_through_the_bounded_sixel_pipeline() {
+        let viewport = ViewportRect::new(4, 5, 16, 8).expect("non-empty viewport");
+        let pixels = CellPixelSize::new(8, 16).expect("non-zero cell size");
+        let mut artwork = WelcomeArtwork::new();
+        assert!(artwork.sync(Some(viewport), Some(pixels)));
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline && artwork.active_sixel(viewport).is_none() {
+            artwork.poll();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+
+        let sixel = artwork
+            .active_sixel(viewport)
+            .expect("built-in WebP should encode as Sixel");
+        assert!(!sixel.payload.is_empty());
+        assert_eq!(sixel.meta.x, viewport.x());
+        assert_eq!(sixel.meta.y, viewport.y());
+        assert_eq!(sixel.meta.width, viewport.width());
+        assert_eq!(sixel.meta.height, viewport.height());
+        assert_eq!(
+            sixel.meta.source_len,
+            crate::screens::welcome_artwork_bytes().len()
+        );
+        assert_eq!(
+            sixel.meta.source_sha256,
+            super::worker::sha256_bytes(crate::screens::welcome_artwork_bytes())
+        );
+        assert!(artwork.sync(None, None));
+        assert!(artwork.active_sixel(viewport).is_none());
+        assert_eq!(artwork.ledger.cache_capacity, 0);
+    }
+}

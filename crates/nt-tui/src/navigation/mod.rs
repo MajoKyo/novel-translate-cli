@@ -1,3 +1,3 @@
 mod screen;
 
-pub(crate) use screen::Screen;
+pub(crate) use screen::{Screen, TopbarGroup};

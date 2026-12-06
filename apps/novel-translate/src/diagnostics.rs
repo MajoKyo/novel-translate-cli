@@ -154,8 +154,8 @@ pub(crate) fn render_tui_error(store: &DiagnosticStore, error: TuiError) -> Stri
     let mut output = catalog(SafeCode::TuiFailure(error.kind())).text.to_owned();
     if let Some((_, cleanup_event)) = cleanup
         && cleanup_event != primary_event
+        && let Some(cleanup_kind) = kind_for_event(cleanup_event)
     {
-        let cleanup_kind = kind_for_event(cleanup_event);
         output.push_str(catalog(SafeCode::TuiFailure(cleanup_kind)).text);
     }
     output
@@ -171,16 +171,17 @@ fn event_for_kind(kind: TuiErrorKind) -> DiagnosticEvent {
     }
 }
 
-fn kind_for_event(event: DiagnosticEvent) -> TuiErrorKind {
+fn kind_for_event(event: DiagnosticEvent) -> Option<TuiErrorKind> {
     match event {
-        DiagnosticEvent::TerminalSetupFailed => TuiErrorKind::TerminalSetup,
-        DiagnosticEvent::EventReadFailed => TuiErrorKind::EventRead,
-        DiagnosticEvent::RenderFailed => TuiErrorKind::Render,
-        DiagnosticEvent::TerminalCleanupFailed => TuiErrorKind::TerminalCleanup,
-        DiagnosticEvent::Panic => TuiErrorKind::Panic,
+        DiagnosticEvent::TerminalSetupFailed => Some(TuiErrorKind::TerminalSetup),
+        DiagnosticEvent::EventReadFailed => Some(TuiErrorKind::EventRead),
+        DiagnosticEvent::RenderFailed => Some(TuiErrorKind::Render),
+        DiagnosticEvent::TerminalCleanupFailed => Some(TuiErrorKind::TerminalCleanup),
+        DiagnosticEvent::Panic => Some(TuiErrorKind::Panic),
         DiagnosticEvent::StartupFailed
         | DiagnosticEvent::ArgumentsInvalid
-        | DiagnosticEvent::TerminalUnavailable => TuiErrorKind::TerminalSetup,
+        | DiagnosticEvent::TerminalUnavailable => Some(TuiErrorKind::TerminalSetup),
+        DiagnosticEvent::ConfigurationFailed => None,
     }
 }
 
@@ -284,13 +285,17 @@ fn parse_event(value: &str) -> Option<DiagnosticEvent> {
         "render_failed" => Some(DiagnosticEvent::RenderFailed),
         "terminal_cleanup_failed" => Some(DiagnosticEvent::TerminalCleanupFailed),
         "panic" => Some(DiagnosticEvent::Panic),
+        "configuration_failed" => Some(DiagnosticEvent::ConfigurationFailed),
         _ => None,
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{SafeCode, catalog, record_panic, render_tui_error, with_safe_subscriber};
+    use super::{
+        SafeCode, catalog, kind_for_event, parse_event, record_panic, render_tui_error,
+        with_safe_subscriber,
+    };
     use crate::cli::{Decision, FailureKind};
     use nt_tui::{
         DiagnosticComponent, DiagnosticEvent, DiagnosticSeverity, DiagnosticStore, TuiError,
@@ -306,6 +311,15 @@ mod tests {
     const URL_SENTINEL: &str =
         "https://user:fake-url-secret@example.invalid/path?token=fake-query-secret";
     const HEADER_SENTINEL: &str = "Authorization: Bearer fake-header-secret";
+
+    #[test]
+    fn configuration_failure_is_an_allowlisted_safe_event_without_a_tui_exit_code() {
+        assert_eq!(
+            parse_event("configuration_failed"),
+            Some(DiagnosticEvent::ConfigurationFailed)
+        );
+        assert_eq!(kind_for_event(DiagnosticEvent::ConfigurationFailed), None);
+    }
 
     #[derive(Debug)]
     struct NestedSecretError {

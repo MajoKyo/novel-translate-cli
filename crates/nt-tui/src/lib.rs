@@ -3,6 +3,7 @@
 mod book_browser;
 #[path = "import_commands/reading.rs"]
 pub mod book_reading;
+mod companion;
 mod cover_images;
 mod diagnostics;
 mod error;
@@ -11,10 +12,13 @@ pub mod image_viewer;
 mod import_commands;
 mod input;
 mod navigation;
+mod overlay;
 mod rendering;
 mod screens;
 mod state;
 mod terminal;
+mod theme;
+mod ui_prefs;
 #[cfg(windows)]
 mod windows_input;
 mod workspace;
@@ -31,5 +35,6 @@ pub use import_commands::{
 };
 pub use terminal::run_shell;
 pub use terminal::run_shell_with_images;
+pub use terminal::run_shell_with_images_and_diagnostics;
 pub use terminal::{run_shell_with_volumes, run_shell_with_workspace};
 pub use workspace::{FolderPickerError, WorkspaceCommands};
