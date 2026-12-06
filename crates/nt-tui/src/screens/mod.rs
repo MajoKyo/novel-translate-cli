@@ -11,9 +11,11 @@ pub(crate) use coming_soon::info as coming_soon_info;
 pub(crate) use empty_state::empty_state;
 pub(crate) use help::help_summary_with_symbols;
 pub(crate) use import_screen::{ImportScreen, picker_label};
+#[cfg(any(windows, test))]
+pub(crate) use welcome::artwork_bytes as welcome_artwork_bytes;
 pub(crate) use welcome::{
-    artwork_area as welcome_artwork_area, artwork_bytes as welcome_artwork_bytes,
-    render as render_welcome, render_workspace_form, workspace_form_inner, workspace_form_panel,
+    artwork_area as welcome_artwork_area, render as render_welcome, render_workspace_form,
+    workspace_form_inner, workspace_form_panel,
 };
 #[cfg(test)]
 pub(crate) use workspace_form::OpenedWorkspace;

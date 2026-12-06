@@ -205,18 +205,22 @@ impl ImportScreen {
         Some(self.browser.frame(area))
     }
 
+    #[cfg(windows)]
     pub(crate) fn should_probe_sixel(&mut self) -> bool {
         self.cover_controller.should_send_probe()
     }
 
+    #[cfg(any(windows, test))]
     pub(crate) fn begin_cover_probe(&mut self, started: std::time::Instant) {
         self.cover_controller.begin_probe(started);
     }
 
+    #[cfg(any(windows, test))]
     pub(crate) fn mark_cover_probe_unsupported(&mut self) {
         self.cover_controller.mark_probe_unsupported();
     }
 
+    #[cfg(windows)]
     pub(crate) fn mark_cover_probe_error(&mut self) {
         self.cover_controller.mark_probe_error();
     }

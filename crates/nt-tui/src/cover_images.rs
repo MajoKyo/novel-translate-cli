@@ -8,7 +8,9 @@ mod worker;
 
 #[cfg(windows)]
 pub(crate) use capability::ReplyOutcome;
-use std::time::{Duration, Instant};
+#[cfg(any(windows, test))]
+use std::time::Duration;
+use std::time::Instant;
 
 use crate::book_reading::{BookImageId, BookImageUseId, BookReadContext};
 
@@ -26,6 +28,7 @@ pub(crate) const MAX_RGBA_BYTES: usize = 4 * MIB;
 pub(crate) const MAX_SIXEL_BYTES: usize = 8 * MIB;
 pub(crate) const MAX_QUANTIZER_PIXELS: usize = MIB;
 pub(crate) const HISTOGRAM_ENTRIES: usize = 32_768;
+#[cfg(any(windows, test))]
 pub(crate) const CAPABILITY_DEADLINE: Duration = Duration::from_millis(500);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -221,6 +224,13 @@ impl CoverSource {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum CapabilityStatus {
+    #[cfg_attr(
+        not(any(windows, test)),
+        expect(
+            dead_code,
+            reason = "Sixel negotiation is currently available on Windows"
+        )
+    )]
     Pending,
     #[cfg_attr(
         not(any(windows, test)),
@@ -230,8 +240,22 @@ pub(crate) enum CapabilityStatus {
         )
     )]
     SixelSupported,
+    #[cfg_attr(
+        not(any(windows, test)),
+        expect(
+            dead_code,
+            reason = "Sixel negotiation is currently available on Windows"
+        )
+    )]
     Unsupported,
     TimedOut,
+    #[cfg_attr(
+        not(windows),
+        expect(
+            dead_code,
+            reason = "Sixel negotiation error is currently produced on Windows"
+        )
+    )]
     QueryError,
 }
 
@@ -272,6 +296,7 @@ pub(crate) struct CapabilityState {
 }
 
 impl CapabilityState {
+    #[cfg(any(windows, test))]
     pub(crate) fn pending(query_started_at: Instant) -> Option<Self> {
         let deadline = query_started_at.checked_add(CAPABILITY_DEADLINE)?;
         Some(Self {
@@ -736,6 +761,7 @@ enum CoverResolutionRecord {
 pub(crate) struct CoverController {
     commands: Option<std::sync::Arc<dyn crate::VolumeCommands>>,
     capability: Option<CapabilityState>,
+    #[cfg(windows)]
     probe_sent: bool,
     cache: cache::CoverCache,
     ledger: MemoryLedger,
@@ -750,6 +776,7 @@ impl CoverController {
         Self {
             commands,
             capability: None,
+            #[cfg(windows)]
             probe_sent: false,
             cache: cache::CoverCache::new(),
             ledger: MemoryLedger::new(),
@@ -760,6 +787,7 @@ impl CoverController {
         }
     }
 
+    #[cfg(windows)]
     pub(crate) fn should_send_probe(&mut self) -> bool {
         if self.probe_sent {
             false
@@ -769,6 +797,7 @@ impl CoverController {
         }
     }
 
+    #[cfg(windows)]
     pub(crate) fn cell_pixel_size(&self) -> Option<CellPixelSize> {
         let capability = self
             .capability
@@ -777,10 +806,12 @@ impl CoverController {
         capability.cell_pixel_size
     }
 
+    #[cfg(any(windows, test))]
     pub(crate) fn begin_probe(&mut self, started_at: Instant) {
         self.capability = CapabilityState::pending(started_at);
     }
 
+    #[cfg(any(windows, test))]
     pub(crate) fn mark_probe_unsupported(&mut self) {
         let now = Instant::now();
         let mut cap = CapabilityState::pending(now).unwrap_or(CapabilityState {
@@ -796,6 +827,7 @@ impl CoverController {
         self.capability = Some(cap);
     }
 
+    #[cfg(windows)]
     pub(crate) fn mark_probe_error(&mut self) {
         let now = Instant::now();
         let mut cap = CapabilityState::pending(now).unwrap_or(CapabilityState {
@@ -1278,13 +1310,8 @@ impl WelcomeArtwork {
         };
         match result {
             worker::WorkerResult::Ready(frame) => {
-                if self.cache.insert(frame, &mut self.ledger).is_ok() {
-                    self.frame = self.cache.take_matching(key);
-                    self.status = None;
-                } else {
-                    self.status =
-                        Some("Ảnh chào mừng vượt giới hạn xử lý; dùng biểu tượng thay thế.");
-                }
+                self.frame = Some(frame);
+                self.status = None;
             }
             worker::WorkerResult::Unavailable { .. } => {
                 self.status = Some("Ảnh chào mừng không khả dụng; dùng biểu tượng thay thế.");
@@ -1407,7 +1434,9 @@ mod viewer_pipeline_tests;
 #[cfg(test)]
 mod welcome_artwork_tests {
     use super::{CellPixelSize, ViewportRect, WelcomeArtwork};
-    use std::time::{Duration, Instant};
+    #[cfg(any(windows, test))]
+    use std::time::Duration;
+    use std::time::Instant;
 
     #[test]
     fn tc24_builtin_webp_runs_through_the_bounded_sixel_pipeline() {
@@ -1440,5 +1469,6 @@ mod welcome_artwork_tests {
         );
         assert!(artwork.sync(None, None));
         assert!(artwork.active_sixel(viewport).is_none());
+        assert_eq!(artwork.ledger.cache_capacity, 0);
     }
 }

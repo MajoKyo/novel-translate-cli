@@ -121,7 +121,11 @@ pub(crate) fn dispatch_event(
 
     match (key.code, key.modifiers) {
         (KeyCode::F(10), KeyModifiers::NONE) => {
-            state.open_settings();
+            if state.current_screen() == Screen::SettingsReportsAndHelp {
+                state.close_settings();
+            } else {
+                state.open_settings();
+            }
             return UiAction::None;
         }
         (KeyCode::F(11), KeyModifiers::NONE) => {
@@ -433,6 +437,20 @@ mod tests {
     #[test]
     fn settings_escape_restores_the_route_that_opened_settings() {
         let mut state = workspace_state(Screen::VolumesAndChapters);
+        dispatch_event(
+            &mut state,
+            &key(KeyCode::F(10), KeyModifiers::NONE),
+            None,
+            None,
+        );
+        assert_eq!(state.current_screen(), Screen::SettingsReportsAndHelp);
+        dispatch_event(
+            &mut state,
+            &key(KeyCode::F(10), KeyModifiers::NONE),
+            None,
+            None,
+        );
+        assert_eq!(state.current_screen(), Screen::VolumesAndChapters);
         dispatch_event(
             &mut state,
             &key(KeyCode::F(10), KeyModifiers::NONE),

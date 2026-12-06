@@ -122,13 +122,20 @@ fn clean_workspace_path(path: &Path) -> PathBuf {
 }
 
 #[cfg(not(test))]
+fn absolute_non_empty_env(name: &str) -> Option<PathBuf> {
+    std::env::var_os(name)
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+}
+
+#[cfg(not(test))]
 pub(crate) fn user_config_path() -> Option<PathBuf> {
     #[cfg(windows)]
-    let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+    let base = absolute_non_empty_env("LOCALAPPDATA");
     #[cfg(not(windows))]
-    let base = std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")));
+    let base = absolute_non_empty_env("XDG_CONFIG_HOME")
+        .or_else(|| absolute_non_empty_env("HOME").map(|home| home.join(".config")));
     base.map(|path| path.join("novel-translate-cli").join("ui-prefs.json"))
 }
 

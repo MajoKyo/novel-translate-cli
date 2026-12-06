@@ -52,6 +52,7 @@ trait TerminalDriver {
     ) -> io::Result<()> {
         self.draw_book_browser(area, state, workspace, frame)
     }
+    #[cfg(windows)]
     fn query_cover_capability(&mut self) -> io::Result<bool> {
         Ok(false)
     }
@@ -259,7 +260,8 @@ fn run_shell_loop<D: TerminalDriver>(
                 );
                 state.set_workspace_open(true);
                 state.navigate_to(crate::navigation::Screen::Overview);
-                preferences.remember_workspace(path);
+                let remembered = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+                preferences.remember_workspace(&remembered);
                 record_preferences_failure(&diagnostics, preferences.save_default().is_err());
             }
             let (import_state_changed, imported) = imports.poll();
@@ -370,11 +372,12 @@ fn run_shell_loop<D: TerminalDriver>(
                 };
                 welcome_artwork.sync(target, imports.cover_controller_mut().cell_pixel_size())
             };
-            let browser_frame = if screen == crate::navigation::Screen::VolumesAndChapters {
-                imports.browser_frame(area)
-            } else {
-                None
-            };
+            let browser_frame =
+                if screen == crate::navigation::Screen::VolumesAndChapters && controls_focused {
+                    imports.browser_frame(area)
+                } else {
+                    None
+                };
             if redraw_needed
                 || rendered_area != Some(area)
                 || workspace_changed
@@ -689,6 +692,9 @@ fn run_shell_loop<D: TerminalDriver>(
                                             state.symbol_mode(),
                                         )
                                     {
+                                        if !workspace_form.is_active_form() {
+                                            state.close_workspace_form();
+                                        }
                                         redraw_needed = true;
                                     }
                                 }
@@ -727,6 +733,7 @@ fn run_shell_loop<D: TerminalDriver>(
                                         && shell.main.contains((mouse.column, mouse.row).into())
                                     {
                                         state.set_shell_focus(ShellFocus::Main);
+                                        redraw_needed = true;
                                     }
                                 }
                             }
@@ -774,9 +781,7 @@ fn run_shell_loop<D: TerminalDriver>(
                                 if imports.take_browser_help() {
                                     state.open_help();
                                 } else if imports.take_browser_leave() {
-                                    if state.focus_region() == FocusRegion::Workspace {
-                                        state.cycle_focus(true);
-                                    }
+                                    state.set_shell_focus(ShellFocus::Topbar);
                                 } else {
                                     state.focus_workspace();
                                 }
@@ -1039,6 +1044,9 @@ fn route_keybar_action(
                     KeyCode::Enter,
                     KeyModifiers::NONE,
                 )));
+                if state.current_screen() == Screen::VolumesAndChapters {
+                    state.set_shell_focus(ShellFocus::Main);
+                }
             }
         },
         KeybarAction::Companion => state.cycle_companion_mode(),
@@ -1058,6 +1066,9 @@ fn route_keybar_action(
                 KeyCode::F(2),
                 KeyModifiers::NONE,
             )));
+            if state.current_screen() == Screen::VolumesAndChapters {
+                state.set_shell_focus(ShellFocus::Main);
+            }
         }
         KeybarAction::FocusNext => {
             if state.current_screen() == Screen::WorkspaceForm {
@@ -1307,6 +1318,7 @@ impl TerminalDriver for CrosstermTerminal {
             .draw_with_cursor_and_sixel(&mut io::stdout().lock(), &buffer, None, sixel)
     }
 
+    #[cfg(windows)]
     fn query_cover_capability(&mut self) -> io::Result<bool> {
         let mut stdout = io::stdout();
         stdout.write_all(b"\x1b[c\x1b[16t")?;
@@ -3352,5 +3364,105 @@ mod tests {
         );
         let last = frames.borrow().last().unwrap().clone();
         assert!(last.contains("Tap 01"), "last frame:\n{last}");
+    }
+
+    #[test]
+    fn tc24_leaving_book_browser_restores_shell_and_topbar_focus() {
+        let ws = Arc::new(HybridMockWorkspace {
+            picker_result: Mutex::new(None),
+            fail_bad: false,
+        });
+        let vols = Arc::new(HybridMockVolumes {
+            choose_calls: std::sync::atomic::AtomicUsize::new(0),
+        });
+        let (state, workspace_form, imports) = seed_open_workspace_loop(
+            ws,
+            Some(vols),
+            None,
+            crate::navigation::Screen::VolumesAndChapters,
+        );
+        let driver = HybridTestDriver::new(
+            120,
+            40,
+            vec![
+                None,
+                None,
+                Some(key(KeyCode::Esc, KeyModifiers::NONE)),
+                None,
+                Some(key(KeyCode::Char('c'), KeyModifiers::CONTROL)),
+            ],
+        );
+        let frames = driver.frames.clone();
+        assert!(
+            run_shell_loop(
+                driver,
+                state,
+                workspace_form,
+                imports,
+                UiPreferences::default(),
+                DiagnosticStore::default(),
+            )
+            .is_ok()
+        );
+        let last = frames.borrow().last().unwrap().clone();
+        assert!(
+            last.contains("[1] Thư viện") || last.contains("Thư viện"),
+            "leaving BookBrowser must restore visible shell topbar/sidebar:\n{last}"
+        );
+    }
+
+    #[test]
+    fn tc24_b16_clicking_main_after_leaving_book_browser_redraws_immediately() {
+        let ws = Arc::new(HybridMockWorkspace {
+            picker_result: Mutex::new(None),
+            fail_bad: false,
+        });
+        let vols = Arc::new(HybridMockVolumes {
+            choose_calls: std::sync::atomic::AtomicUsize::new(0),
+        });
+        let (state, workspace_form, imports) = seed_open_workspace_loop(
+            ws,
+            Some(vols),
+            None,
+            crate::navigation::Screen::VolumesAndChapters,
+        );
+        let driver = HybridTestDriver::new(
+            120,
+            40,
+            vec![
+                None,
+                None,
+                Some(key(KeyCode::Esc, KeyModifiers::NONE)),
+                Some(mouse_click(60, 15)),
+                None,
+                Some(key(KeyCode::Char('c'), KeyModifiers::CONTROL)),
+            ],
+        );
+        let frames = driver.frames.clone();
+        assert!(
+            run_shell_loop(
+                driver,
+                state,
+                workspace_form,
+                imports,
+                UiPreferences::default(),
+                DiagnosticStore::default(),
+            )
+            .is_ok()
+        );
+        let frames = frames.borrow();
+        let shell_restored_idx = frames
+            .iter()
+            .position(|frame| frame.contains("1 Thư viện"))
+            .expect("Esc must restore Hybrid shell topbar");
+        let after_click = frames
+            .get(shell_restored_idx + 1)
+            .expect("clicking shell.main after leaving BookBrowser must trigger immediate redraw");
+        assert!(
+            !after_click.contains("1 Thư viện")
+                && after_click.contains("┌Mục lục")
+                && after_click.contains("Chuong 1"),
+            "frame immediately after clicking shell.main must show BookBrowser:\n{after_click}"
+        );
     }
 }

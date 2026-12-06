@@ -12,6 +12,7 @@ use crate::theme::{SymbolSet, ThemeTokens};
 const ART_HEIGHT: u16 = 8;
 const ART_WIDTH: u16 = 16;
 
+#[cfg(any(windows, test))]
 pub(crate) const ARTWORK_BYTES: &[u8] = include_bytes!("../../assets/welcome-art.webp");
 
 pub(crate) fn artwork_area(area: Rect) -> Rect {
@@ -192,6 +193,7 @@ pub(crate) fn workspace_form_inner(panel: Rect) -> Rect {
     Block::bordered().padding(Padding::uniform(1)).inner(panel)
 }
 
+#[cfg(any(windows, test))]
 pub(crate) fn artwork_bytes() -> &'static [u8] {
     ARTWORK_BYTES
 }

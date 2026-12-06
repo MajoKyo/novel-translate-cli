@@ -31,6 +31,7 @@ impl FocusRegion {
         }
     }
 
+    #[cfg(test)]
     pub(crate) const fn next(self, reverse: bool, workspace: bool) -> Self {
         match (self, reverse, workspace) {
             (Self::Navigation, false, true) | (Self::Exit, true, true) => Self::Workspace,
@@ -525,6 +526,7 @@ impl AppState {
         self.selected_screen = Screen::ALL[next_index];
     }
 
+    #[cfg(test)]
     pub(crate) fn cycle_focus(&mut self, reverse: bool) {
         self.focus_region = self.focus_region.next(reverse, self.workspace_controls);
     }
