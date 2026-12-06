@@ -9,7 +9,7 @@ mod workspace_form;
 
 pub(crate) use coming_soon::info as coming_soon_info;
 pub(crate) use empty_state::empty_state;
-pub(crate) use help::help_summary_with_symbols;
+pub(crate) use help::{ShortcutStatus, filter_shortcuts, help_summary_with_symbols};
 pub(crate) use import_screen::{ImportScreen, picker_label};
 #[cfg(any(windows, test))]
 pub(crate) use welcome::artwork_bytes as welcome_artwork_bytes;

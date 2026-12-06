@@ -4,11 +4,15 @@ use ratatui::buffer::{Buffer, CellWidth};
 use ratatui::layout::{Alignment, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span, Text};
-use ratatui::widgets::{Block, Clear, List, ListItem, Paragraph, Widget, Wrap};
+use ratatui::widgets::{Block, List, ListItem, Paragraph, Widget, Wrap};
 
 use crate::companion::CompanionMode;
 use crate::navigation::{Screen, TopbarGroup};
-use crate::overlay::{OverlayKind, dim_backdrop};
+use crate::overlay::OverlayKind;
+use crate::rendering::v04_panels::{
+    ReportContext, render_help_overlay, render_help_screen, render_palette_overlay,
+    render_reports_v04, render_settings_v04, render_status_v04,
+};
 use crate::screens::{
     WorkspaceFormSnapshot, coming_soon_info, empty_state, render_welcome, render_workspace_form,
 };
@@ -201,17 +205,39 @@ pub(crate) fn render_hybrid(
     recent: &[PathBuf],
     body: Option<&str>,
 ) -> ShellAreas {
-    render_hybrid_with_color_mode(
+    render_hybrid_with_reports(
         buffer,
         area,
         state,
         workspace,
         recent,
         body,
+        ReportContext::default(),
+    )
+}
+
+pub(crate) fn render_hybrid_with_reports(
+    buffer: &mut Buffer,
+    area: Rect,
+    state: &AppState,
+    workspace: Option<&WorkspaceFormSnapshot>,
+    recent: &[PathBuf],
+    body: Option<&str>,
+    reports: ReportContext<'_>,
+) -> ShellAreas {
+    render_hybrid_with_reports_and_color_mode(
+        buffer,
+        area,
+        state,
+        workspace,
+        recent,
+        body,
+        reports,
         std::env::var_os("NO_COLOR").is_some(),
     )
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn render_hybrid_with_main(
     buffer: &mut Buffer,
     area: Rect,
@@ -220,17 +246,39 @@ pub(crate) fn render_hybrid_with_main(
     recent: &[PathBuf],
     render_center: impl FnOnce(&mut Buffer, Rect, ThemeTokens, SymbolSet, bool),
 ) -> ShellAreas {
-    render_hybrid_with_main_and_color_mode(
+    render_hybrid_with_main_and_reports(
         buffer,
         area,
         state,
         workspace,
         recent,
+        ReportContext::default(),
+        render_center,
+    )
+}
+
+pub(crate) fn render_hybrid_with_main_and_reports(
+    buffer: &mut Buffer,
+    area: Rect,
+    state: &AppState,
+    workspace: Option<&WorkspaceFormSnapshot>,
+    recent: &[PathBuf],
+    reports: ReportContext<'_>,
+    render_center: impl FnOnce(&mut Buffer, Rect, ThemeTokens, SymbolSet, bool),
+) -> ShellAreas {
+    render_hybrid_with_main_reports_and_color_mode(
+        buffer,
+        area,
+        state,
+        workspace,
+        recent,
+        reports,
         std::env::var_os("NO_COLOR").is_some(),
         render_center,
     )
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 fn render_hybrid_with_color_mode(
     buffer: &mut Buffer,
     area: Rect,
@@ -240,27 +288,75 @@ fn render_hybrid_with_color_mode(
     body: Option<&str>,
     no_color: bool,
 ) -> ShellAreas {
-    render_hybrid_with_main_and_color_mode(
+    render_hybrid_with_reports_and_color_mode(
         buffer,
         area,
         state,
         workspace,
         recent,
+        body,
+        ReportContext::default(),
+        no_color,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_hybrid_with_reports_and_color_mode(
+    buffer: &mut Buffer,
+    area: Rect,
+    state: &AppState,
+    workspace: Option<&WorkspaceFormSnapshot>,
+    recent: &[PathBuf],
+    body: Option<&str>,
+    reports: ReportContext<'_>,
+    no_color: bool,
+) -> ShellAreas {
+    render_hybrid_with_main_reports_and_color_mode(
+        buffer,
+        area,
+        state,
+        workspace,
+        recent,
+        reports,
         no_color,
         |buf, main_area, tokens, symbols, no_color| {
             render_main(
-                buf, main_area, state, workspace, body, tokens, symbols, no_color,
+                buf, main_area, state, workspace, body, reports, tokens, symbols, no_color,
             );
         },
     )
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 fn render_hybrid_with_main_and_color_mode(
     buffer: &mut Buffer,
     area: Rect,
     state: &AppState,
     workspace: Option<&WorkspaceFormSnapshot>,
     recent: &[PathBuf],
+    no_color: bool,
+    render_center: impl FnOnce(&mut Buffer, Rect, ThemeTokens, SymbolSet, bool),
+) -> ShellAreas {
+    render_hybrid_with_main_reports_and_color_mode(
+        buffer,
+        area,
+        state,
+        workspace,
+        recent,
+        ReportContext::default(),
+        no_color,
+        render_center,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_hybrid_with_main_reports_and_color_mode(
+    buffer: &mut Buffer,
+    area: Rect,
+    state: &AppState,
+    workspace: Option<&WorkspaceFormSnapshot>,
+    recent: &[PathBuf],
+    reports: ReportContext<'_>,
     no_color: bool,
     render_center: impl FnOnce(&mut Buffer, Rect, ThemeTokens, SymbolSet, bool),
 ) -> ShellAreas {
@@ -305,7 +401,7 @@ fn render_hybrid_with_main_and_color_mode(
             buffer, areas.main, recent, symbols, tokens, no_color, companion,
         );
         render_keybar(buffer, areas.keybar, state, tokens, symbols, no_color);
-        if state.help_open() {
+        if state.overlays().top().is_some() {
             render_overlay(
                 buffer,
                 area,
@@ -333,7 +429,7 @@ fn render_hybrid_with_main_and_color_mode(
             );
         }
         render_keybar(buffer, areas.keybar, state, tokens, symbols, no_color);
-        if state.help_open() {
+        if state.overlays().top().is_some() {
             render_overlay(
                 buffer,
                 area,
@@ -369,18 +465,19 @@ fn render_hybrid_with_main_and_color_mode(
         render_inspector(buffer, areas.inspector, state, tokens, no_color);
     }
     if !areas.status.is_empty() {
-        render_status(
+        render_status_v04(
             buffer,
             areas.status,
             state,
             workspace,
+            reports,
             tokens,
             symbols,
             no_color,
         );
     }
     render_keybar(buffer, areas.keybar, state, tokens, symbols, no_color);
-    if state.help_open() {
+    if state.overlays().top().is_some() {
         render_overlay(
             buffer,
             area,
@@ -809,6 +906,7 @@ fn render_main(
     state: &AppState,
     workspace: Option<&WorkspaceFormSnapshot>,
     body: Option<&str>,
+    reports: ReportContext<'_>,
     tokens: ThemeTokens,
     symbols: SymbolSet,
     no_color: bool,
@@ -842,27 +940,15 @@ fn render_main(
         return;
     }
     if screen == Screen::SettingsReportsAndHelp {
-        render_settings(buffer, area, state, tokens, symbols, no_color);
+        render_settings_v04(buffer, area, state, workspace, tokens, symbols, no_color);
         return;
     }
     if screen == Screen::Help {
-        let help = if symbols.ascii {
-            "F1  Trợ giúp theo màn hình\nF3 / Alt+C  Xoay Shaula Companion\nF10  Cài đặt giao diện\n1-4 / Alt+1-4  Chọn nhóm công việc\nTab / Shift+Tab  Chuyển vùng focus\nCtrl+B  Sidebar\nCtrl+I  Inspector\nF11  Focus mode\nF2  Thao tác khác trong Library / BookBrowser\nCtrl+C  Thoát ứng dụng"
-        } else {
-            "F1  Trợ giúp theo màn hình\nF3 / Alt+C  Xoay Shaula Companion\nF10  Cài đặt giao diện\n1–4 / Alt+1–4  Chọn nhóm công việc\nTab / Shift+Tab  Chuyển vùng focus\nCtrl+B  Sidebar\nCtrl+I  Inspector\nF11  Focus mode\nF2  Thao tác khác trong Library / BookBrowser\nCtrl+C  Thoát ứng dụng"
-        };
-        render_message(buffer, area, heading, help, tokens, no_color);
+        render_help_screen(buffer, area, state, workspace, tokens, symbols, no_color);
         return;
     }
     if screen == Screen::Diagnostics {
-        render_message(
-            buffer,
-            area,
-            heading,
-            "Chưa có bản ghi chẩn đoán trong phiên này.",
-            tokens,
-            no_color,
-        );
+        render_reports_v04(buffer, area, state, reports, tokens, symbols, no_color);
         return;
     }
     if screen == Screen::Overview {
@@ -908,68 +994,6 @@ fn render_main(
         .render(area, buffer);
 }
 
-fn render_settings(
-    buffer: &mut Buffer,
-    area: Rect,
-    state: &AppState,
-    tokens: ThemeTokens,
-    symbols: SymbolSet,
-    no_color: bool,
-) {
-    let rows = [
-        format!("Theme                 {}", state.theme().label()),
-        format!("Shaula Companion     {}", state.companion().mode().label()),
-        format!(
-            "Ký tự                 {}",
-            match state.symbol_mode() {
-                SymbolMode::Unicode => "Unicode",
-                SymbolMode::Ascii => "ASCII",
-            }
-        ),
-        format!(
-            "AI Provider & Budget  Đang phát triển {} Phase 05",
-            if symbols.ascii { "|" } else { "·" }
-        ),
-    ];
-    let mut text = vec![Line::from(Span::styled(
-        "Giao diện",
-        Style::default().fg(tokens.color(tokens.text_secondary, no_color)),
-    ))];
-    for (index, row) in rows.into_iter().enumerate() {
-        let selected = index == state.settings_selection();
-        let marker = if selected {
-            symbols.active
-        } else {
-            symbols.inactive
-        };
-        let style = if selected {
-            Style::default()
-                .fg(tokens.color(tokens.accent_primary, no_color))
-                .add_modifier(Modifier::BOLD)
-        } else {
-            Style::default().fg(tokens.color(tokens.text_primary, no_color))
-        };
-        text.push(Line::from(Span::styled(format!("{marker} {row}"), style)));
-    }
-    text.push(Line::from(""));
-    text.push(Line::from(Span::styled(
-        if state.symbol_mode() == SymbolMode::Ascii {
-            "Up/Down chọn | Left/Right hoặc Enter đổi mục | F3 đổi Companion | Esc quay lại"
-        } else {
-            "↑/↓ chọn · ←/→ hoặc Enter đổi mục · F3 đổi Companion · Esc quay lại"
-        },
-        Style::default().fg(tokens.color(tokens.text_muted, no_color)),
-    )));
-    if state.settings_selection() == 3 {
-        text.push(Line::from(
-            "AI Provider & Budget sẽ có khi tới Phase 05; không nhập hay lưu dữ liệu giả.",
-        ));
-    }
-    Paragraph::new(Text::from(text))
-        .wrap(Wrap { trim: true })
-        .render(area, buffer);
-}
-
 fn render_message(
     buffer: &mut Buffer,
     area: Rect,
@@ -1007,40 +1031,6 @@ fn render_inspector(
         .block(Block::new().title("Inspector"))
         .style(Style::default().fg(tokens.color(tokens.text_muted, no_color)))
         .wrap(Wrap { trim: true })
-        .render(area, buffer);
-}
-
-fn render_status(
-    buffer: &mut Buffer,
-    area: Rect,
-    state: &AppState,
-    workspace: Option<&WorkspaceFormSnapshot>,
-    tokens: ThemeTokens,
-    symbols: SymbolSet,
-    no_color: bool,
-) {
-    if area.is_empty() {
-        return;
-    }
-    let label = workspace
-        .and_then(WorkspaceFormSnapshot::workspace_label)
-        .unwrap_or("Workspace");
-    let divider = if symbols.ascii { "|" } else { "·" };
-    let text = format!(
-        "{} Ready  {divider}  {}  {divider}  Local",
-        symbols.check, label
-    );
-    let style = Style::default()
-        .fg(tokens.color(tokens.text_secondary, no_color))
-        .bg(tokens.color(tokens.surface, no_color));
-    Paragraph::new(text)
-        .style(
-            style.add_modifier(if state.shell_focus() == ShellFocus::StatusBar {
-                Modifier::UNDERLINED
-            } else {
-                Modifier::empty()
-            }),
-        )
         .render(area, buffer);
 }
 
@@ -1273,78 +1263,15 @@ fn render_overlay(
     symbols: SymbolSet,
     no_color: bool,
 ) {
-    if !state.overlays().contains(OverlayKind::Help)
-        || state.overlays().top() != Some(OverlayKind::Help)
-    {
-        return;
+    match state.overlays().top() {
+        Some(OverlayKind::Help) => {
+            render_help_overlay(buffer, screen, state, workspace, tokens, symbols, no_color);
+        }
+        Some(OverlayKind::CommandPalette) => {
+            render_palette_overlay(buffer, screen, state, tokens, symbols, no_color);
+        }
+        Some(OverlayKind::Modal) | None => {}
     }
-    dim_backdrop(buffer, screen, tokens.overlay_backdrop, no_color);
-    let width = screen.width.saturating_sub(4).min(72);
-    let height = screen.height.saturating_sub(4).min(12);
-    let popup = Rect::new(
-        screen.x + screen.width.saturating_sub(width) / 2,
-        screen.y + screen.height.saturating_sub(height) / 2,
-        width,
-        height,
-    );
-    Clear.render(popup, buffer);
-    let divider = if symbols.ascii { "|" } else { "·" };
-    if no_color {
-        Block::bordered()
-            .border_set(symbols.border_set())
-            .title(format!(
-                "{} Trợ giúp {divider} {}",
-                symbols.info,
-                state.current_screen().title()
-            ))
-            .render(popup, buffer);
-    } else {
-        Block::bordered()
-            .border_set(symbols.border_set())
-            .title(format!(
-                "{} Trợ giúp {divider} {} {divider} Tab {} / {}",
-                symbols.info,
-                state.current_screen().title(),
-                state.overlay_focus().focused() + 1,
-                state.overlay_focus().controls()
-            ))
-            .border_style(Style::default().fg(tokens.color(tokens.border_focused, false)))
-            .style(
-                Style::default()
-                    .fg(tokens.color(tokens.text_primary, false))
-                    .bg(tokens.color(tokens.surface_elevated, false)),
-            )
-            .render(popup, buffer);
-    }
-    let summary = if state.current_screen() == Screen::WorkspaceForm {
-        workspace
-            .map(WorkspaceFormSnapshot::help_summary)
-            .unwrap_or_else(|| {
-                crate::screens::help_summary_with_symbols(
-                    state.current_screen(),
-                    state.symbol_mode(),
-                )
-            })
-    } else {
-        crate::screens::help_summary_with_symbols(state.current_screen(), state.symbol_mode())
-    };
-    let summary = if symbols.ascii {
-        summary
-            .replace('·', "|")
-            .replace("↑/↓", "Up/Down")
-            .replace("←/→", "Left/Right")
-    } else {
-        summary
-    };
-    let content = format!(
-        "{summary}\n\nTab / Shift+Tab giữ focus trong overlay. Esc đóng trợ giúp.\nF3 / Alt+C đổi Companion; F2 vẫn dành cho Thao tác khác."
-    );
-    let inner = Block::bordered()
-        .border_set(symbols.border_set())
-        .inner(popup);
-    Paragraph::new(content)
-        .wrap(Wrap { trim: true })
-        .render(inner, buffer);
 }
 
 #[cfg(test)]
@@ -2294,5 +2221,299 @@ mod tests {
         assert_eq!(focus_shell.sidebar.width, 0);
         assert_eq!(focus_shell.inspector.width, 0);
         assert!(focus_shell.main.height >= 35);
+    }
+
+    #[test]
+    fn tc27_palette_settings_reports_and_help_render_and_hit_test_cleanly() {
+        let store = crate::diagnostics::DiagnosticStore::default();
+        store.record(
+            crate::diagnostics::DiagnosticSeverity::Info,
+            crate::diagnostics::DiagnosticComponent::Application,
+            crate::diagnostics::DiagnosticEvent::ArgumentsInvalid,
+        );
+        store.record(
+            crate::diagnostics::DiagnosticSeverity::Warn,
+            crate::diagnostics::DiagnosticComponent::Tui,
+            crate::diagnostics::DiagnosticEvent::ConfigurationFailed,
+        );
+        let snapshot = store.snapshot();
+        let stats = crate::rendering::WorkspaceReportStats {
+            volumes: 2,
+            active_volume: Some("Tập 01".to_owned()),
+            chapters: 12,
+            images: 5,
+            issues: 1,
+        };
+        let reports = crate::rendering::ReportContext {
+            diagnostics: Some(&snapshot),
+            stats: Some(&stats),
+        };
+
+        let area = Rect::new(0, 0, 120, 40);
+        let mut state = AppState::default();
+        state.set_workspace_open(true);
+        state.navigate_to(Screen::Diagnostics);
+        let mut diag_buf = Buffer::empty(area);
+        crate::rendering::render_hybrid_with_reports(
+            &mut diag_buf,
+            area,
+            &state,
+            None,
+            &[],
+            None,
+            reports,
+        );
+        let diag_out = text(&diag_buf, area);
+        assert!(diag_out.contains("Tập: 2"));
+        assert!(diag_out.contains("Tập 01"));
+        assert!(diag_out.contains("Ảnh nguồn: 5"));
+        assert!(diag_out.contains("Đang phát triển (Phase 03-04"));
+        assert!(diag_out.contains("tui.config_failed"));
+        assert!(diag_out.contains("▲ 1 (Ctrl+D)"));
+
+        // Verify filter hit-testing on Diagnostics.
+        let main = shell_areas(area, &state, true).main;
+        let (warn_x, warn_y) = find_text_in_buffer(&diag_buf, area, "WARN").expect("WARN chip");
+        assert_eq!(
+            crate::rendering::reports_hit(main, &state, warn_x, warn_y),
+            Some(crate::rendering::ReportsHit::Filter(
+                crate::diagnostics::DiagnosticFilter::Warn
+            ))
+        );
+
+        // Verify Command Palette backdrop dim + ASCII compliance + backdrop absorption.
+        state.set_symbol_mode(SymbolMode::Ascii);
+        state.open_command_palette();
+        state.push_palette_char('h');
+        let mut palette_buf = Buffer::empty(area);
+        super::render_hybrid_with_reports_and_color_mode(
+            &mut palette_buf,
+            area,
+            &state,
+            None,
+            &[],
+            None,
+            reports,
+            false,
+        );
+        let palette_out = text(&palette_buf, area);
+        assert!(palette_out.contains("* COMMAND PALETTE"));
+        assert_ascii_decorations(&palette_out);
+        assert_eq!(
+            crate::rendering::palette_hit(area, &state, 0, 0),
+            crate::rendering::PaletteHit::Backdrop
+        );
+        state.close_command_palette();
+
+        // Verify Help overlay displays both F2 Thao tác khác and F3 Companion accurately.
+        state.set_symbol_mode(SymbolMode::Unicode);
+        state.open_help();
+        let mut help_buf = Buffer::empty(area);
+        render_hybrid(&mut help_buf, area, &state, None, &[], None);
+        let help_out = text(&help_buf, area);
+        assert!(help_out.contains("F2"));
+        assert!(help_out.contains("Thao tác khác"));
+        assert!(help_out.contains("F3 / Alt+C"));
+        assert!(help_out.contains("Shaula Companion"));
+        assert_eq!(
+            crate::rendering::help_overlay_hit(area, &state, 0, 0),
+            crate::rendering::HelpHit::Backdrop
+        );
+    }
+
+    #[test]
+    fn tc28_five_breakpoints_preserve_palette_settings_reports_and_help_state() {
+        let mut state = AppState::default();
+        state.set_workspace_open(true);
+        state.navigate_to(Screen::SettingsReportsAndHelp);
+        state.select_settings_option(0, 1); // Sakura Dream
+        state.open_command_palette();
+        state.push_palette_char('t');
+
+        for (w, h) in [(72, 20), (80, 24), (100, 30), (120, 40), (160, 45)] {
+            state.set_terminal_size(w, h);
+            let area = Rect::new(0, 0, w, h);
+            let mut buf = Buffer::empty(area);
+            render_hybrid(&mut buf, area, &state, None, &[], None);
+            let rendered = text(&buf, area);
+            if w < 80 {
+                assert!(rendered.contains("quá nhỏ"), "{w}x{h}");
+            } else {
+                assert!(rendered.contains("COMMAND PALETTE"), "{w}x{h}:\n{rendered}");
+            }
+        }
+        assert_eq!(state.theme(), ThemeId::SakuraDream);
+        assert_eq!(state.palette_query(), "t");
+        assert!(state.command_palette_open());
+    }
+
+    #[test]
+    fn cp15_b01_overlay_close_buttons_hit_exact_rendered_text_across_sizes() {
+        for (w, h) in [(80, 24), (100, 30), (120, 40), (160, 45)] {
+            for mode in [SymbolMode::Unicode, SymbolMode::Ascii] {
+                let area = Rect::new(0, 0, w, h);
+                let mut state = AppState::default();
+                state.set_terminal_size(w, h);
+                state.set_workspace_open(true);
+                state.set_symbol_mode(mode);
+
+                // Command Palette close button
+                state.open_command_palette();
+                let mut pbuf = Buffer::empty(area);
+                render_hybrid(&mut pbuf, area, &state, None, &[], None);
+                let palette_label = if mode == SymbolMode::Unicode {
+                    "[Esc Đóng]"
+                } else {
+                    "[Esc Dong]"
+                };
+                let (px, py) = find_text_in_buffer(&pbuf, area, palette_label)
+                    .unwrap_or_else(|| panic!("missing {palette_label} at {w}x{h}"));
+                assert_eq!(
+                    crate::rendering::palette_hit(area, &state, px, py),
+                    crate::rendering::PaletteHit::Close,
+                    "Palette close start col missed at {w}x{h} {mode:?}"
+                );
+                assert_eq!(
+                    crate::rendering::palette_hit(area, &state, px + 4, py),
+                    crate::rendering::PaletteHit::Close,
+                    "Palette close mid col missed at {w}x{h} {mode:?}"
+                );
+                state.close_command_palette();
+
+                // Help Overlay close button
+                state.open_help();
+                let mut hbuf = Buffer::empty(area);
+                render_hybrid(&mut hbuf, area, &state, None, &[], None);
+                let help_label = if mode == SymbolMode::Unicode {
+                    "Esc đóng trợ giúp"
+                } else {
+                    "Esc dong tro giup"
+                };
+                let (hx, hy) = find_text_in_buffer(&hbuf, area, help_label)
+                    .unwrap_or_else(|| panic!("missing {help_label} at {w}x{h}"));
+                assert_eq!(
+                    crate::rendering::help_overlay_hit(area, &state, hx, hy),
+                    crate::rendering::HelpHit::Close,
+                    "Help close start col missed at {w}x{h} {mode:?}"
+                );
+                assert_eq!(
+                    crate::rendering::help_overlay_hit(area, &state, hx + 6, hy),
+                    crate::rendering::HelpHit::Close,
+                    "Help close mid col missed at {w}x{h} {mode:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn cp15_b02_settings_hit_test_matches_rendered_rows_at_80x24_and_140x40_ascii() {
+        for (w, h, inspector) in [(80, 24, false), (140, 40, true)] {
+            let area = Rect::new(0, 0, w, h);
+            let mut state = AppState::default();
+            state.set_workspace_open(true);
+            state.set_terminal_size(w, h);
+            if inspector {
+                state.toggle_inspector();
+            }
+            state.navigate_to(Screen::SettingsReportsAndHelp);
+            state.set_symbol_mode(SymbolMode::Ascii);
+
+            // Tab 0 ASCII toggle [Chuyen]
+            let main = shell_areas(area, &state, true).main;
+            let mut buf0 = Buffer::empty(area);
+            render_hybrid(&mut buf0, area, &state, None, &[], None);
+            let (cx, cy) = find_text_in_buffer(&buf0, main, "[Chuyen]")
+                .unwrap_or_else(|| panic!("missing [Chuyen] at {w}x{h}"));
+            assert_eq!(
+                crate::rendering::settings_hit(main, &state, cx, cy),
+                Some(crate::rendering::SettingsHit::Option(0, 3)),
+                "ASCII toggle hit missed at {w}x{h}"
+            );
+
+            // Tab 1 all 4 Shaula Companion modes
+            state.select_settings_category(1);
+            let mut buf1 = Buffer::empty(area);
+            render_hybrid(&mut buf1, area, &state, None, &[], None);
+            for (expected_opt, needle) in [
+                (0u8, "Expanded"),
+                (1u8, "Compact"),
+                (2u8, "Event-only"),
+                (3u8, "Hidden"),
+            ] {
+                let (ox, oy) = find_text_in_buffer(&buf1, main, needle)
+                    .unwrap_or_else(|| panic!("missing {needle} at {w}x{h}"));
+                assert_eq!(
+                    crate::rendering::settings_hit(main, &state, ox, oy),
+                    Some(crate::rendering::SettingsHit::Option(1, expected_opt)),
+                    "Companion option {needle} hit missed at {w}x{h}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn cp15_b04_no_color_distinguishes_focused_from_checked_in_settings_and_reports() {
+        let area = Rect::new(0, 0, 120, 40);
+        let mut state = AppState::default();
+        state.set_workspace_open(true);
+        state.set_terminal_size(120, 40);
+        state.navigate_to(Screen::SettingsReportsAndHelp);
+        // Active theme = Starlight (option 0 checked), focus options column on Sakura (option 1 focused).
+        state.enter_settings_pane(true);
+        state.change_settings_selection(true);
+        assert_eq!(state.settings_selection(), 1);
+
+        let mut sbuf = Buffer::empty(area);
+        super::render_hybrid_with_reports_and_color_mode(
+            &mut sbuf,
+            area,
+            &state,
+            None,
+            &[],
+            None,
+            crate::rendering::ReportContext::default(),
+            true,
+        );
+        let (ax, ay) = find_text_in_buffer(&sbuf, area, "Theme A").expect("Theme A row");
+        let (bx, by) = find_text_in_buffer(&sbuf, area, "Theme B").expect("Theme B row");
+        assert!(
+            !sbuf[(ax, ay)]
+                .modifier
+                .contains(ratatui::style::Modifier::REVERSED),
+            "Checked but unfocused option must not use REVERSED under NO_COLOR"
+        );
+        assert!(
+            sbuf[(bx, by)]
+                .modifier
+                .contains(ratatui::style::Modifier::REVERSED),
+            "Focused option must use REVERSED under NO_COLOR"
+        );
+
+        // Reports active filter chip under NO_COLOR uses REVERSED while inactive does not.
+        state.navigate_to(Screen::Diagnostics);
+        state.set_diagnostics_filter(crate::diagnostics::DiagnosticFilter::Warn);
+        let mut rbuf = Buffer::empty(area);
+        super::render_hybrid_with_reports_and_color_mode(
+            &mut rbuf,
+            area,
+            &state,
+            None,
+            &[],
+            None,
+            crate::rendering::ReportContext::default(),
+            true,
+        );
+        let (wx, wy) = find_text_in_buffer(&rbuf, area, "WARN").expect("WARN chip");
+        let (ex, ey) = find_text_in_buffer(&rbuf, area, "ERROR").expect("ERROR chip");
+        assert!(
+            rbuf[(wx, wy)]
+                .modifier
+                .contains(ratatui::style::Modifier::REVERSED)
+        );
+        assert!(
+            !rbuf[(ex, ey)]
+                .modifier
+                .contains(ratatui::style::Modifier::REVERSED)
+        );
     }
 }

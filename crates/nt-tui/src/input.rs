@@ -30,20 +30,10 @@ pub(crate) fn dispatch_event(
     }
 
     if let Some(top) = state.overlays().top() {
-        if top == OverlayKind::Help {
-            match event {
-                Event::Key(key) if key.kind == KeyEventKind::Press => {
-                    match (key.code, key.modifiers) {
-                        (KeyCode::Esc, KeyModifiers::NONE) => state.close_help(),
-                        (KeyCode::Tab, KeyModifiers::NONE) => state.cycle_overlay_focus(false),
-                        (KeyCode::BackTab, KeyModifiers::NONE | KeyModifiers::SHIFT)
-                        | (KeyCode::Tab, KeyModifiers::SHIFT) => state.cycle_overlay_focus(true),
-                        _ => {}
-                    }
-                }
-                _ => {}
-            }
-            return UiAction::None;
+        match top {
+            OverlayKind::Help => handle_help_overlay_event(state, event),
+            OverlayKind::CommandPalette => handle_palette_overlay_event(state, event),
+            OverlayKind::Modal => {}
         }
         return UiAction::None;
     }
@@ -55,8 +45,8 @@ pub(crate) fn dispatch_event(
     }
 
     if let Event::Key(key) = event
-        && key.code == KeyCode::F(1)
         && key.kind == KeyEventKind::Press
+        && key.code == KeyCode::F(1)
         && key.modifiers == KeyModifiers::NONE
     {
         state.open_help();
@@ -69,6 +59,39 @@ pub(crate) fn dispatch_event(
             || matches!(key.code, KeyCode::Char('c' | 'C')) && key.modifiers == KeyModifiers::ALT)
     {
         state.cycle_companion_mode();
+        return UiAction::None;
+    }
+
+    if let Event::Key(key) = event
+        && key.kind == KeyEventKind::Press
+        && matches!(key.code, KeyCode::Char('p' | 'P'))
+        && key.modifiers == KeyModifiers::CONTROL
+    {
+        state.open_command_palette();
+        return UiAction::None;
+    }
+
+    if state.current_screen() == Screen::Help
+        && state.help_search_focused()
+        && let Event::Key(key) = event
+        && matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat)
+    {
+        match (key.code, key.modifiers) {
+            (KeyCode::Esc, KeyModifiers::NONE) => {
+                state.clear_help_query();
+                state.set_help_search_focused(false);
+            }
+            (KeyCode::Enter, KeyModifiers::NONE) => state.set_help_search_focused(false),
+            (KeyCode::Backspace, KeyModifiers::NONE) => {
+                state.pop_help_char();
+            }
+            (KeyCode::Up, KeyModifiers::NONE) => state.scroll_help(false, 1),
+            (KeyCode::Down, KeyModifiers::NONE) => state.scroll_help(true, 1),
+            (KeyCode::Char(ch), KeyModifiers::NONE | KeyModifiers::SHIFT) => {
+                state.push_help_char(ch);
+            }
+            _ => {}
+        }
         return UiAction::None;
     }
 
@@ -166,17 +189,87 @@ pub(crate) fn dispatch_event(
         return UiAction::None;
     }
 
-    if state.current_screen() == Screen::SettingsReportsAndHelp {
+    if state.current_screen() == Screen::SettingsReportsAndHelp
+        && state.shell_focus() == ShellFocus::Main
+    {
         match (key.code, key.modifiers) {
             (KeyCode::Up, KeyModifiers::NONE) => state.change_settings_selection(false),
             (KeyCode::Down, KeyModifiers::NONE) => state.change_settings_selection(true),
             (KeyCode::Left, KeyModifiers::NONE) => state.change_settings_value(false),
-            (KeyCode::Right, KeyModifiers::NONE)
-            | (KeyCode::Enter, KeyModifiers::NONE)
-            | (KeyCode::Char(' '), KeyModifiers::NONE) => state.change_settings_value(true),
+            (KeyCode::Right, KeyModifiers::NONE) => {
+                if !state.settings_options_focused() && state.settings_category() <= 1 {
+                    state.enter_settings_pane(true);
+                } else {
+                    state.change_settings_value(true);
+                }
+            }
+            (KeyCode::Enter, KeyModifiers::NONE) | (KeyCode::Char(' '), KeyModifiers::NONE) => {
+                if !state.settings_options_focused() && state.settings_category() <= 1 {
+                    state.enter_settings_pane(true);
+                } else {
+                    state.activate_settings_option();
+                }
+            }
             _ => return UiAction::None,
         }
         return UiAction::None;
+    }
+
+    if state.current_screen() == Screen::Diagnostics && state.shell_focus() == ShellFocus::Main {
+        match (key.code, key.modifiers) {
+            (KeyCode::Left, KeyModifiers::NONE) => {
+                state.cycle_diagnostics_filter(false);
+                return UiAction::None;
+            }
+            (KeyCode::Right, KeyModifiers::NONE)
+            | (KeyCode::Char('f' | 'F'), KeyModifiers::NONE) => {
+                state.cycle_diagnostics_filter(true);
+                return UiAction::None;
+            }
+            (KeyCode::Up, KeyModifiers::NONE) => {
+                state.scroll_diagnostics(false, 1);
+                return UiAction::None;
+            }
+            (KeyCode::Down, KeyModifiers::NONE) => {
+                state.scroll_diagnostics(true, 1);
+                return UiAction::None;
+            }
+            (KeyCode::PageUp, KeyModifiers::NONE) => {
+                state.scroll_diagnostics(false, 5);
+                return UiAction::None;
+            }
+            (KeyCode::PageDown, KeyModifiers::NONE) => {
+                state.scroll_diagnostics(true, 5);
+                return UiAction::None;
+            }
+            _ => {}
+        }
+    }
+
+    if state.current_screen() == Screen::Help && state.shell_focus() == ShellFocus::Main {
+        match (key.code, key.modifiers) {
+            (KeyCode::Char('/'), KeyModifiers::NONE) => {
+                state.set_help_search_focused(true);
+                return UiAction::None;
+            }
+            (KeyCode::Up, KeyModifiers::NONE) => {
+                state.scroll_help(false, 1);
+                return UiAction::None;
+            }
+            (KeyCode::Down, KeyModifiers::NONE) => {
+                state.scroll_help(true, 1);
+                return UiAction::None;
+            }
+            (KeyCode::PageUp, KeyModifiers::NONE) => {
+                state.scroll_help(false, 5);
+                return UiAction::None;
+            }
+            (KeyCode::PageDown, KeyModifiers::NONE) => {
+                state.scroll_help(true, 5);
+                return UiAction::None;
+            }
+            _ => {}
+        }
     }
 
     if key.code == KeyCode::Esc && key.modifiers == KeyModifiers::NONE {
@@ -227,6 +320,97 @@ pub(crate) fn is_shutdown_request(event: &Event) -> bool {
         && matches!(key.code, KeyCode::Char('c') | KeyCode::Char('C'))
         && key.modifiers.contains(KeyModifiers::CONTROL)
         && !key.modifiers.contains(KeyModifiers::ALT)
+}
+
+fn handle_help_overlay_event(state: &mut AppState, event: &Event) {
+    let Event::Key(key) = event else {
+        return;
+    };
+    if !matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) {
+        return;
+    }
+    match (key.code, key.modifiers) {
+        (KeyCode::Esc, KeyModifiers::NONE) | (KeyCode::F(1), KeyModifiers::NONE)
+            if key.kind == KeyEventKind::Press =>
+        {
+            state.close_help();
+        }
+        (KeyCode::Tab, KeyModifiers::NONE) if key.kind == KeyEventKind::Press => {
+            state.cycle_overlay_focus(false);
+        }
+        (KeyCode::BackTab, KeyModifiers::NONE | KeyModifiers::SHIFT)
+        | (KeyCode::Tab, KeyModifiers::SHIFT)
+            if key.kind == KeyEventKind::Press =>
+        {
+            state.cycle_overlay_focus(true);
+        }
+        (KeyCode::Enter, KeyModifiers::NONE)
+            if key.kind == KeyEventKind::Press && state.overlay_focus().focused() == 2 =>
+        {
+            state.close_help();
+        }
+        (KeyCode::Up, KeyModifiers::NONE) => state.scroll_help(false, 1),
+        (KeyCode::Down, KeyModifiers::NONE) => state.scroll_help(true, 1),
+        (KeyCode::PageUp, KeyModifiers::NONE) => state.scroll_help(false, 5),
+        (KeyCode::PageDown, KeyModifiers::NONE) => state.scroll_help(true, 5),
+        (KeyCode::Backspace, KeyModifiers::NONE) => {
+            state.pop_help_char();
+        }
+        (KeyCode::Char(ch), KeyModifiers::NONE | KeyModifiers::SHIFT) => {
+            state.push_help_char(ch);
+        }
+        _ => {}
+    }
+}
+
+fn handle_palette_overlay_event(state: &mut AppState, event: &Event) {
+    let Event::Key(key) = event else {
+        return;
+    };
+    if !matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) {
+        return;
+    }
+    match (key.code, key.modifiers) {
+        (KeyCode::Esc, KeyModifiers::NONE) if key.kind == KeyEventKind::Press => {
+            state.close_command_palette();
+        }
+        (KeyCode::Char('p' | 'P'), KeyModifiers::CONTROL) if key.kind == KeyEventKind::Press => {
+            state.close_command_palette();
+        }
+        (KeyCode::Tab, KeyModifiers::NONE) if key.kind == KeyEventKind::Press => {
+            state.cycle_overlay_focus(false);
+        }
+        (KeyCode::BackTab, KeyModifiers::NONE | KeyModifiers::SHIFT)
+        | (KeyCode::Tab, KeyModifiers::SHIFT)
+            if key.kind == KeyEventKind::Press =>
+        {
+            state.cycle_overlay_focus(true);
+        }
+        (KeyCode::Up, KeyModifiers::NONE) => state.move_palette_selection(false, 1),
+        (KeyCode::Down, KeyModifiers::NONE) => state.move_palette_selection(true, 1),
+        (KeyCode::PageUp, KeyModifiers::NONE) => state.move_palette_selection(false, 5),
+        (KeyCode::PageDown, KeyModifiers::NONE) => state.move_palette_selection(true, 5),
+        (KeyCode::Backspace, KeyModifiers::NONE) => {
+            state.pop_palette_char();
+        }
+        (KeyCode::Enter, KeyModifiers::NONE) if key.kind == KeyEventKind::Press => {
+            if state.overlay_focus().focused() == 2 {
+                state.close_command_palette();
+                return;
+            }
+            let matches =
+                crate::palette::filter_commands(state.palette_query(), state.workspace_open());
+            if let Some(entry) = matches.get(state.palette_selected())
+                && entry.enabled
+            {
+                crate::palette::apply_palette_command(state, entry.command.id);
+            }
+        }
+        (KeyCode::Char(ch), KeyModifiers::NONE | KeyModifiers::SHIFT) => {
+            state.push_palette_char(ch);
+        }
+        _ => {}
+    }
 }
 
 #[cfg(test)]
@@ -903,5 +1087,222 @@ mod tests {
             assert_eq!(state.current_screen(), Screen::Welcome);
         }
         assert_eq!(input.calls, 3);
+    }
+
+    #[test]
+    fn tc27_command_palette_traps_focus_input_and_executes_commands() {
+        let mut state = workspace_state(Screen::Overview);
+        dispatch_event(
+            &mut state,
+            &key(KeyCode::Char('p'), KeyModifiers::CONTROL),
+            None,
+            None,
+        );
+        assert!(state.command_palette_open());
+        assert!(state.text_input_active());
+
+        // Single-key shortcuts and Tab must stay inside the Command Palette overlay.
+        dispatch_event(
+            &mut state,
+            &key(KeyCode::Char('1'), KeyModifiers::NONE),
+            None,
+            None,
+        );
+        assert_eq!(state.palette_query(), "1");
+        assert_eq!(state.current_screen(), Screen::Overview);
+
+        dispatch_event(
+            &mut state,
+            &key(KeyCode::Backspace, KeyModifiers::NONE),
+            None,
+            None,
+        );
+        for ch in "bao cao".chars() {
+            dispatch_event(
+                &mut state,
+                &key(KeyCode::Char(ch), KeyModifiers::NONE),
+                None,
+                None,
+            );
+        }
+        assert_eq!(state.palette_query(), "bao cao");
+        dispatch_event(
+            &mut state,
+            &key(KeyCode::Tab, KeyModifiers::NONE),
+            None,
+            None,
+        );
+        assert_eq!(state.overlay_focus().focused(), 1);
+        dispatch_event(
+            &mut state,
+            &key(KeyCode::Enter, KeyModifiers::NONE),
+            None,
+            None,
+        );
+        assert!(!state.command_palette_open());
+        assert_eq!(state.current_screen(), Screen::Diagnostics);
+    }
+
+    #[test]
+    fn tc27_help_overlay_filters_shortcuts_without_leaking_keys_underneath() {
+        let mut state = workspace_state(Screen::VolumesAndChapters);
+        dispatch_event(
+            &mut state,
+            &key(KeyCode::F(1), KeyModifiers::NONE),
+            None,
+            None,
+        );
+        assert!(state.help_open());
+        assert!(state.text_input_active());
+
+        dispatch_event(
+            &mut state,
+            &key(KeyCode::Char('F'), KeyModifiers::SHIFT),
+            None,
+            None,
+        );
+        dispatch_event(
+            &mut state,
+            &key(KeyCode::Char('2'), KeyModifiers::NONE),
+            None,
+            None,
+        );
+        assert_eq!(state.help_query(), "F2");
+        assert_eq!(state.current_screen(), Screen::VolumesAndChapters);
+
+        dispatch_event(
+            &mut state,
+            &key(KeyCode::Tab, KeyModifiers::NONE),
+            None,
+            None,
+        );
+        assert_eq!(state.overlay_focus().focused(), 1);
+        dispatch_event(
+            &mut state,
+            &key(KeyCode::Esc, KeyModifiers::NONE),
+            None,
+            None,
+        );
+        assert!(!state.help_open());
+        assert_eq!(state.current_screen(), Screen::VolumesAndChapters);
+    }
+
+    #[test]
+    fn tc27_settings_two_column_and_diagnostics_filter_work_cleanly() {
+        let mut state = workspace_state(Screen::VolumesAndChapters);
+        dispatch_event(
+            &mut state,
+            &key(KeyCode::F(10), KeyModifiers::NONE),
+            None,
+            None,
+        );
+        assert_eq!(state.current_screen(), Screen::SettingsReportsAndHelp);
+        // Move down to Shaula Companion category, enter right pane, pick Event-only.
+        dispatch_event(
+            &mut state,
+            &key(KeyCode::Down, KeyModifiers::NONE),
+            None,
+            None,
+        );
+        assert_eq!(state.settings_category(), 1);
+        dispatch_event(
+            &mut state,
+            &key(KeyCode::Enter, KeyModifiers::NONE),
+            None,
+            None,
+        );
+        assert!(state.settings_options_focused());
+        dispatch_event(
+            &mut state,
+            &key(KeyCode::Down, KeyModifiers::NONE),
+            None,
+            None,
+        );
+        dispatch_event(
+            &mut state,
+            &key(KeyCode::Enter, KeyModifiers::NONE),
+            None,
+            None,
+        );
+        assert_eq!(state.companion().mode(), CompanionMode::EventOnly);
+        dispatch_event(
+            &mut state,
+            &key(KeyCode::Esc, KeyModifiers::NONE),
+            None,
+            None,
+        );
+        assert_eq!(state.current_screen(), Screen::VolumesAndChapters);
+
+        dispatch_event(
+            &mut state,
+            &key(KeyCode::Char('d'), KeyModifiers::CONTROL),
+            None,
+            None,
+        );
+        assert_eq!(state.current_screen(), Screen::Diagnostics);
+        assert_eq!(
+            state.diagnostics_filter(),
+            crate::diagnostics::DiagnosticFilter::All
+        );
+        dispatch_event(
+            &mut state,
+            &key(KeyCode::Char('f'), KeyModifiers::NONE),
+            None,
+            None,
+        );
+        assert_eq!(
+            state.diagnostics_filter(),
+            crate::diagnostics::DiagnosticFilter::Info
+        );
+    }
+
+    #[test]
+    fn cp15_b03_topbar_and_sidebar_navigation_work_from_settings_diagnostics_and_help() {
+        for screen in [
+            Screen::SettingsReportsAndHelp,
+            Screen::Diagnostics,
+            Screen::Help,
+        ] {
+            let mut state = workspace_state(screen);
+            let before_filter = state.diagnostics_filter();
+            state.set_shell_focus(ShellFocus::Topbar);
+            let group_before = state.active_group();
+            dispatch_event(
+                &mut state,
+                &key(KeyCode::Left, KeyModifiers::NONE),
+                None,
+                None,
+            );
+            assert_eq!(
+                state.diagnostics_filter(),
+                before_filter,
+                "Topbar Left from {screen:?} must never mutate Diagnostics filter"
+            );
+            assert_ne!(
+                state.active_group(),
+                group_before,
+                "Topbar Left from {screen:?} must cycle TopbarGroup"
+            );
+
+            // Restore and verify Sidebar Up/Down + Enter navigation still works cleanly.
+            state.navigate_to(screen);
+            state.set_shell_focus(ShellFocus::Sidebar);
+            state.select_group(crate::navigation::TopbarGroup::Library);
+            state.set_shell_focus(ShellFocus::Sidebar);
+            dispatch_event(
+                &mut state,
+                &key(KeyCode::Down, KeyModifiers::NONE),
+                None,
+                None,
+            );
+            dispatch_event(
+                &mut state,
+                &key(KeyCode::Enter, KeyModifiers::NONE),
+                None,
+                None,
+            );
+            assert_ne!(state.current_screen(), Screen::Diagnostics);
+            assert_eq!(state.shell_focus(), ShellFocus::Main);
+        }
     }
 }

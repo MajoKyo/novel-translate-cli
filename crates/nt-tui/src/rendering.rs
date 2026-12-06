@@ -1,10 +1,17 @@
 mod hybrid;
 pub(crate) mod input_form;
+mod v04_panels;
 
+#[cfg(test)]
+pub(crate) use hybrid::render_hybrid_with_main;
 pub(crate) use hybrid::{
     KeybarAction, WelcomeHit, WorkspaceHeaderAction, keybar_hit, overview_import_hit,
-    render_hybrid, render_hybrid_with_main, shell_areas, sidebar_hit, topbar_hit, welcome_hit,
-    workspace_form_hit, workspace_header_hit,
+    render_hybrid, render_hybrid_with_main_and_reports, render_hybrid_with_reports, shell_areas,
+    sidebar_hit, topbar_hit, welcome_hit, workspace_form_hit, workspace_header_hit,
+};
+pub(crate) use v04_panels::{
+    HelpHit, PaletteHit, ReportContext, ReportsHit, SettingsHit, StatusHit, WorkspaceReportStats,
+    help_overlay_hit, palette_hit, reports_hit, settings_hit, status_hit,
 };
 
 use crate::navigation::Screen;

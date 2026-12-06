@@ -54,17 +54,6 @@ impl OverlayStack {
         }
     }
 
-    pub(crate) const fn contains(self, kind: OverlayKind) -> bool {
-        let mut index = 0;
-        while index < self.len as usize {
-            if matches!(self.items[index], Some(value) if value as u8 == kind as u8) {
-                return true;
-            }
-            index += 1;
-        }
-        false
-    }
-
     #[cfg(test)]
     pub(crate) const fn is_empty(self) -> bool {
         self.len == 0
