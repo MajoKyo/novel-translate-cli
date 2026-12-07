@@ -149,6 +149,7 @@ pub(crate) enum Action {
     SelectVolume(VolumeId),
     GoLibrary,
     GoExport,
+    ToggleChapters,
     ToggleChapterSearch,
     ClearChapterSearch,
     Select(usize),
@@ -177,6 +178,9 @@ pub(crate) struct Browser {
     area_width: u16,
     in_shell: bool,
     sidebar_full: bool,
+    overview_mode: bool,
+    overview_chapters_expanded: bool,
+    library_chapters_collapsed: bool,
     chapter_query: String,
     chapter_search_active: bool,
     pub volume_count: usize,
@@ -255,6 +259,49 @@ impl Browser {
     pub(crate) fn set_shell_context(&mut self, in_shell: bool, sidebar_full: bool) {
         self.in_shell = in_shell;
         self.sidebar_full = sidebar_full;
+    }
+
+    pub(crate) fn set_overview_mode(&mut self, overview: bool) {
+        self.overview_mode = overview;
+    }
+
+    pub(crate) fn chapters_expanded(&self) -> bool {
+        if self.chapter_search_active || !self.chapter_query.is_empty() {
+            return true;
+        }
+        if self.overview_mode {
+            self.overview_chapters_expanded
+        } else {
+            !self.library_chapters_collapsed
+        }
+    }
+
+    pub(crate) fn selected_entry_index(&self) -> Option<usize> {
+        self.place.tree.map(|id| id.0)
+    }
+
+    pub(crate) fn sidebar_outline(&self) -> Vec<(BookEntryId, String, u16, usize)> {
+        let Some(outline) = &self.outline else {
+            return Vec::new();
+        };
+        outline
+            .entries
+            .iter()
+            .filter(|entry| entry.parent.is_none())
+            .take(12)
+            .map(|entry| {
+                let title = if entry.title.trim().is_empty() {
+                    format!("Chương {}", entry.id.0 + 1)
+                } else {
+                    entry.title.clone()
+                };
+                let issues = usize::from(
+                    entry.role_status == BookEvidenceStatus::NeedsReview
+                        || entry.boundary_status == BookEvidenceStatus::NeedsReview,
+                );
+                (entry.id, title, 0, issues)
+            })
+            .collect()
     }
 
     pub(crate) fn is_hero_root(&self) -> bool {
@@ -356,6 +403,7 @@ impl Browser {
                 self.place.mode,
                 self.volumes.len(),
                 sidebar_full,
+                self.chapters_expanded(),
             )
         }
     }
@@ -684,6 +732,7 @@ impl Browser {
                     | Action::SelectVolume(_)
                     | Action::GoLibrary
                     | Action::GoExport
+                    | Action::ToggleChapters
                     | Action::ToggleChapterSearch
                     | Action::ClearChapterSearch
                     | Action::Retry
@@ -708,6 +757,14 @@ impl Browser {
             Action::SelectVolume(volume) => return Effect::SelectVolume(volume),
             Action::GoLibrary => return Effect::GoLibrary,
             Action::GoExport => return Effect::GoExport,
+            Action::ToggleChapters => {
+                if self.overview_mode {
+                    self.overview_chapters_expanded = !self.overview_chapters_expanded;
+                } else {
+                    self.library_chapters_collapsed = !self.library_chapters_collapsed;
+                }
+                return Effect::None;
+            }
             Action::ToggleChapterSearch => {
                 self.chapter_search_active = !self.chapter_search_active;
                 if !self.chapter_search_active && !self.chapter_query.is_empty() {

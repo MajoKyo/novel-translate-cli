@@ -15,6 +15,7 @@ impl CompanionMode {
     pub(crate) const ALL: [Self; 4] =
         [Self::Compact, Self::Expanded, Self::EventOnly, Self::Hidden];
 
+    #[allow(dead_code)]
     pub(crate) const fn label(self) -> &'static str {
         match self {
             Self::Compact => "Compact",

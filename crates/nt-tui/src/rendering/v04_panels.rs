@@ -27,10 +27,34 @@ pub(crate) struct WorkspaceReportStats {
     pub(crate) issues: usize,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct SidebarChapterItem {
+    pub(crate) entry_index: usize,
+    pub(crate) title: String,
+    pub(crate) issues: usize,
+    pub(crate) selected: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct SidebarVolumeItem {
+    pub(crate) volume_id: nt_application::volume_import::VolumeId,
+    pub(crate) title: String,
+    pub(crate) active: bool,
+    pub(crate) expanded: bool,
+    pub(crate) chapter_count: Option<usize>,
+    pub(crate) chapters: Vec<SidebarChapterItem>,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(crate) struct SidebarCatalog {
+    pub(crate) volumes: Vec<SidebarVolumeItem>,
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct ReportContext<'a> {
     pub(crate) diagnostics: Option<&'a DiagnosticSnapshot>,
     pub(crate) stats: Option<&'a WorkspaceReportStats>,
+    pub(crate) sidebar: Option<&'a SidebarCatalog>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -74,7 +98,7 @@ struct SettingsLayout {
 
 fn settings_layout(area: Rect) -> SettingsLayout {
     if area.width >= 56 {
-        let left_width = (area.width * 28 / 100).clamp(24, 30);
+        let left_width = (area.width * 28 / 100).clamp(26, 32);
         let categories_rect = Rect::new(area.x, area.y, left_width, area.height);
         let divider_x = area.x.saturating_add(left_width);
         let details_x = divider_x.saturating_add(1);
@@ -111,7 +135,24 @@ const SETTINGS_CATEGORIES: [&str; 4] = [
     "AI Provider & Budget",
 ];
 
+pub(crate) fn main_padded_area(area: Rect) -> Rect {
+    let pad_x = if area.width >= 12 { 2 } else { 0 };
+    let pad_top = u16::from(area.height >= 4);
+    Rect::new(
+        area.x.saturating_add(pad_x),
+        area.y.saturating_add(pad_top),
+        area.width.saturating_sub(pad_x.saturating_mul(2)),
+        area.height.saturating_sub(pad_top),
+    )
+}
+
+pub(crate) fn help_screen_search_hit(main_area: Rect, y: u16) -> bool {
+    let padded = main_padded_area(main_area);
+    padded.height > 1 && y == padded.y.saturating_add(1)
+}
+
 pub(crate) fn settings_hit(area: Rect, state: &AppState, x: u16, y: u16) -> Option<SettingsHit> {
+    let area = main_padded_area(area);
     if !area.contains((x, y).into()) {
         return None;
     }
@@ -163,6 +204,7 @@ pub(crate) fn render_settings_v04(
     symbols: SymbolSet,
     no_color: bool,
 ) {
+    let area = main_padded_area(area);
     if area.is_empty() {
         return;
     }
@@ -479,6 +521,7 @@ fn reports_filter_rects(area: Rect, state: &AppState) -> [(DiagnosticFilter, Rec
 }
 
 pub(crate) fn reports_hit(area: Rect, state: &AppState, x: u16, y: u16) -> Option<ReportsHit> {
+    let area = main_padded_area(area);
     if !area.contains((x, y).into()) || area.height < 5 {
         return None;
     }
@@ -499,6 +542,7 @@ pub(crate) fn render_reports_v04(
     symbols: SymbolSet,
     no_color: bool,
 ) {
+    let area = main_padded_area(area);
     if area.is_empty() {
         return;
     }
@@ -669,33 +713,69 @@ pub(crate) fn render_reports_v04(
     }
 }
 
+fn status_inner_area(area: Rect) -> Rect {
+    let pad_x = if area.width >= 12 { 2 } else { 0 };
+    Rect::new(
+        area.x.saturating_add(pad_x),
+        area.y,
+        area.width.saturating_sub(pad_x.saturating_mul(2)),
+        area.height,
+    )
+}
+
+fn status_labels(
+    workspace: Option<&WorkspaceFormSnapshot>,
+    reports: ReportContext<'_>,
+    symbols: SymbolSet,
+) -> (String, String, String, String, String) {
+    let warn_icon = if symbols.ascii { "!" } else { "▲" };
+    let ready_word = if workspace.is_some_and(WorkspaceFormSnapshot::has_workspace) {
+        "Ready"
+    } else {
+        "No Workspace"
+    };
+    let attention = reports.diagnostics.map_or(0, count_attention_records);
+    (
+        format!("{} {ready_word}", symbols.star),
+        format!("{} Saved", symbols.check),
+        "Tasks: 0".to_owned(),
+        format!("{warn_icon} {attention}"),
+        "Thông báo".to_owned(),
+    )
+}
+
 pub(crate) fn status_hit(
     status_area: Rect,
     state: &AppState,
     workspace: Option<&WorkspaceFormSnapshot>,
-    _reports: ReportContext<'_>,
+    reports: ReportContext<'_>,
     x: u16,
     y: u16,
 ) -> Option<StatusHit> {
-    if !status_area.contains((x, y).into()) {
+    let inner = status_inner_area(status_area);
+    if !inner.contains((x, y).into()) {
         return None;
     }
     let symbols = SymbolSet::for_mode(state.symbol_mode());
-    let divider = if symbols.ascii { "|" } else { "·" };
-    let label = workspace
-        .and_then(WorkspaceFormSnapshot::workspace_label)
-        .unwrap_or("Workspace");
-    let prefix = format!("{} Ready  {divider}  {label}  {divider}  ", symbols.check);
-    let tasks = "Tasks (Ctrl+T)";
-    let diag_start = status_area
-        .x
-        .saturating_add(prefix.cell_width())
-        .saturating_add(tasks.cell_width())
-        .saturating_add(format!("  {divider}  ").cell_width());
-    if x >= diag_start {
+    let (ready, saved, tasks, diag, notif) = status_labels(workspace, reports, symbols);
+    let diag_w = diag.cell_width();
+    let notif_w = notif.cell_width();
+    let right_w = diag_w.saturating_add(3).saturating_add(notif_w);
+    let right_x = inner.right().saturating_sub(right_w);
+    if x >= right_x {
         return Some(StatusHit::Diagnostics);
     }
-    Some(StatusHit::Tasks)
+    let tasks_x = inner
+        .x
+        .saturating_add(ready.cell_width())
+        .saturating_add(3)
+        .saturating_add(saved.cell_width())
+        .saturating_add(3);
+    let tasks_end = tasks_x.saturating_add(tasks.cell_width());
+    if x >= tasks_x && x < tasks_end.min(right_x) {
+        return Some(StatusHit::Tasks);
+    }
+    None
 }
 
 #[allow(clippy::too_many_arguments)] // Renders status bar from current shell, workspace, diagnostic counts, and theme tokens.
@@ -712,28 +792,83 @@ pub(crate) fn render_status_v04(
     if area.is_empty() {
         return;
     }
-    let label = workspace
-        .and_then(WorkspaceFormSnapshot::workspace_label)
-        .unwrap_or("Workspace");
-    let divider = if symbols.ascii { "|" } else { "·" };
-    let warn_icon = if symbols.ascii { "!" } else { "▲" };
-    let attention = reports.diagnostics.map_or(0, count_attention_records);
-    let text = format!(
-        "{} Ready  {divider}  {label}  {divider}  Tasks (Ctrl+T)  {divider}  {warn_icon} {attention} (Ctrl+D)",
-        symbols.check
+    let bg = tokens.color(tokens.bg, no_color);
+    buffer.set_style(
+        area,
+        Style::default()
+            .bg(bg)
+            .fg(tokens.color(tokens.text_secondary, no_color)),
     );
-    let style = Style::default()
-        .fg(tokens.color(tokens.text_secondary, no_color))
-        .bg(tokens.color(tokens.surface, no_color));
-    Paragraph::new(text)
-        .style(style.add_modifier(
-            if state.shell_focus() == crate::state::ShellFocus::StatusBar {
-                Modifier::UNDERLINED
-            } else {
-                Modifier::empty()
-            },
-        ))
-        .render(area, buffer);
+    let inner = status_inner_area(area);
+    if inner.is_empty() {
+        return;
+    }
+    let (ready, saved, tasks, diag, notif) = status_labels(workspace, reports, symbols);
+    let attention = reports.diagnostics.map_or(0, count_attention_records);
+    let focus_mod = if state.shell_focus() == crate::state::ShellFocus::StatusBar {
+        Modifier::UNDERLINED
+    } else {
+        Modifier::empty()
+    };
+
+    let diag_w = diag.cell_width();
+    let notif_w = notif.cell_width();
+    let right_w = diag_w
+        .saturating_add(3)
+        .saturating_add(notif_w)
+        .min(inner.width);
+    let right_x = inner.right().saturating_sub(right_w);
+    let left_w = right_x.saturating_sub(inner.x).saturating_sub(1);
+    if left_w > 0 {
+        let left_line = Line::from(vec![
+            Span::styled(
+                ready,
+                Style::default()
+                    .fg(tokens.color(tokens.accent_secondary, no_color))
+                    .bg(bg),
+            ),
+            Span::raw("   "),
+            Span::styled(
+                saved,
+                Style::default()
+                    .fg(tokens.color(tokens.success, no_color))
+                    .bg(bg),
+            ),
+            Span::raw("   "),
+            Span::styled(
+                tasks,
+                Style::default()
+                    .fg(tokens.color(tokens.text_secondary, no_color))
+                    .bg(bg)
+                    .add_modifier(focus_mod),
+            ),
+        ]);
+        Paragraph::new(left_line).render(Rect::new(inner.x, inner.y, left_w, 1), buffer);
+    }
+    if right_w > 0 {
+        let diag_color = if attention > 0 {
+            tokens.warning
+        } else {
+            tokens.success
+        };
+        let right_line = Line::from(vec![
+            Span::styled(
+                diag,
+                Style::default()
+                    .fg(tokens.color(diag_color, no_color))
+                    .bg(bg)
+                    .add_modifier(focus_mod),
+            ),
+            Span::raw("   "),
+            Span::styled(
+                notif,
+                Style::default()
+                    .fg(tokens.color(tokens.text_secondary, no_color))
+                    .bg(bg),
+            ),
+        ]);
+        Paragraph::new(right_line).render(Rect::new(right_x, inner.y, right_w, 1), buffer);
+    }
 }
 
 pub(crate) fn palette_rect(screen: Rect) -> Rect {
@@ -1066,7 +1201,14 @@ pub(crate) fn render_help_screen(
     no_color: bool,
 ) {
     render_help_body(
-        buffer, area, state, workspace, tokens, symbols, no_color, false,
+        buffer,
+        main_padded_area(area),
+        state,
+        workspace,
+        tokens,
+        symbols,
+        no_color,
+        false,
     );
 }
 
