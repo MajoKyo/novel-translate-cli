@@ -409,7 +409,7 @@ fn overview_render_shows_recovery_help_and_dismissal_at_eighty_by_twenty_four() 
     assert!(visible_words.contains("bản sao lưu"), "{visible_words}");
     assert!(visible_words.contains("đã kiểm"), "{visible_words}");
     assert!(visible_words.contains("chứng."), "{visible_words}");
-    assert!(frame.contains("[Esc] Trở lại"));
+    assert!(frame.contains("Esc Trở lại"));
 
     form.status = FormStatus::Pending {
         operation: WorkspaceOperation::Open,

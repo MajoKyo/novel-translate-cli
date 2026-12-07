@@ -5,13 +5,15 @@ mod v04_panels;
 #[cfg(test)]
 pub(crate) use hybrid::render_hybrid_with_main;
 pub(crate) use hybrid::{
-    KeybarAction, WelcomeHit, WorkspaceHeaderAction, keybar_hit, overview_import_hit,
-    render_hybrid, render_hybrid_with_main_and_reports, render_hybrid_with_reports, shell_areas,
-    sidebar_hit, topbar_hit, welcome_hit, workspace_form_hit, workspace_header_hit,
+    KeybarAction, SidebarAction, WelcomeHit, WorkspaceHeaderAction, coming_soon_back_hit,
+    companion_toggle_hit, keybar_hit, overview_import_hit, render_hybrid,
+    render_hybrid_with_main_and_reports, render_hybrid_with_reports, shell_areas, sidebar_hit,
+    topbar_hit, welcome_hit, workspace_form_hit, workspace_header_hit,
 };
 pub(crate) use v04_panels::{
-    HelpHit, PaletteHit, ReportContext, ReportsHit, SettingsHit, StatusHit, WorkspaceReportStats,
-    help_overlay_hit, palette_hit, reports_hit, settings_hit, status_hit,
+    HelpHit, PaletteHit, ReportContext, ReportsHit, SettingsHit, SidebarCatalog,
+    SidebarChapterItem, SidebarVolumeItem, StatusHit, WorkspaceReportStats, help_overlay_hit,
+    help_screen_search_hit, palette_hit, reports_hit, settings_hit, status_hit,
 };
 
 use crate::navigation::Screen;
@@ -638,7 +640,8 @@ mod tests {
         let text = hybrid_text(&state, 80, 24);
         assert!(text.contains("Tạo workspace mới"));
         assert!(text.contains("Mở workspace"));
-        assert!(text.contains("[F1] Trợ giúp"));
+        assert!(text.contains("F1 Trợ giúp"));
+        assert!(!text.contains("[F1]"));
         let areas = shell_areas(Rect::new(0, 0, 80, 24), &state, false);
         assert!(areas.topbar.is_empty() && areas.status.is_empty());
     }
@@ -1296,7 +1299,12 @@ mod tests {
         let text = hybrid_text(&state, 160, 45);
 
         assert_eq!(state.current_screen(), Screen::Overview);
-        assert!(text.contains("Tập và chương"));
+        assert_eq!(
+            state.selected_screen(),
+            crate::navigation::Screen::VolumesAndChapters
+        );
+        assert!(text.contains("TẬP TRUYỆN"));
+        assert!(text.contains("Nhập tập truyện"));
         assert!(text.contains("Chưa có tập EPUB"));
         assert!(!text.contains("Chưa có nguồn"));
     }

@@ -74,6 +74,7 @@ pub(crate) struct ImportScreen {
     image_actions: ImageController,
     cover_controller: CoverController,
     cover_resolution: Option<(crate::book_reading::BookReadContext, BookCoverResolution)>,
+    sidebar_collapsed_volumes: Vec<VolumeId>,
 }
 
 enum ReadRequest {
@@ -573,7 +574,89 @@ impl ImportScreen {
             image_actions: ImageController::default(),
             cover_controller,
             cover_resolution: None,
+            sidebar_collapsed_volumes: Vec::new(),
         }
+    }
+
+    pub(crate) fn sidebar_catalog(&self) -> crate::rendering::SidebarCatalog {
+        let active_outline = self.browser.sidebar_outline();
+        let active_selected_idx = self.browser.selected_entry_index();
+        let volumes = self
+            .catalog
+            .iter()
+            .map(|book| {
+                let active = Some(&book.id) == self.selected.as_ref();
+                let collapsed = self.sidebar_collapsed_volumes.contains(&book.id);
+                let expanded = active && !collapsed;
+                let (chapter_count, chapters) = if active {
+                    let count = self
+                        .browser
+                        .outline
+                        .as_ref()
+                        .map(|outline| outline.main_chapters);
+                    let list = active_outline
+                        .iter()
+                        .map(
+                            |(entry_id, title, _, issues)| crate::rendering::SidebarChapterItem {
+                                entry_index: entry_id.0,
+                                title: title.clone(),
+                                issues: *issues,
+                                selected: active_selected_idx == Some(entry_id.0),
+                            },
+                        )
+                        .collect();
+                    (count, list)
+                } else {
+                    (None, Vec::new())
+                };
+                crate::rendering::SidebarVolumeItem {
+                    volume_id: book.id.clone(),
+                    title: book.title.clone(),
+                    active,
+                    expanded,
+                    chapter_count,
+                    chapters,
+                }
+            })
+            .collect();
+        crate::rendering::SidebarCatalog { volumes }
+    }
+
+    pub(crate) fn select_volume_from_sidebar(&mut self, volume: VolumeId, toggle_if_active: bool) {
+        if Some(&volume) == self.selected.as_ref() {
+            if toggle_if_active {
+                if let Some(pos) = self
+                    .sidebar_collapsed_volumes
+                    .iter()
+                    .position(|id| id == &volume)
+                {
+                    self.sidebar_collapsed_volumes.remove(pos);
+                } else {
+                    self.sidebar_collapsed_volumes.push(volume);
+                }
+            }
+            return;
+        }
+        self.sidebar_collapsed_volumes.retain(|id| id != &volume);
+        self.select_volume(volume);
+        self.editing = false;
+        self.picker_focused = false;
+        self.browser.clear_viewer_mode();
+        self.queue_view();
+    }
+
+    pub(crate) fn select_chapter_from_sidebar(&mut self, volume: VolumeId, entry_index: usize) {
+        if Some(&volume) != self.selected.as_ref() {
+            self.select_volume(volume);
+            self.editing = false;
+            self.picker_focused = false;
+            self.queue_view();
+        }
+        self.browser.clear_viewer_mode();
+        let effect = self.browser.action(crate::book_browser::Action::Entry(
+            crate::book_reading::BookEntryId(entry_index),
+        ));
+        self.browser_effect(effect);
     }
 
     pub(crate) fn available(&self, screen: Screen) -> bool {
@@ -603,6 +686,9 @@ impl ImportScreen {
             }
         }
         self.screen = screen;
+        if self.browser_enabled {
+            self.browser.set_overview_mode(screen == Screen::Overview);
+        }
     }
 
     pub(crate) fn render_import_epub_in_shell(

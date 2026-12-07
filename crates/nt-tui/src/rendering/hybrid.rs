@@ -1,20 +1,22 @@
 use std::path::PathBuf;
 
+use nt_application::volume_import::VolumeId;
 use ratatui::buffer::{Buffer, CellWidth};
 use ratatui::layout::{Alignment, Rect};
 use ratatui::style::{Color, Modifier, Style};
-use ratatui::text::{Line, Span, Text};
-use ratatui::widgets::{Block, List, ListItem, Paragraph, Widget, Wrap};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, Paragraph, Widget, Wrap};
 
 use crate::companion::CompanionMode;
 use crate::navigation::{Screen, TopbarGroup};
 use crate::overlay::OverlayKind;
 use crate::rendering::v04_panels::{
-    ReportContext, render_help_overlay, render_help_screen, render_palette_overlay,
-    render_reports_v04, render_settings_v04, render_status_v04,
+    ReportContext, SidebarCatalog, main_padded_area, render_help_overlay, render_help_screen,
+    render_palette_overlay, render_reports_v04, render_settings_v04, render_status_v04,
 };
 use crate::screens::{
     WorkspaceFormSnapshot, coming_soon_info, empty_state, render_welcome, render_workspace_form,
+    welcome_layout,
 };
 use crate::state::{AppState, MIN_TERMINAL_COLUMNS, MIN_TERMINAL_ROWS, ShellFocus};
 use crate::theme::{SymbolMode, SymbolSet, ThemeTokens};
@@ -43,8 +45,18 @@ pub(crate) enum WelcomeHit {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum WorkspaceHeaderAction {
-    Create,
-    Open,
+    OpenSwitcher,
+    OpenSettings,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum SidebarAction {
+    ToggleCollapse,
+    Navigate(Screen),
+    ManageWorkspace,
+    SelectVolume(VolumeId),
+    ToggleVolumeExpand(VolumeId),
+    SelectChapter(VolumeId, usize),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -55,8 +67,9 @@ pub(crate) enum KeybarAction {
     Continue,
     Companion,
     Settings,
-    Import,
     More,
+    Palette,
+    ToggleSidebar,
     FocusNext,
     Back,
     SettingsNext,
@@ -70,7 +83,33 @@ pub(crate) fn shell_areas(area: Rect, state: &AppState, workspace_open: bool) ->
     let chrome = workspace_open && !welcome && !workspace_form;
     let mut y = area.y;
     let header = take_row(area, &mut y, 1);
-    if welcome || workspace_form {
+    let companion_mode = state.effective_companion_mode();
+    if welcome {
+        let keybar = Rect::new(
+            area.x,
+            area.bottom().saturating_sub(1),
+            area.width,
+            u16::from(area.height > 1),
+        );
+        let companion_visible = !state.focus_mode()
+            && companion_is_visible(companion_mode, state.companion().event_pending())
+            && keybar.y.saturating_sub(y) > companion_mode.rows().saturating_add(12);
+        let companion = if companion_visible {
+            take_row(area, &mut y, companion_mode.rows())
+        } else {
+            Rect::default()
+        };
+        let main = Rect::new(area.x, y, area.width, keybar.y.saturating_sub(y));
+        return ShellAreas {
+            header,
+            companion,
+            main,
+            keybar,
+            overlay: area,
+            ..ShellAreas::default()
+        };
+    }
+    if workspace_form {
         let keybar = Rect::new(
             area.x,
             area.bottom().saturating_sub(1),
@@ -92,7 +131,6 @@ pub(crate) fn shell_areas(area: Rect, state: &AppState, workspace_open: bool) ->
     } else {
         Rect::default()
     };
-    let companion_mode = state.effective_companion_mode();
     let companion_visible = chrome
         && !state.focus_mode()
         && companion_is_visible(companion_mode, state.companion().event_pending());
@@ -392,14 +430,10 @@ fn render_hybrid_with_main_reports_and_color_mode(
         no_color,
     );
     if screen == Screen::Welcome {
-        let mode = state.effective_companion_mode();
-        let companion = (mode != CompanionMode::Hidden
-            && !state.focus_mode()
-            && (mode != CompanionMode::EventOnly || state.companion().event_pending()))
-        .then(|| state.companion().dialogue());
-        render_welcome(
-            buffer, areas.main, recent, symbols, tokens, no_color, companion,
-        );
+        if !areas.companion.is_empty() {
+            render_companion(buffer, areas.companion, state, tokens, symbols, no_color);
+        }
+        render_welcome(buffer, areas.main, recent, symbols, tokens, no_color, None);
         render_keybar(buffer, areas.keybar, state, tokens, symbols, no_color);
         if state.overlays().top().is_some() {
             render_overlay(
@@ -444,7 +478,15 @@ fn render_hybrid_with_main_reports_and_color_mode(
         return areas;
     }
 
-    render_topbar(buffer, areas.topbar, state, tokens, symbols, no_color);
+    render_topbar(
+        buffer,
+        areas.topbar,
+        area.width,
+        state,
+        tokens,
+        symbols,
+        no_color,
+    );
     if !areas.companion.is_empty() {
         render_companion(buffer, areas.companion, state, tokens, symbols, no_color);
     }
@@ -458,7 +500,15 @@ fn render_hybrid_with_main_reports_and_color_mode(
         no_color,
     );
     if !areas.sidebar.is_empty() {
-        render_sidebar(buffer, areas.sidebar, state, tokens, symbols, no_color);
+        render_sidebar(
+            buffer,
+            areas.sidebar,
+            state,
+            reports,
+            tokens,
+            symbols,
+            no_color,
+        );
     }
     render_center(buffer, areas.main, tokens, symbols, no_color);
     if !areas.inspector.is_empty() {
@@ -492,68 +542,171 @@ fn render_hybrid_with_main_reports_and_color_mode(
     areas
 }
 
-pub(crate) fn topbar_hit(area: Rect, state: &AppState, x: u16, y: u16) -> Option<TopbarGroup> {
+fn header_inner_area(header: Rect) -> Rect {
+    let pad = if header.width >= 12 { 2 } else { 0 };
+    Rect::new(
+        header.x.saturating_add(pad),
+        header.y,
+        header.width.saturating_sub(pad.saturating_mul(2)),
+        header.height,
+    )
+}
+
+fn header_action_rects(
+    area: Rect,
+    state: &AppState,
+    workspace: Option<&WorkspaceFormSnapshot>,
+) -> (Option<Rect>, Option<Rect>) {
     let shell = shell_areas(area, state, state.workspace_open());
-    if !shell.topbar.contains((x, y).into()) {
-        return None;
+    let inner = header_inner_area(shell.header);
+    if inner.is_empty() || state.current_screen() == Screen::Welcome {
+        return (None, None);
     }
-    let mut left = shell.topbar.x;
-    for (index, group) in TopbarGroup::ALL.into_iter().enumerate() {
-        if index > 0 {
-            left = left.saturating_add(if state.symbol_mode() == SymbolMode::Ascii {
-                "  |  ".cell_width()
-            } else {
-                "  │  ".cell_width()
-            });
-        }
-        let symbols = SymbolSet::for_mode(state.symbol_mode());
-        let marker = if group == state.active_group() {
+    let symbols = SymbolSet::for_mode(state.symbol_mode());
+    let version = (area.width >= 96).then_some(concat!("v", env!("CARGO_PKG_VERSION")));
+    let mut left_x = inner.x;
+    left_x = left_x.saturating_add(format!("{} Novel Translate", symbols.star).cell_width());
+    if let Some(ver) = version {
+        left_x = left_x.saturating_add(format!("  {ver}").cell_width());
+    }
+    let bar = if symbols.ascii { "|" } else { "│" };
+    left_x = left_x.saturating_add(format!("  {bar}  ").cell_width());
+    let ws_name = workspace
+        .and_then(WorkspaceFormSnapshot::workspace_label)
+        .unwrap_or("[Chưa mở workspace]");
+    let settings_label = "Cài đặt";
+    let settings_w = settings_label.cell_width().min(inner.width);
+    let settings_rect = Rect::new(
+        inner.right().saturating_sub(settings_w),
+        inner.y,
+        settings_w,
+        1,
+    );
+    let switcher_w = ws_name
+        .cell_width()
+        .min(settings_rect.x.saturating_sub(left_x.saturating_add(1)));
+    let switcher_rect = (switcher_w > 0).then(|| Rect::new(left_x, inner.y, switcher_w, 1));
+    (switcher_rect, Some(settings_rect))
+}
+
+fn topbar_tab_rects(
+    bar: Rect,
+    full_width: u16,
+    state: &AppState,
+    symbols: SymbolSet,
+) -> Vec<(TopbarGroup, Rect, String)> {
+    if bar.is_empty() {
+        return Vec::new();
+    }
+    let pad_x = u16::from(bar.width >= 10);
+    let max_right = if state.focus_mode() {
+        let focus_hint = if symbols.ascii {
+            "[FOCUS MODE - F11 thoat]"
+        } else {
+            "[FOCUS MODE — F11 thoát]"
+        };
+        bar.right()
+            .saturating_sub(pad_x)
+            .saturating_sub(focus_hint.cell_width().saturating_add(2))
+    } else {
+        bar.right().saturating_sub(pad_x)
+    };
+    let mut left = bar.x.saturating_add(pad_x);
+    let mut out = Vec::new();
+    for group in TopbarGroup::ALL {
+        let selected = group == state.active_group();
+        let marker = if selected {
             symbols.active
         } else {
             symbols.inactive
         };
-        let width = format!("{marker}{} {}", group.key(), group.label()).cell_width();
-        if x >= left && x < left.saturating_add(width) {
-            return Some(group);
+        let label = if full_width < 96 {
+            format!(" {marker} {} ", group.label())
+        } else {
+            format!(" {marker} {}:{} ", group.key(), group.label())
+        };
+        let width = label.cell_width();
+        if left.saturating_add(width) <= max_right {
+            out.push((group, Rect::new(left, bar.y, width, 1), label));
         }
-        left = left.saturating_add(width);
+        left = left.saturating_add(width).saturating_add(1);
     }
-    None
+    out
+}
+
+pub(crate) fn topbar_hit(area: Rect, state: &AppState, x: u16, y: u16) -> Option<TopbarGroup> {
+    let shell = shell_areas(area, state, state.workspace_open());
+    let symbols = SymbolSet::for_mode(state.symbol_mode());
+    topbar_tab_rects(shell.topbar, area.width, state, symbols)
+        .into_iter()
+        .find(|(_, rect, _)| rect.contains((x, y).into()))
+        .map(|(group, _, _)| group)
 }
 
 pub(crate) fn workspace_header_hit(
     area: Rect,
     state: &AppState,
+    workspace: Option<&WorkspaceFormSnapshot>,
     x: u16,
     y: u16,
 ) -> Option<WorkspaceHeaderAction> {
-    if !state.workspace_open()
-        || matches!(
-            state.current_screen(),
-            Screen::Welcome | Screen::WorkspaceForm
-        )
-    {
-        return None;
+    let (switcher_rect, settings_rect) = header_action_rects(area, state, workspace);
+    if settings_rect.is_some_and(|rect| rect.contains((x, y).into())) {
+        return Some(WorkspaceHeaderAction::OpenSettings);
     }
-    let header = shell_areas(area, state, true).header;
-    if !header.contains((x, y).into()) {
-        return None;
+    if switcher_rect.is_some_and(|rect| rect.contains((x, y).into())) {
+        return Some(WorkspaceHeaderAction::OpenSwitcher);
     }
-    let create = "[C] Tạo";
-    let open = "[O] Mở";
-    let total = create
-        .cell_width()
-        .saturating_add(2)
-        .saturating_add(open.cell_width());
-    let left = header.right().saturating_sub(total);
-    let column = x.checked_sub(left)?;
-    if column < create.cell_width() {
-        Some(WorkspaceHeaderAction::Create)
-    } else if column >= create.cell_width().saturating_add(2) && column < total {
-        Some(WorkspaceHeaderAction::Open)
-    } else {
-        None
+    None
+}
+
+pub(crate) fn companion_toggle_hit(area: Rect, state: &AppState, x: u16, y: u16) -> bool {
+    let shell = shell_areas(area, state, state.workspace_open());
+    if shell.companion.is_empty() {
+        return false;
     }
+    let inner = companion_inner_area(shell.companion);
+    if inner.is_empty() {
+        return false;
+    }
+    let btn_w = "[F3]".cell_width().min(inner.width);
+    let btn = Rect::new(
+        inner.right().saturating_sub(btn_w.saturating_add(1)),
+        inner.y,
+        btn_w,
+        1,
+    );
+    btn.contains((x, y).into())
+}
+
+fn overview_empty_page(main: Rect) -> Rect {
+    let page_w = main.width.saturating_sub(4).min(94);
+    let page_x = main.x.saturating_add(main.width.saturating_sub(page_w) / 2);
+    let top_pad = u16::from(main.height >= 12);
+    Rect::new(
+        page_x,
+        main.y.saturating_add(top_pad),
+        page_w,
+        main.height.saturating_sub(top_pad),
+    )
+}
+
+fn overview_import_rect(main: Rect, symbols: SymbolSet) -> Rect {
+    let page = overview_empty_page(main);
+    let y = page.y.saturating_add(5);
+    if y >= page.bottom() || page.is_empty() {
+        return Rect::default();
+    }
+    let label = format!(
+        " {} ",
+        crate::screens::picker_label(if symbols.ascii {
+            SymbolMode::Ascii
+        } else {
+            SymbolMode::Unicode
+        })
+    );
+    let width = label.cell_width().min(page.width);
+    Rect::new(page.x, y, width, 1)
 }
 
 pub(crate) fn overview_import_hit(area: Rect, state: &AppState, x: u16, y: u16) -> bool {
@@ -561,23 +714,427 @@ pub(crate) fn overview_import_hit(area: Rect, state: &AppState, x: u16, y: u16) 
         return false;
     }
     let main = shell_areas(area, state, state.workspace_open()).main;
-    let row = main.y.saturating_add(2);
-    if y != row || !main.contains((x, y).into()) {
-        return false;
-    }
-    let label = crate::screens::picker_label(state.symbol_mode());
-    let width = format!("  [{}]", label).cell_width() as u16;
-    x < main.x.saturating_add(width)
+    let symbols = SymbolSet::for_mode(state.symbol_mode());
+    overview_import_rect(main, symbols).contains((x, y).into())
 }
 
-pub(crate) fn sidebar_hit(area: Rect, state: &AppState, x: u16, y: u16) -> Option<Screen> {
+fn coming_soon_back_rect(main: Rect, symbols: SymbolSet) -> Rect {
+    let padded = main_padded_area(main);
+    if padded.width < 12 || padded.height < 6 {
+        return Rect::default();
+    }
+    let box_w = padded.width.min(56);
+    let box_x = padded
+        .x
+        .saturating_add(padded.width.saturating_sub(box_w) / 2);
+    let stack_h = 7_u16;
+    let top_y = padded
+        .y
+        .saturating_add(padded.height.saturating_sub(stack_h) / 2);
+    let back_y = top_y.saturating_add(6);
+    if back_y >= padded.bottom() {
+        return Rect::default();
+    }
+    let back_label = if symbols.ascii {
+        "< Ve Thu vien (Esc)"
+    } else {
+        "‹ Về Thư viện (Esc)"
+    };
+    let w = back_label.cell_width().min(box_w);
+    let x = box_x.saturating_add(box_w.saturating_sub(w) / 2);
+    Rect::new(x, back_y, w, 1)
+}
+
+pub(crate) fn coming_soon_back_hit(area: Rect, state: &AppState, x: u16, y: u16) -> bool {
+    if coming_soon_info(state.current_screen()).is_none() {
+        return false;
+    }
+    let main = shell_areas(area, state, state.workspace_open()).main;
+    let symbols = SymbolSet::for_mode(state.symbol_mode());
+    coming_soon_back_rect(main, symbols).contains((x, y).into())
+}
+
+struct SidebarRow {
+    label: String,
+    badge: String,
+    action: Option<SidebarAction>,
+    active: bool,
+    focused_cursor: bool,
+    header: bool,
+    divider: bool,
+    accent: bool,
+    badge_warn: bool,
+}
+
+fn collapsed_sidebar_items() -> [(&'static str, Screen); 8] {
+    [
+        ("TQ", Screen::Overview),
+        ("TV", Screen::VolumesAndChapters),
+        ("ED", Screen::JapaneseVietnameseEditor),
+        ("RV", Screen::Reviewer),
+        ("SK", Screen::SkillsAndContext),
+        ("TN", Screen::Glossary),
+        ("AN", Screen::ImagesAndExport),
+        ("EX", Screen::Export),
+    ]
+}
+
+fn truncate_sidebar(text: &str, max_width: u16) -> String {
+    if text.cell_width() <= max_width {
+        return text.to_owned();
+    }
+    let mut out = String::new();
+    let limit = max_width.saturating_sub(1);
+    for ch in text.chars() {
+        let mut buf = [0u8; 4];
+        let s = ch.encode_utf8(&mut buf);
+        if out.cell_width().saturating_add(s.cell_width()) > limit {
+            break;
+        }
+        out.push(ch);
+    }
+    if max_width > 0 {
+        out.push('.');
+    }
+    out
+}
+
+fn sidebar_entries(
+    state: &AppState,
+    catalog: Option<&SidebarCatalog>,
+    symbols: SymbolSet,
+    inner_width: u16,
+) -> Vec<SidebarRow> {
+    let mut rows = Vec::new();
+    let sidebar_focused = state.shell_focus() == ShellFocus::Sidebar;
+    let screen_cursor = state.selected_screen();
+    let active_screen = state.current_screen();
+    let h_line: String = std::iter::repeat_n(
+        if symbols.ascii { '-' } else { '─' },
+        usize::from(inner_width),
+    )
+    .collect();
+    let volumes = catalog.map_or(&[][..], |cat| cat.volumes.as_slice());
+
+    let push_header = |rows: &mut Vec<SidebarRow>, title: String| {
+        rows.push(SidebarRow {
+            label: title,
+            badge: String::new(),
+            action: None,
+            active: false,
+            focused_cursor: false,
+            header: true,
+            divider: false,
+            accent: false,
+            badge_warn: false,
+        });
+    };
+    let push_divider = |rows: &mut Vec<SidebarRow>| {
+        rows.push(SidebarRow {
+            label: h_line.clone(),
+            badge: String::new(),
+            action: None,
+            active: false,
+            focused_cursor: false,
+            header: false,
+            divider: true,
+            accent: false,
+            badge_warn: false,
+        });
+    };
+    let push_screen =
+        |rows: &mut Vec<SidebarRow>, screen: Screen, label: &str, badge: String, accent: bool| {
+            let active = active_screen == screen;
+            let focused_cursor = sidebar_focused && screen_cursor == screen;
+            let marker = if active {
+                symbols.active
+            } else {
+                symbols.inactive
+            };
+            rows.push(SidebarRow {
+                label: format!("{marker} {label}"),
+                badge,
+                action: Some(SidebarAction::Navigate(screen)),
+                active,
+                focused_cursor,
+                header: false,
+                divider: false,
+                accent,
+                badge_warn: false,
+            });
+        };
+
+    match state.active_group() {
+        TopbarGroup::Library => {
+            push_header(&mut rows, "WORKSPACE".to_owned());
+            push_screen(
+                &mut rows,
+                Screen::Overview,
+                "Tổng quan",
+                String::new(),
+                false,
+            );
+            rows.push(SidebarRow {
+                label: format!("{} Quản lý Workspace", symbols.info),
+                badge: String::new(),
+                action: Some(SidebarAction::ManageWorkspace),
+                active: active_screen == Screen::WorkspaceForm,
+                focused_cursor: sidebar_focused && screen_cursor == Screen::WorkspaceForm,
+                header: false,
+                divider: false,
+                accent: false,
+                badge_warn: false,
+            });
+            push_divider(&mut rows);
+            push_header(&mut rows, format!("TẬP TRUYỆN ({})", volumes.len()));
+            if volumes.is_empty() {
+                let empty_cursor = sidebar_focused && screen_cursor == Screen::VolumesAndChapters;
+                let empty_active = active_screen == Screen::VolumesAndChapters;
+                let prefix = if empty_cursor {
+                    symbols.breadcrumb
+                } else if empty_active {
+                    symbols.active
+                } else {
+                    symbols.inactive
+                };
+                rows.push(SidebarRow {
+                    label: format!("{prefix} Chưa có tập nào"),
+                    badge: String::new(),
+                    action: Some(SidebarAction::Navigate(Screen::VolumesAndChapters)),
+                    active: empty_active,
+                    focused_cursor: empty_cursor,
+                    header: false,
+                    divider: false,
+                    accent: false,
+                    badge_warn: false,
+                });
+            } else {
+                for vol in volumes {
+                    let tri = if vol.expanded {
+                        if symbols.ascii { "v" } else { "▾" }
+                    } else if symbols.ascii {
+                        ">"
+                    } else {
+                        "▸"
+                    };
+                    let vol_active = vol.active
+                        && matches!(active_screen, Screen::Overview | Screen::VolumesAndChapters);
+                    let badge = vol
+                        .chapter_count
+                        .map(|n| format!("{n}ch"))
+                        .unwrap_or_default();
+                    let action = if vol.active {
+                        SidebarAction::ToggleVolumeExpand(vol.volume_id.clone())
+                    } else {
+                        SidebarAction::SelectVolume(vol.volume_id.clone())
+                    };
+                    rows.push(SidebarRow {
+                        label: format!("{tri} {}", vol.title),
+                        badge,
+                        action: Some(action),
+                        active: vol_active,
+                        focused_cursor: sidebar_focused
+                            && vol.active
+                            && screen_cursor == Screen::VolumesAndChapters,
+                        header: false,
+                        divider: false,
+                        accent: false,
+                        badge_warn: false,
+                    });
+                    if vol.expanded {
+                        let ch_count = vol.chapters.len();
+                        for (idx, ch) in vol.chapters.iter().enumerate() {
+                            let branch = if idx + 1 == ch_count {
+                                if symbols.ascii { "`-" } else { "└" }
+                            } else if symbols.ascii {
+                                "|-"
+                            } else {
+                                "├"
+                            };
+                            let st = if ch.selected {
+                                symbols.active
+                            } else {
+                                symbols.inactive
+                            };
+                            let issue_badge = if ch.issues > 0 {
+                                format!("{}{}", if symbols.ascii { "!" } else { "▲" }, ch.issues)
+                            } else {
+                                String::new()
+                            };
+                            rows.push(SidebarRow {
+                                label: format!(" {branch} {st} {}", ch.title),
+                                badge: issue_badge,
+                                action: Some(SidebarAction::SelectChapter(
+                                    vol.volume_id.clone(),
+                                    ch.entry_index,
+                                )),
+                                active: ch.selected
+                                    && matches!(
+                                        active_screen,
+                                        Screen::Overview | Screen::VolumesAndChapters
+                                    ),
+                                focused_cursor: false,
+                                header: false,
+                                divider: false,
+                                accent: false,
+                                badge_warn: ch.issues > 0,
+                            });
+                        }
+                    }
+                }
+            }
+            push_divider(&mut rows);
+            let plus = if symbols.ascii { "+" } else { "＋" };
+            rows.push(SidebarRow {
+                label: format!("{plus} Nhập tập truyện"),
+                badge: String::new(),
+                action: Some(SidebarAction::Navigate(Screen::ImportEpub)),
+                active: active_screen == Screen::ImportEpub,
+                focused_cursor: sidebar_focused && screen_cursor == Screen::ImportEpub,
+                header: false,
+                divider: false,
+                accent: true,
+                badge_warn: false,
+            });
+        }
+        TopbarGroup::Translation => {
+            push_header(&mut rows, "CÔNG CỤ".to_owned());
+            push_screen(
+                &mut rows,
+                Screen::JapaneseVietnameseEditor,
+                if symbols.ascii {
+                    "Editor Nhật-Việt"
+                } else {
+                    "Editor Nhật–Việt"
+                },
+                String::new(),
+                false,
+            );
+            push_screen(
+                &mut rows,
+                Screen::Reviewer,
+                "Reviewer",
+                String::new(),
+                false,
+            );
+            push_divider(&mut rows);
+            if let Some(vol) = volumes
+                .iter()
+                .find(|v| v.active)
+                .or_else(|| volumes.first())
+            {
+                push_header(&mut rows, vol.title.to_uppercase());
+                for ch in &vol.chapters {
+                    let st = if ch.selected {
+                        symbols.active
+                    } else {
+                        symbols.inactive
+                    };
+                    rows.push(SidebarRow {
+                        label: format!("{st} {}", ch.title),
+                        badge: String::new(),
+                        action: Some(SidebarAction::SelectChapter(
+                            vol.volume_id.clone(),
+                            ch.entry_index,
+                        )),
+                        active: ch.selected,
+                        focused_cursor: false,
+                        header: false,
+                        divider: false,
+                        accent: false,
+                        badge_warn: false,
+                    });
+                }
+            } else {
+                push_header(&mut rows, "CHƯA CÓ TẬP".to_owned());
+            }
+        }
+        TopbarGroup::Context => {
+            push_header(&mut rows, "SKILLS".to_owned());
+            push_screen(
+                &mut rows,
+                Screen::SkillsAndContext,
+                "Quản lý Skills",
+                String::new(),
+                false,
+            );
+            push_divider(&mut rows);
+            push_header(&mut rows, "STORY ARCHIVE".to_owned());
+            push_screen(
+                &mut rows,
+                Screen::Glossary,
+                "Thuật ngữ",
+                String::new(),
+                false,
+            );
+            push_screen(
+                &mut rows,
+                Screen::CharacterArchive,
+                "Nhân vật & Xưng hô",
+                String::new(),
+                false,
+            );
+            push_screen(
+                &mut rows,
+                Screen::StoryContext,
+                "Ngữ cảnh truyện",
+                String::new(),
+                false,
+            );
+        }
+        TopbarGroup::Publishing => {
+            push_header(&mut rows, "ASSETS".to_owned());
+            push_screen(
+                &mut rows,
+                Screen::ImagesAndExport,
+                "Ảnh bìa & Minh họa",
+                String::new(),
+                false,
+            );
+            push_divider(&mut rows);
+            push_header(&mut rows, "PUBLICATION".to_owned());
+            push_screen(
+                &mut rows,
+                Screen::Export,
+                "Validation & Export EPUB",
+                String::new(),
+                false,
+            );
+        }
+    }
+    rows
+}
+
+pub(crate) fn sidebar_hit(
+    area: Rect,
+    state: &AppState,
+    reports: ReportContext<'_>,
+    x: u16,
+    y: u16,
+) -> Option<SidebarAction> {
     let shell = shell_areas(area, state, state.workspace_open());
     if !shell.sidebar.contains((x, y).into()) {
         return None;
     }
-    Screen::group_screens(state.active_group())
-        .get(usize::from(y.saturating_sub(shell.sidebar.y)))
-        .copied()
+    if x >= shell.sidebar.right().saturating_sub(1) {
+        return None;
+    }
+    if shell.sidebar.width <= 5 {
+        let rel_y = usize::from(y.saturating_sub(shell.sidebar.y));
+        if rel_y == 0 {
+            return Some(SidebarAction::ToggleCollapse);
+        }
+        return collapsed_sidebar_items()
+            .get(rel_y - 1)
+            .map(|(_, screen)| SidebarAction::Navigate(*screen));
+    }
+    let rel_y = y.checked_sub(shell.sidebar.y.saturating_add(1))?;
+    let symbols = SymbolSet::for_mode(state.symbol_mode());
+    let inner_w = shell.sidebar.width.saturating_sub(3);
+    sidebar_entries(state, reports.sidebar, symbols, inner_w)
+        .into_iter()
+        .nth(usize::from(rel_y))
+        .and_then(|row| row.action)
 }
 
 pub(crate) fn welcome_hit(
@@ -591,27 +1148,19 @@ pub(crate) fn welcome_hit(
     if !shell.main.contains((x, y).into()) {
         return None;
     }
-    let art = crate::screens::welcome_artwork_area(shell.main);
-    let title_y = art.bottom().saturating_add(1);
-    let companion_y = title_y.saturating_add(2);
-    let mode = state.effective_companion_mode();
-    let companion_visible = mode != CompanionMode::Hidden
-        && !state.focus_mode()
-        && (mode != CompanionMode::EventOnly || state.companion().event_pending());
-    let action_y = companion_y.saturating_add(if companion_visible { 2 } else { 1 });
-    if y == action_y {
+    let layout = welcome_layout(shell.main);
+    let in_menu_x = x >= layout.menu_x && x < layout.menu_x.saturating_add(layout.menu_w);
+    if in_menu_x && y == layout.continue_y {
         return Some(WelcomeHit::Continue);
     }
-    if y == action_y.saturating_add(1) {
-        return Some(if x < shell.main.x + shell.main.width / 2 {
-            WelcomeHit::Create
-        } else {
-            WelcomeHit::Open
-        });
+    if in_menu_x && y == layout.create_y {
+        return Some(WelcomeHit::Create);
     }
-    let recent_y = action_y.saturating_add(4);
-    if recent_count > 0 && y > recent_y {
-        let index = usize::from(y.saturating_sub(recent_y).saturating_sub(1));
+    if in_menu_x && y == layout.open_y {
+        return Some(WelcomeHit::Open);
+    }
+    if recent_count > 0 && y >= layout.recent_y {
+        let index = usize::from(y.saturating_sub(layout.recent_y));
         if index < recent_count.min(3) {
             return Some(WelcomeHit::Recent(index));
         }
@@ -659,55 +1208,85 @@ fn render_header(
     if area.is_empty() {
         return;
     }
+    let bg = tokens.color(tokens.bg, no_color);
+    buffer.set_style(area, Style::default().bg(bg));
+    let inner = header_inner_area(area);
+    if inner.is_empty() {
+        return;
+    }
+    let bar = if symbols.ascii { "|" } else { "│" };
+    let version = (area.width >= 96).then_some(concat!("v", env!("CARGO_PKG_VERSION")));
+
+    if state.current_screen() == Screen::Welcome {
+        let mut line = format!("{} Novel Translate", symbols.star);
+        if let Some(ver) = version {
+            line.push_str(&format!("  {ver}"));
+        }
+        line.push_str(&format!("  {bar}  [Chưa mở workspace]"));
+        let dim_style = Style::default()
+            .fg(tokens.color(tokens.text_muted, no_color))
+            .bg(bg)
+            .add_modifier(Modifier::DIM);
+        Paragraph::new(Span::styled(line, dim_style)).render(inner, buffer);
+        return;
+    }
+
+    let settings_label = "Cài đặt";
+    let action_width = settings_label.cell_width().min(inner.width);
+    let title_width = inner.width.saturating_sub(action_width.saturating_add(1));
+
     let mut parts = vec![Span::styled(
         format!("{} Novel Translate", symbols.star),
         Style::default()
             .fg(tokens.color(tokens.accent_primary, no_color))
+            .bg(bg)
             .add_modifier(Modifier::BOLD),
     )];
-    if let Some(name) = workspace.and_then(WorkspaceFormSnapshot::workspace_label) {
+    if let Some(ver) = version {
         parts.push(Span::styled(
-            format!("  {}  {name}", if symbols.ascii { "|" } else { "│" }),
-            Style::default().fg(tokens.color(tokens.text_secondary, no_color)),
+            format!("  {ver}"),
+            Style::default()
+                .fg(tokens.color(tokens.text_muted, no_color))
+                .bg(bg),
         ));
     }
-    if state.focus_mode() {
-        parts.push(Span::styled(
-            if symbols.ascii {
-                "  [FOCUS MODE | F11 thoát]"
-            } else {
-                "  [FOCUS MODE · F11 thoát]"
-            },
-            Style::default().fg(tokens.color(tokens.warning, no_color)),
-        ));
-    }
-    let has_workspace_actions = workspace.is_some_and(WorkspaceFormSnapshot::has_workspace)
-        && !matches!(
-            state.current_screen(),
-            Screen::Welcome | Screen::WorkspaceForm
-        );
-    let actions = if has_workspace_actions {
-        "[C] Tạo  [O] Mở"
-    } else {
-        "F10 Cài đặt"
+    parts.push(Span::styled(
+        format!("  {bar}  "),
+        Style::default()
+            .fg(tokens.color(tokens.divider, no_color))
+            .bg(bg),
+    ));
+    let (ws_label, ws_style) = match workspace.and_then(WorkspaceFormSnapshot::workspace_label) {
+        Some(name) => (
+            name,
+            Style::default()
+                .fg(tokens.color(tokens.accent_secondary, no_color))
+                .bg(bg)
+                .add_modifier(Modifier::BOLD),
+        ),
+        None => (
+            "[Chưa mở workspace]",
+            Style::default()
+                .fg(tokens.color(tokens.text_muted, no_color))
+                .bg(bg),
+        ),
     };
-    let action_width = actions.cell_width().min(area.width);
-    let title_area = Rect::new(
-        area.x,
-        area.y,
-        area.width.saturating_sub(action_width),
-        area.height,
-    );
-    Paragraph::new(Line::from(parts)).render(title_area, buffer);
-    Paragraph::new(actions)
+    parts.push(Span::styled(ws_label, ws_style));
+
+    Paragraph::new(Line::from(parts)).render(Rect::new(inner.x, inner.y, title_width, 1), buffer);
+    Paragraph::new(settings_label)
         .alignment(Alignment::Right)
-        .style(Style::default().fg(tokens.color(tokens.text_muted, no_color)))
+        .style(
+            Style::default()
+                .fg(tokens.color(tokens.text_secondary, no_color))
+                .bg(bg),
+        )
         .render(
             Rect::new(
-                area.right().saturating_sub(action_width),
-                area.y,
+                inner.right().saturating_sub(action_width),
+                inner.y,
                 action_width,
-                area.height,
+                1,
             ),
             buffer,
         );
@@ -716,6 +1295,7 @@ fn render_header(
 fn render_topbar(
     buffer: &mut Buffer,
     area: Rect,
+    full_width: u16,
     state: &AppState,
     tokens: ThemeTokens,
     symbols: SymbolSet,
@@ -724,42 +1304,75 @@ fn render_topbar(
     if area.is_empty() {
         return;
     }
-    let mut spans = Vec::new();
-    for (index, group) in TopbarGroup::ALL.into_iter().enumerate() {
-        if index > 0 {
-            spans.push(Span::styled(
-                if symbols.ascii { "  |  " } else { "  │  " },
-                Style::default().fg(tokens.color(tokens.divider, no_color)),
-            ));
-        }
+    let bar_bg = tokens.color(tokens.surface, no_color);
+    buffer.set_style(area, Style::default().bg(bar_bg));
+    let tabs = topbar_tab_rects(area, full_width, state, symbols);
+    for (group, rect, label) in tabs {
         let selected = group == state.active_group();
-        let marker = if selected {
-            symbols.active
+        let style = if selected && state.shell_focus() == ShellFocus::Topbar {
+            if no_color {
+                Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD)
+            } else {
+                Style::default()
+                    .fg(tokens.color(tokens.selection_fg, false))
+                    .bg(tokens.color(tokens.selection_bg, false))
+                    .add_modifier(Modifier::BOLD)
+            }
+        } else if selected {
+            if no_color {
+                Style::default().add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
+            } else {
+                Style::default()
+                    .fg(tokens.color(tokens.accent_primary, false))
+                    .bg(tokens.color(tokens.bg, false))
+                    .add_modifier(Modifier::BOLD)
+            }
         } else {
-            symbols.inactive
-        };
-        let style = if selected {
             Style::default()
-                .fg(tokens.color(tokens.accent_primary, no_color))
-                .add_modifier(
-                    Modifier::BOLD
-                        | if state.shell_focus() == ShellFocus::Topbar {
-                            Modifier::UNDERLINED
-                        } else {
-                            Modifier::empty()
-                        },
-                )
-        } else {
-            Style::default().fg(tokens.color(tokens.text_secondary, no_color))
+                .fg(tokens.color(tokens.text_muted, no_color))
+                .bg(bar_bg)
         };
-        spans.push(Span::styled(
-            format!("{marker}{} {}", group.key(), group.label()),
-            style,
-        ));
+        buffer.set_style(rect, style);
+        Paragraph::new(Span::styled(label, style)).render(rect, buffer);
     }
-    Paragraph::new(Line::from(spans))
-        .style(Style::default().bg(tokens.color(tokens.surface, no_color)))
-        .render(area, buffer);
+
+    if state.focus_mode() {
+        let pad_x = u16::from(area.width >= 10);
+        let focus_hint = if symbols.ascii {
+            "[FOCUS MODE - F11 thoat]"
+        } else {
+            "[FOCUS MODE — F11 thoát]"
+        };
+        let w = focus_hint
+            .cell_width()
+            .min(area.width.saturating_sub(pad_x.saturating_mul(2)));
+        let rect = Rect::new(
+            area.right().saturating_sub(pad_x).saturating_sub(w),
+            area.y,
+            w,
+            1,
+        );
+        Paragraph::new(Span::styled(
+            focus_hint,
+            Style::default()
+                .fg(tokens.color(tokens.accent_secondary, no_color))
+                .bg(bar_bg),
+        ))
+        .render(rect, buffer);
+    }
+}
+
+fn companion_inner_area(area: Rect) -> Rect {
+    if area.width >= 10 {
+        Rect::new(
+            area.x.saturating_add(2),
+            area.y,
+            area.width.saturating_sub(4),
+            area.height,
+        )
+    } else {
+        area
+    }
 }
 
 fn render_companion(
@@ -773,51 +1386,118 @@ fn render_companion(
     if area.is_empty() {
         return;
     }
+    let inner = companion_inner_area(area);
+    let surface = tokens.color(tokens.surface, no_color);
     let style = Style::default()
-        .bg(tokens.color(tokens.surface_elevated, no_color))
+        .bg(surface)
         .fg(tokens.color(tokens.text_primary, no_color));
-    buffer.set_style(area, style);
-    for y in area.y..area.bottom() {
-        buffer[(area.x, y)].set_symbol(if state.symbol_mode() == SymbolMode::Unicode {
-            "│"
-        } else {
-            "|"
-        });
-        buffer[(area.x, y)].set_style(
+    buffer.set_style(inner, style);
+    let bar = if symbols.ascii { "|" } else { "│" };
+    for y in inner.y..inner.bottom() {
+        buffer[(inner.x, y)].set_symbol(bar);
+        buffer[(inner.x, y)].set_style(
             Style::default()
                 .fg(tokens.color(tokens.accent_primary, no_color))
-                .bg(tokens.color(tokens.surface_elevated, no_color)),
+                .bg(surface),
         );
     }
     let mode = state.effective_companion_mode();
-    let divider = if symbols.ascii { "|" } else { "·" };
-    let title = format!(
-        "{} Shaula {divider} {} {divider} {}",
-        symbols.star,
-        state.companion().status(),
-        mode.label()
-    );
-    let text = if mode == CompanionMode::EventOnly {
-        title
-    } else {
-        format!("{title}  {}", state.companion().dialogue())
-    };
-    Paragraph::new(text)
-        .style(
+    let content_x = inner.x.saturating_add(2);
+    let right_limit = inner.right().saturating_sub(1);
+    let hint = "[F3]";
+    let hint_w = hint.cell_width().min(right_limit.saturating_sub(content_x));
+    let hint_x = right_limit.saturating_sub(hint_w);
+
+    if mode == CompanionMode::Expanded && inner.height >= 2 {
+        let head_left = format!("{} Shaula", symbols.star);
+        let status_label = format!("{} {}", symbols.active, state.companion().status());
+        let status_and_hint = format!("{status_label}  {hint}");
+        let status_w = status_and_hint
+            .cell_width()
+            .min(right_limit.saturating_sub(content_x));
+        let status_x = right_limit.saturating_sub(status_w);
+        let left_w = status_x.saturating_sub(content_x).saturating_sub(1);
+        if left_w > 0 {
+            Paragraph::new(Span::styled(
+                head_left,
+                Style::default()
+                    .fg(tokens.color(tokens.accent_primary, no_color))
+                    .bg(surface)
+                    .add_modifier(Modifier::BOLD),
+            ))
+            .render(Rect::new(content_x, inner.y, left_w, 1), buffer);
+        }
+        if status_w > 0 {
+            Paragraph::new(Line::from(vec![
+                Span::styled(
+                    status_label,
+                    Style::default()
+                        .fg(tokens.color(tokens.info, no_color))
+                        .bg(surface),
+                ),
+                Span::styled(
+                    format!("  {hint}"),
+                    Style::default()
+                        .fg(tokens.color(tokens.text_muted, no_color))
+                        .bg(surface),
+                ),
+            ]))
+            .render(Rect::new(status_x, inner.y, status_w, 1), buffer);
+        }
+        let body_w = right_limit.saturating_sub(content_x);
+        if body_w > 0 {
+            Paragraph::new(state.companion().dialogue())
+                .style(
+                    Style::default()
+                        .fg(tokens.color(tokens.text_primary, no_color))
+                        .bg(surface),
+                )
+                .wrap(Wrap { trim: true })
+                .render(
+                    Rect::new(
+                        content_x,
+                        inner.y.saturating_add(1),
+                        body_w,
+                        inner.height.saturating_sub(1),
+                    ),
+                    buffer,
+                );
+        }
+        return;
+    }
+
+    let head = format!("{} Shaula", symbols.star);
+    let head_w = head.cell_width().min(hint_x.saturating_sub(content_x));
+    if head_w > 0 {
+        Paragraph::new(Span::styled(
+            head,
             Style::default()
-                .fg(tokens.color(tokens.text_secondary, no_color))
-                .bg(tokens.color(tokens.surface_elevated, no_color)),
-        )
-        .wrap(Wrap { trim: true })
-        .render(
-            Rect::new(
-                area.x.saturating_add(2),
-                area.y,
-                area.width.saturating_sub(2),
-                area.height,
-            ),
-            buffer,
-        );
+                .fg(tokens.color(tokens.accent_primary, no_color))
+                .bg(surface)
+                .add_modifier(Modifier::BOLD),
+        ))
+        .render(Rect::new(content_x, inner.y, head_w, 1), buffer);
+    }
+    let text_x = content_x.saturating_add(head_w).saturating_add(2);
+    let text_w = hint_x.saturating_sub(text_x).saturating_sub(1);
+    if text_w > 0 {
+        Paragraph::new(Span::styled(
+            truncate_sidebar(state.companion().dialogue(), text_w),
+            Style::default()
+                .fg(tokens.color(tokens.text_primary, no_color))
+                .bg(surface),
+        ))
+        .render(Rect::new(text_x, inner.y, text_w, 1), buffer);
+    }
+    if hint_w > 0 {
+        Paragraph::new(Span::styled(
+            hint,
+            Style::default()
+                .fg(tokens.color(tokens.text_muted, no_color))
+                .bg(surface),
+        ))
+        .render(Rect::new(hint_x, inner.y, hint_w, 1), buffer);
+    }
 }
 
 fn render_breadcrumb(
@@ -832,23 +1512,36 @@ fn render_breadcrumb(
     if area.is_empty() {
         return;
     }
-    let series = workspace
-        .and_then(WorkspaceFormSnapshot::workspace_series_id)
-        .unwrap_or("Series");
-    let path = format!(
-        "{series} {} {}",
-        symbols.breadcrumb,
-        state.current_screen().title()
+    let pad_x = if area.width >= 12 { 2 } else { 0 };
+    let inner = Rect::new(
+        area.x.saturating_add(pad_x),
+        area.y,
+        area.width.saturating_sub(pad_x.saturating_mul(2)),
+        area.height,
     );
-    Paragraph::new(path)
-        .style(Style::default().fg(tokens.color(tokens.text_muted, no_color)))
-        .render(area, buffer);
+    let series = workspace
+        .and_then(WorkspaceFormSnapshot::workspace_label)
+        .or_else(|| workspace.and_then(WorkspaceFormSnapshot::workspace_series_id))
+        .unwrap_or("Series");
+    let line = Line::from(vec![
+        Span::styled(
+            format!("{series} {} ", symbols.breadcrumb),
+            Style::default().fg(tokens.color(tokens.text_muted, no_color)),
+        ),
+        Span::styled(
+            state.current_screen().title(),
+            Style::default().fg(tokens.color(tokens.text_secondary, no_color)),
+        ),
+    ]);
+    Paragraph::new(line).render(inner, buffer);
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_sidebar(
     buffer: &mut Buffer,
     area: Rect,
     state: &AppState,
+    reports: ReportContext<'_>,
     tokens: ThemeTokens,
     symbols: SymbolSet,
     no_color: bool,
@@ -856,46 +1549,167 @@ fn render_sidebar(
     if area.is_empty() {
         return;
     }
-    buffer.set_style(
-        area,
-        Style::default().bg(tokens.color(tokens.surface, no_color)),
-    );
-    let compact = area.width <= 5;
-    let items = Screen::group_screens(state.active_group())
-        .iter()
-        .map(|screen| {
-            let selected = *screen
-                == if state.shell_focus() == ShellFocus::Sidebar {
-                    state.selected_screen()
-                } else {
-                    state.current_screen()
-                };
-            let marker = if selected {
-                symbols.active
+    let bg = tokens.color(tokens.bg, no_color);
+    buffer.set_style(area, Style::default().bg(bg));
+    let focused = state.shell_focus() == ShellFocus::Sidebar;
+    let border_char = if symbols.ascii { "|" } else { "│" };
+    let border_x = area.right().saturating_sub(1);
+    let border_style = if focused {
+        Style::default()
+            .fg(tokens.color(tokens.accent_primary, no_color))
+            .bg(bg)
+            .add_modifier(if no_color {
+                Modifier::BOLD
             } else {
-                symbols.inactive
-            };
-            let label = if compact {
-                format!("{marker}{}", screen.index() % 10)
-            } else {
-                format!("{marker} {}", screen.title())
-            };
-            let style = if selected {
+                Modifier::empty()
+            })
+    } else {
+        Style::default()
+            .fg(tokens.color(tokens.divider, no_color))
+            .bg(bg)
+    };
+    for y in area.y..area.bottom() {
+        buffer[(border_x, y)].set_symbol(border_char);
+        buffer[(border_x, y)].set_style(border_style);
+    }
+
+    let content_w = area.width.saturating_sub(1);
+    if content_w == 0 {
+        return;
+    }
+
+    if area.width <= 5 {
+        Paragraph::new(symbols.right)
+            .alignment(Alignment::Center)
+            .style(
                 Style::default()
-                    .fg(tokens.color(tokens.selection_fg, no_color))
-                    .bg(tokens.color(tokens.selection_bg, no_color))
+                    .fg(tokens.color(tokens.accent_primary, no_color))
+                    .bg(bg),
+            )
+            .render(Rect::new(area.x, area.y, content_w, 1), buffer);
+        for (idx, (code, screen)) in collapsed_sidebar_items().into_iter().enumerate() {
+            let y = area.y.saturating_add(1 + idx as u16);
+            if y >= area.bottom() {
+                break;
+            }
+            let active = state.current_screen() == screen;
+            let focus_match = focused && state.selected_screen() == screen;
+            let style = if focus_match {
+                if no_color {
+                    Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD)
+                } else {
+                    Style::default()
+                        .fg(tokens.color(tokens.selection_fg, false))
+                        .bg(tokens.color(tokens.selection_bg, false))
+                        .add_modifier(Modifier::BOLD)
+                }
+            } else if active {
+                Style::default()
+                    .fg(tokens.color(tokens.accent_primary, no_color))
+                    .bg(tokens.color(tokens.surface, no_color))
                     .add_modifier(Modifier::BOLD)
             } else {
-                Style::default().fg(tokens.color(tokens.text_secondary, no_color))
+                Style::default()
+                    .fg(tokens.color(tokens.text_secondary, no_color))
+                    .bg(bg)
             };
-            ListItem::new(label).style(style)
-        });
-    List::new(items).render(area, buffer);
-    if state.shell_focus() == ShellFocus::Sidebar && area.height > 0 {
-        let style = buffer[(area.x, area.y)]
-            .style()
-            .add_modifier(Modifier::UNDERLINED);
-        buffer[(area.x, area.y)].set_style(style);
+            let row_rect = Rect::new(area.x, y, content_w, 1);
+            buffer.set_style(row_rect, style);
+            Paragraph::new(code)
+                .alignment(Alignment::Center)
+                .style(style)
+                .render(row_rect, buffer);
+        }
+        return;
+    }
+
+    let inner_x = area.x.saturating_add(1);
+    let inner_w = content_w.saturating_sub(2);
+    let start_y = area.y.saturating_add(1);
+    let rows = sidebar_entries(state, reports.sidebar, symbols, inner_w);
+    for (idx, row) in rows.into_iter().enumerate() {
+        let y = start_y.saturating_add(idx as u16);
+        if y >= area.bottom() {
+            break;
+        }
+        let row_rect = Rect::new(inner_x, y, inner_w, 1);
+        if row.divider {
+            Paragraph::new(Span::styled(
+                row.label,
+                Style::default()
+                    .fg(tokens.color(tokens.divider, no_color))
+                    .bg(bg),
+            ))
+            .render(row_rect, buffer);
+            continue;
+        }
+        if row.header {
+            Paragraph::new(Span::styled(
+                truncate_sidebar(&row.label, inner_w),
+                Style::default()
+                    .fg(tokens.color(tokens.text_muted, no_color))
+                    .bg(bg)
+                    .add_modifier(Modifier::BOLD),
+            ))
+            .render(row_rect, buffer);
+            continue;
+        }
+        let row_style = if row.focused_cursor {
+            if no_color {
+                Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD)
+            } else {
+                Style::default()
+                    .fg(tokens.color(tokens.selection_fg, false))
+                    .bg(tokens.color(tokens.selection_bg, false))
+                    .add_modifier(Modifier::BOLD)
+            }
+        } else if row.active {
+            if no_color {
+                Style::default().add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
+            } else {
+                Style::default()
+                    .fg(tokens.color(tokens.accent_primary, false))
+                    .bg(tokens.color(tokens.surface, false))
+                    .add_modifier(Modifier::BOLD)
+            }
+        } else if row.accent {
+            Style::default()
+                .fg(tokens.color(tokens.accent_primary, no_color))
+                .bg(bg)
+        } else {
+            Style::default()
+                .fg(tokens.color(tokens.text_secondary, no_color))
+                .bg(bg)
+        };
+        buffer.set_style(row_rect, row_style);
+        let badge_w = row.badge.cell_width().min(inner_w / 3);
+        let label_w = if badge_w > 0 {
+            inner_w.saturating_sub(badge_w.saturating_add(1))
+        } else {
+            inner_w
+        };
+        Paragraph::new(Span::styled(
+            truncate_sidebar(&row.label, label_w),
+            row_style,
+        ))
+        .render(Rect::new(inner_x, y, label_w, 1), buffer);
+        if badge_w > 0 {
+            let badge_color = if row.focused_cursor {
+                row_style
+            } else if row.badge_warn {
+                Style::default()
+                    .fg(tokens.color(tokens.warning, no_color))
+                    .bg(row_style.bg.unwrap_or(bg))
+            } else {
+                Style::default()
+                    .fg(tokens.color(tokens.text_muted, no_color))
+                    .bg(row_style.bg.unwrap_or(bg))
+            };
+            Paragraph::new(Span::styled(row.badge, badge_color)).render(
+                Rect::new(row_rect.right().saturating_sub(badge_w), y, badge_w, 1),
+                buffer,
+            );
+        }
     }
 }
 
@@ -917,26 +1731,72 @@ fn render_main(
     let screen = state.current_screen();
     let heading = screen.title();
     if let Some(info) = coming_soon_info(screen) {
-        Paragraph::new(Text::from(vec![
-            Line::from(Span::styled(
-                format!("{}  Đang phát triển", symbols.info),
+        let padded = main_padded_area(area);
+        let box_w = padded.width.min(56);
+        let box_x = padded
+            .x
+            .saturating_add(padded.width.saturating_sub(box_w) / 2);
+        let stack_h = 7_u16;
+        let top_y = padded
+            .y
+            .saturating_add(padded.height.saturating_sub(stack_h) / 2);
+        let badge = format!(
+            "Đang phát triển {} {}",
+            if symbols.ascii { "|" } else { "·" },
+            info.phase
+        );
+        let back_label = if symbols.ascii {
+            "< Ve Thu vien (Esc)"
+        } else {
+            "‹ Về Thư viện (Esc)"
+        };
+        Paragraph::new(Line::from(vec![
+            Span::styled(
+                format!("{}  ", symbols.star),
+                Style::default().fg(tokens.color(tokens.accent_primary, no_color)),
+            ),
+            Span::styled(
+                heading,
                 Style::default()
-                    .fg(tokens.color(tokens.info, no_color))
+                    .fg(tokens.color(tokens.text_primary, no_color))
                     .add_modifier(Modifier::BOLD),
-            )),
-            Line::from(Span::styled(
-                info.phase,
-                Style::default().fg(tokens.color(tokens.text_muted, no_color)),
-            )),
-            Line::from(""),
-            Line::from(Span::styled(
-                info.summary,
-                Style::default().fg(tokens.color(tokens.text_primary, no_color)),
-            )),
+            ),
         ]))
-        .block(Block::new().title(heading))
-        .wrap(Wrap { trim: true })
-        .render(area, buffer);
+        .alignment(Alignment::Center)
+        .render(Rect::new(box_x, top_y, box_w, 1), buffer);
+        if top_y + 1 < padded.bottom() {
+            Paragraph::new(Span::styled(
+                badge,
+                Style::default().fg(tokens.color(tokens.info, no_color)),
+            ))
+            .alignment(Alignment::Center)
+            .render(Rect::new(box_x, top_y + 1, box_w, 1), buffer);
+        }
+        if top_y + 3 < padded.bottom() {
+            Paragraph::new(Span::styled(
+                info.summary,
+                Style::default().fg(tokens.color(tokens.text_secondary, no_color)),
+            ))
+            .alignment(Alignment::Center)
+            .wrap(Wrap { trim: true })
+            .render(
+                Rect::new(
+                    box_x,
+                    top_y + 3,
+                    box_w,
+                    2.min(padded.bottom().saturating_sub(top_y + 3)),
+                ),
+                buffer,
+            );
+        }
+        let back_rect = coming_soon_back_rect(area, symbols);
+        if !back_rect.is_empty() {
+            Paragraph::new(Span::styled(
+                back_label,
+                Style::default().fg(tokens.color(tokens.accent_primary, no_color)),
+            ))
+            .render(back_rect, buffer);
+        }
         return;
     }
     if screen == Screen::SettingsReportsAndHelp {
@@ -952,25 +1812,52 @@ fn render_main(
         return;
     }
     if screen == Screen::Overview {
-        Paragraph::new(Span::styled(
-            heading,
-            Style::default()
-                .fg(tokens.color(tokens.text_primary, no_color))
-                .add_modifier(Modifier::BOLD),
-        ))
-        .render(Rect::new(area.x, area.y, area.width, 1), buffer);
-        let content = Rect::new(
-            area.x,
-            area.y.saturating_add(2),
-            area.width,
-            area.height.saturating_sub(2),
-        );
-        Paragraph::new(body.unwrap_or(empty_state(screen).body))
-            .style(Style::default().fg(tokens.color(tokens.text_primary, no_color)))
+        let page = overview_empty_page(area);
+        let ws_label = workspace
+            .and_then(WorkspaceFormSnapshot::workspace_label)
+            .unwrap_or("Workspace");
+        if page.height >= 4 {
+            Paragraph::new(Span::styled(
+                ws_label,
+                Style::default().fg(tokens.color(tokens.accent_secondary, no_color)),
+            ))
+            .render(Rect::new(page.x, page.y, page.width, 1), buffer);
+            Paragraph::new(Span::styled(
+                "Workspace đã sẵn sàng",
+                Style::default()
+                    .fg(tokens.color(tokens.text_primary, no_color))
+                    .add_modifier(Modifier::BOLD),
+            ))
+            .render(Rect::new(page.x, page.y + 2, page.width, 1), buffer);
+            Paragraph::new(Span::styled(
+                body.unwrap_or(empty_state(screen).body),
+                Style::default().fg(tokens.color(tokens.text_muted, no_color)),
+            ))
             .wrap(Wrap { trim: true })
-            .render(content, buffer);
+            .render(Rect::new(page.x, page.y + 3, page.width, 2), buffer);
+        }
+        let btn = overview_import_rect(area, symbols);
+        if !btn.is_empty() {
+            let mode = if symbols.ascii {
+                SymbolMode::Ascii
+            } else {
+                SymbolMode::Unicode
+            };
+            let btn_text = format!(" {} ", crate::screens::picker_label(mode));
+            let btn_style = if no_color {
+                Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD)
+            } else {
+                Style::default()
+                    .fg(tokens.color(tokens.accent_primary, false))
+                    .bg(tokens.color(tokens.surface, false))
+                    .add_modifier(Modifier::BOLD)
+            };
+            buffer.set_style(btn, btn_style);
+            Paragraph::new(Span::styled(btn_text, btn_style)).render(btn, buffer);
+        }
         return;
     }
+    let padded = main_padded_area(area);
     let empty = empty_state(screen);
     let title = workspace
         .and_then(WorkspaceFormSnapshot::workspace_label)
@@ -991,7 +1878,7 @@ fn render_main(
         .block(Block::new().title(title))
         .style(Style::default().fg(tokens.color(tokens.text_primary, no_color)))
         .wrap(Wrap { trim: true })
-        .render(area, buffer);
+        .render(padded, buffer);
 }
 
 fn render_message(
@@ -1006,7 +1893,7 @@ fn render_message(
         .block(Block::new().title(title))
         .style(Style::default().fg(tokens.color(tokens.text_primary, no_color)))
         .wrap(Wrap { trim: true })
-        .render(area, buffer);
+        .render(main_padded_area(area), buffer);
 }
 
 fn render_inspector(
@@ -1019,9 +1906,22 @@ fn render_inspector(
     if area.is_empty() {
         return;
     }
-    buffer.set_style(
-        area,
-        Style::default().bg(tokens.color(tokens.surface, no_color)),
+    let bg = tokens.color(tokens.bg, no_color);
+    buffer.set_style(area, Style::default().bg(bg));
+    let line_x = area.x;
+    for y in area.y..area.bottom() {
+        buffer[(line_x, y)].set_symbol(if state.symbol_mode() == SymbolMode::Ascii {
+            "|"
+        } else {
+            "│"
+        });
+        buffer[(line_x, y)].set_style(Style::default().fg(tokens.color(tokens.divider, no_color)));
+    }
+    let inner = Rect::new(
+        area.x.saturating_add(2),
+        area.y.saturating_add(1),
+        area.width.saturating_sub(3),
+        area.height.saturating_sub(1),
     );
     let text = coming_soon_info(state.current_screen())
         .map_or("Chưa có ngữ cảnh bổ trợ cho màn này.", |info| {
@@ -1031,7 +1931,17 @@ fn render_inspector(
         .block(Block::new().title("Inspector"))
         .style(Style::default().fg(tokens.color(tokens.text_muted, no_color)))
         .wrap(Wrap { trim: true })
-        .render(area, buffer);
+        .render(inner, buffer);
+}
+
+fn keybar_inner_area(keybar: Rect) -> Rect {
+    let pad_x = if keybar.width >= 10 { 2 } else { 0 };
+    Rect::new(
+        keybar.x.saturating_add(pad_x),
+        keybar.y,
+        keybar.width.saturating_sub(pad_x.saturating_mul(2)),
+        keybar.height,
+    )
 }
 
 fn render_keybar(
@@ -1045,6 +1955,12 @@ fn render_keybar(
     if area.is_empty() {
         return;
     }
+    let bg = tokens.color(tokens.bg, no_color);
+    buffer.set_style(area, Style::default().bg(bg));
+    let inner = keybar_inner_area(area);
+    if inner.is_empty() {
+        return;
+    }
     let visible_count = if area.width < 96 {
         3
     } else if area.width < 116 {
@@ -1052,26 +1968,30 @@ fn render_keybar(
     } else {
         6
     };
-    let separator = if symbols.ascii { "  |  " } else { "  ·  " };
-    let text = keybar_chips(state)
-        .into_iter()
-        .take(visible_count)
-        .map(|(key, label)| format!("[{key}] {label}"))
-        .collect::<Vec<_>>()
-        .join(separator);
-    let color = if state.shell_focus() == ShellFocus::Main {
-        tokens.accent_primary
-    } else {
-        tokens.text_muted
-    };
-    Paragraph::new(text)
+    let chips = keybar_chips(state);
+    let _ = symbols;
+    let key_style = Style::default()
+        .fg(tokens.color(tokens.accent_primary, no_color))
+        .bg(bg)
+        .add_modifier(Modifier::BOLD);
+    let label_style = Style::default()
+        .fg(tokens.color(tokens.text_muted, no_color))
+        .bg(bg);
+    let mut spans = Vec::new();
+    for (idx, (key, label)) in chips.into_iter().take(visible_count).enumerate() {
+        if idx > 0 {
+            spans.push(Span::styled("   ", label_style));
+        }
+        spans.push(Span::styled(key, key_style));
+        spans.push(Span::styled(format!(" {label}"), label_style));
+    }
+    Paragraph::new(Line::from(spans))
         .alignment(if state.current_screen() == Screen::Welcome {
             Alignment::Center
         } else {
             Alignment::Left
         })
-        .style(Style::default().fg(tokens.color(color, no_color)))
-        .render(area, buffer);
+        .render(inner, buffer);
 }
 
 fn keybar_chips(state: &AppState) -> Vec<(&'static str, &'static str)> {
@@ -1116,35 +2036,28 @@ fn keybar_chips(state: &AppState) -> Vec<(&'static str, &'static str)> {
             ("Tab", "Focus"),
             ("Ctrl+C", "Thoát"),
         ],
-        Screen::Overview => vec![
-            ("I/Enter", "Nhập tập"),
-            ("C/O", "Workspace"),
-            ("F3", "Shaula"),
-            ("F1", "Trợ giúp"),
-            ("F10", "Cài đặt"),
-            ("Ctrl+C", "Thoát"),
-        ],
         _ => vec![
-            ("Tab", "Focus"),
-            ("F3", "Shaula"),
-            ("F1", "Trợ giúp"),
-            ("F10", "Cài đặt"),
+            ("Tab", "Đổi vùng Focus"),
             (
                 if state.symbol_mode() == SymbolMode::Ascii {
                     "1-4"
                 } else {
                     "1–4"
                 },
-                "Nhóm",
+                "Nhóm chính",
             ),
-            ("Ctrl+C", "Thoát"),
+            ("Ctrl+P", "Command Palette"),
+            ("Ctrl+B", "Sidebar"),
+            ("F3", "Shaula"),
+            ("F1", "Trợ giúp"),
         ],
     }
 }
 
 pub(crate) fn keybar_hit(area: Rect, state: &AppState, x: u16, y: u16) -> Option<KeybarAction> {
     let keybar = shell_areas(area, state, state.workspace_open()).keybar;
-    if !keybar.contains((x, y).into()) {
+    let inner = keybar_inner_area(keybar);
+    if !inner.contains((x, y).into()) {
         return None;
     }
     let visible_count = if keybar.width < 96 {
@@ -1156,35 +2069,24 @@ pub(crate) fn keybar_hit(area: Rect, state: &AppState, x: u16, y: u16) -> Option
     };
     let chips = keybar_chips(state);
     let visible = chips.into_iter().take(visible_count).collect::<Vec<_>>();
-    let separator = if state.symbol_mode() == SymbolMode::Ascii {
-        "  |  "
-    } else {
-        "  ·  "
-    };
+    let separator = "   ";
     let widths = visible
         .iter()
-        .map(|(key, label)| format!("[{key}] {label}").cell_width())
+        .map(|(key, label)| format!("{key} {label}").cell_width())
         .collect::<Vec<_>>();
     let total = widths.iter().copied().sum::<u16>()
         + separator
             .cell_width()
             .saturating_mul(widths.len().saturating_sub(1) as u16);
     let centered = state.current_screen() == Screen::Welcome;
-    let mut left = keybar.x.saturating_add(if centered {
-        keybar.width.saturating_sub(total) / 2
+    let mut left = inner.x.saturating_add(if centered {
+        inner.width.saturating_sub(total) / 2
     } else {
         0
     });
     for (index, ((key, _), width)) in visible.iter().zip(widths).enumerate() {
         let right = left.saturating_add(width);
         if x >= left && x < right {
-            if state.current_screen() == Screen::Overview && index == 1 {
-                return Some(if x.saturating_sub(left) < right.saturating_sub(left) / 2 {
-                    KeybarAction::CreateWorkspace
-                } else {
-                    KeybarAction::OpenWorkspace
-                });
-            }
             return keybar_action(state.current_screen(), index, key);
         }
         left = right;
@@ -1233,16 +2135,10 @@ fn keybar_action(screen: Screen, index: usize, key: &str) -> Option<KeybarAction
             5 => KeybarAction::Shutdown,
             _ => return None,
         },
-        Screen::Overview => match index {
-            0 => KeybarAction::Import,
-            2 => KeybarAction::Companion,
-            3 => KeybarAction::Help,
-            4 => KeybarAction::Settings,
-            5 => KeybarAction::Shutdown,
-            _ => return None,
-        },
         _ => match key {
             "Tab" => KeybarAction::FocusNext,
+            "Ctrl+P" => KeybarAction::Palette,
+            "Ctrl+B" => KeybarAction::ToggleSidebar,
             "F3" => KeybarAction::Companion,
             "F1" => KeybarAction::Help,
             "F10" => KeybarAction::Settings,
@@ -1433,15 +2329,38 @@ mod tests {
                 .lines()
                 .nth(usize::from(keybar.y))
                 .unwrap_or_default();
-            assert_eq!(row.matches('[').count(), expected_chips);
+            assert!(
+                !row.contains('[') && !row.contains(']'),
+                "Keybar must stay bracket-free: {row}"
+            );
+            assert!(row.contains("Tab Đổi vùng Focus"));
+            assert!(row.contains("Ctrl+P Command Palette"));
+            match expected_chips {
+                3 => {
+                    assert!(!row.contains("Ctrl+B Sidebar"));
+                    assert!(!row.contains("F3 Shaula"));
+                }
+                4 => {
+                    assert!(row.contains("Ctrl+B Sidebar"));
+                    assert!(!row.contains("F3 Shaula"));
+                }
+                6 => {
+                    assert!(row.contains("Ctrl+B Sidebar"));
+                    assert!(row.contains("F3 Shaula"));
+                    assert!(row.contains("F1 Trợ giúp"));
+                }
+                _ => unreachable!(),
+            }
 
             let can_hit = |action| {
                 (keybar.x..keybar.right())
                     .any(|x| keybar_hit(area, &state, x, keybar.y) == Some(action))
             };
-            assert!(can_hit(KeybarAction::Import));
-            assert_eq!(can_hit(KeybarAction::Help), width >= 96);
-            assert_eq!(can_hit(KeybarAction::Settings), width >= 116);
+            assert!(can_hit(KeybarAction::FocusNext));
+            assert!(can_hit(KeybarAction::Palette));
+            assert_eq!(can_hit(KeybarAction::ToggleSidebar), width >= 96);
+            assert_eq!(can_hit(KeybarAction::Companion), width >= 116);
+            assert_eq!(can_hit(KeybarAction::Help), width >= 116);
         }
 
         let mut welcome = AppState::default();
@@ -1459,10 +2378,9 @@ mod tests {
             .nth(usize::from(keybar.y))
             .unwrap_or_default()
             .to_owned();
-        assert!(row.contains("[C] Tạo"));
-        assert!(row.contains("[O] Mở"));
-        assert!(row.contains("[F1] Trợ giúp"));
-        assert!(!row.contains("[Enter]"));
+        assert!(row.contains("C Tạo   O Mở   F1 Trợ giúp"), "row: {row}");
+        assert!(!row.contains('[') && !row.contains(']'));
+        assert!(!row.contains("Enter"));
     }
 
     #[test]
@@ -1504,7 +2422,7 @@ mod tests {
             area,
             &state,
             main.x + 2,
-            main.y + 2
+            main.y + 6
         ));
         assert!(!super::overview_import_hit(
             area,
@@ -1515,23 +2433,23 @@ mod tests {
     }
 
     #[test]
-    fn tc24_workspace_header_exposes_create_and_open_switcher_hitboxes() {
+    fn tc24_workspace_header_exposes_switcher_and_settings_hitboxes() {
         let area = Rect::new(0, 0, 120, 40);
         let mut state = AppState::default();
         state.set_workspace_open(true);
         state.navigate_to(Screen::Overview);
         state.set_terminal_size(120, 40);
         let header = shell_areas(area, &state, true).header;
-        let create = (header.x..header.right()).find(|x| {
-            super::workspace_header_hit(area, &state, *x, header.y)
-                == Some(super::WorkspaceHeaderAction::Create)
+        let switcher = (header.x..header.right()).find(|x| {
+            super::workspace_header_hit(area, &state, None, *x, header.y)
+                == Some(super::WorkspaceHeaderAction::OpenSwitcher)
         });
-        let open = (header.x..header.right()).find(|x| {
-            super::workspace_header_hit(area, &state, *x, header.y)
-                == Some(super::WorkspaceHeaderAction::Open)
+        let settings = (header.x..header.right()).find(|x| {
+            super::workspace_header_hit(area, &state, None, *x, header.y)
+                == Some(super::WorkspaceHeaderAction::OpenSettings)
         });
-        assert!(create.is_some());
-        assert!(open.is_some());
+        assert!(switcher.is_some());
+        assert!(settings.is_some());
     }
 
     #[test]
@@ -2048,6 +2966,36 @@ mod tests {
         render_hybrid(&mut buf, area, &state, None, &[], Some(&body_loaded));
         assert_no_unicode_ui("Overview loaded", &text(&buf, area));
 
+        // Also verify expanded Volume Hero chapter list + search bar in SymbolMode::Ascii (TP-B02).
+        state.navigate_to(Screen::VolumesAndChapters);
+        imports.set_screen(Screen::VolumesAndChapters);
+        let lib_shell = shell_areas(area, &state, true);
+        let lib_frame = imports
+            .shell_browser_frame(lib_shell.main)
+            .expect("Library Volume Hero frame must render in tc24_b11");
+        let mut lib_buf = Buffer::empty(area);
+        render_hybrid_with_main(
+            &mut lib_buf,
+            area,
+            &state,
+            None,
+            &[],
+            |b, main_area, tokens, symbols, no_color| {
+                lib_frame.render_in_shell(
+                    b,
+                    main_area,
+                    &state,
+                    tokens,
+                    symbols,
+                    no_color,
+                    lib_shell.sidebar.width >= 24,
+                );
+            },
+        );
+        let lib_text = text(&lib_buf, area);
+        assert!(lib_text.contains("Tim chuong") || lib_text.contains("Tìm chương... (/)"));
+        assert_no_unicode_ui("Library Hero expanded", &lib_text);
+
         let (tx, rx) = mpsc::channel();
         let mut pending_form = WorkspaceForm::new(Some(Arc::new(PendingWorkspaceCommands(
             Mutex::new(Some(rx)),
@@ -2135,8 +3083,10 @@ mod tests {
         );
         let viewer_text = text(&viewer_buf, area);
         assert!(
-            viewer_text.contains("Sân khấu ảnh nguyên tác"),
-            "Viewer stage must actually render in tc24_b11:\n{viewer_text}"
+            viewer_text.contains("Hình ảnh | Tap 1")
+                && viewer_text.contains("< Truoc   1/1   Sau >")
+                && viewer_text.contains("Mở thư mục (O)"),
+            "Quiet Image Viewer stage must actually render in tc24_b11:\n{viewer_text}"
         );
         assert_no_unicode_ui("Quiet Image Viewer", &viewer_text);
     }
@@ -2247,6 +3197,7 @@ mod tests {
         let reports = crate::rendering::ReportContext {
             diagnostics: Some(&snapshot),
             stats: Some(&stats),
+            sidebar: None,
         };
 
         let area = Rect::new(0, 0, 120, 40);
@@ -2269,7 +3220,7 @@ mod tests {
         assert!(diag_out.contains("Ảnh nguồn: 5"));
         assert!(diag_out.contains("Đang phát triển (Phase 03-04"));
         assert!(diag_out.contains("tui.config_failed"));
-        assert!(diag_out.contains("▲ 1 (Ctrl+D)"));
+        assert!(diag_out.contains("▲ 1   Thông báo"));
 
         // Verify filter hit-testing on Diagnostics.
         let main = shell_areas(area, &state, true).main;
@@ -2514,6 +3465,170 @@ mod tests {
             !rbuf[(ex, ey)]
                 .modifier
                 .contains(ratatui::style::Modifier::REVERSED)
+        );
+    }
+
+    #[test]
+    fn visual_parity_seven_checklist_items_across_sizes_and_themes() {
+        use crate::rendering::{
+            SidebarCatalog, SidebarChapterItem, SidebarVolumeItem, render_hybrid_with_reports,
+        };
+        use crate::theme::ThemeTokens;
+        use nt_application::volume_import::VolumeId;
+
+        // 1. Welcome: dimmed header without Cài đặt, Companion directly under header, 36ch vertical menu, centered keybar without duplicate in body.
+        for (w, h) in [(80, 24), (100, 30), (120, 40), (160, 45)] {
+            let area = Rect::new(0, 0, w, h);
+            let mut state = AppState::default();
+            state.set_terminal_size(w, h);
+            let recent = vec![PathBuf::from("D:/novels/ws1")];
+            let mut buf = Buffer::empty(area);
+            let areas = render_hybrid(&mut buf, area, &state, None, &recent, None);
+            let out = text(&buf, area);
+            let header_row = out.lines().nth(usize::from(areas.header.y)).unwrap();
+            assert!(header_row.contains("Novel Translate"));
+            assert!(header_row.contains("[Chưa mở workspace]"));
+            assert!(!header_row.contains("Cài đặt"));
+            assert_eq!(header_row.contains("v0.1.0"), w >= 96);
+            assert_eq!(areas.companion.y, areas.header.bottom());
+            let comp_row = out.lines().nth(usize::from(areas.companion.y)).unwrap();
+            assert!(comp_row.contains("✦ Shaula") && comp_row.contains("[F3]"));
+            assert!(!comp_row.contains("· Sẵn sàng · Compact"));
+            assert!(out.contains("◆ Tiếp tục hành trình"));
+            assert!(out.contains("◇ Tạo workspace mới"));
+            assert!(out.contains("◇ Mở workspace"));
+            assert_eq!(out.matches("O Mở").count(), 1, "Keybar only:\n{out}");
+        }
+
+        // 2 & 3 & 6 & 7: Workspace header, cutout Topbar without │, bg Companion with surface & accent border,
+        // contextual bg Sidebar with divider │ + expandable volume tree, left/right Status Bar, centered Coming Soon + back hit.
+        let area = Rect::new(0, 0, 120, 40);
+        let mut state = AppState::default();
+        state.set_workspace_open(true);
+        state.set_terminal_size(120, 40);
+        state.navigate_to(Screen::JapaneseVietnameseEditor);
+        let tokens = ThemeTokens::for_theme(ThemeId::StarlightLibrary);
+        let vol_id = VolumeId::parse("00000000000000000000000000000001").unwrap();
+        let vol2_id = VolumeId::parse("00000000000000000000000000000002").unwrap();
+        let sidebar_catalog = SidebarCatalog {
+            volumes: vec![
+                SidebarVolumeItem {
+                    volume_id: vol_id.clone(),
+                    title: "Tap 01".to_owned(),
+                    active: true,
+                    expanded: true,
+                    chapter_count: Some(2),
+                    chapters: vec![
+                        SidebarChapterItem {
+                            entry_index: 0,
+                            title: "Chuong 1".to_owned(),
+                            issues: 0,
+                            selected: true,
+                        },
+                        SidebarChapterItem {
+                            entry_index: 1,
+                            title: "Chuong 2".to_owned(),
+                            issues: 1,
+                            selected: false,
+                        },
+                    ],
+                },
+                SidebarVolumeItem {
+                    volume_id: vol2_id.clone(),
+                    title: "Tap 02".to_owned(),
+                    active: false,
+                    expanded: false,
+                    chapter_count: None,
+                    chapters: Vec::new(),
+                },
+            ],
+        };
+        let reports = crate::rendering::ReportContext {
+            diagnostics: None,
+            stats: None,
+            sidebar: Some(&sidebar_catalog),
+        };
+        let mut buf = Buffer::empty(area);
+        let areas = render_hybrid_with_reports(&mut buf, area, &state, None, &[], None, reports);
+        let out = text(&buf, area);
+        let topbar_row = out.lines().nth(usize::from(areas.topbar.y)).unwrap();
+        assert!(!topbar_row.contains('│'));
+        assert!(topbar_row.contains("2:Dịch thuật"));
+        let (tx, ty) = find_text_in_buffer(&buf, areas.topbar, "2:Dịch thuật").unwrap();
+        assert_eq!(buf[(tx, ty)].bg, tokens.color(tokens.bg, false));
+        assert_eq!(
+            buf[(areas.companion.x + 2, areas.companion.y)].fg,
+            tokens.color(tokens.accent_primary, false)
+        );
+        assert_eq!(
+            buf[(areas.companion.x + 4, areas.companion.y)].bg,
+            tokens.color(tokens.surface, false)
+        );
+        assert_eq!(
+            buf[(areas.sidebar.x + 1, areas.sidebar.y + 1)].bg,
+            tokens.color(tokens.bg, false)
+        );
+        assert_eq!(
+            buf[(areas.sidebar.right() - 1, areas.sidebar.y)].symbol(),
+            "│"
+        );
+        assert!(out.contains("Editor Nhật–Việt"));
+        assert!(out.contains("‹ Về Thư viện (Esc)"));
+        let (bx, by) = find_text_in_buffer(&buf, areas.main, "‹ Về Thư viện (Esc)").unwrap();
+        assert!(super::coming_soon_back_hit(area, &state, bx, by));
+        let status_row = out.lines().nth(usize::from(areas.status.y)).unwrap();
+        assert!(status_row.contains("✦ No Workspace") && status_row.contains("▲ 0   Thông báo"));
+        assert_eq!(
+            buf[(areas.status.x + 2, areas.status.y)].bg,
+            tokens.color(tokens.bg, false)
+        );
+
+        // Library sidebar volume/chapter clicks route real SidebarAction variants.
+        state.navigate_to(Screen::Overview);
+        let mut lib_buf = Buffer::empty(area);
+        let lib_areas =
+            render_hybrid_with_reports(&mut lib_buf, area, &state, None, &[], None, reports);
+        let (vx, vy) = find_text_in_buffer(&lib_buf, lib_areas.sidebar, "Tap 01").unwrap();
+        assert_eq!(
+            super::sidebar_hit(area, &state, reports, vx, vy),
+            Some(super::SidebarAction::ToggleVolumeExpand(vol_id.clone()))
+        );
+        let (v2x, v2y) = find_text_in_buffer(&lib_buf, lib_areas.sidebar, "Tap 02").unwrap();
+        assert_eq!(
+            super::sidebar_hit(area, &state, reports, v2x, v2y),
+            Some(super::SidebarAction::SelectVolume(vol2_id))
+        );
+        let (cx, cy) = find_text_in_buffer(&lib_buf, lib_areas.sidebar, "Chuong 2").unwrap();
+        assert_eq!(
+            super::sidebar_hit(area, &state, reports, cx, cy),
+            Some(super::SidebarAction::SelectChapter(vol_id, 1))
+        );
+
+        // TP-B02: Empty workspace still highlights Sidebar keyboard focus on "Chưa có tập nào" when pressing Down.
+        let mut empty_ws = AppState::default();
+        empty_ws.set_workspace_open(true);
+        empty_ws.set_terminal_size(120, 40);
+        empty_ws.navigate_to(Screen::Overview);
+        empty_ws.set_shell_focus(crate::state::ShellFocus::Sidebar);
+        empty_ws.move_group_selection(true);
+        assert_eq!(empty_ws.selected_screen(), Screen::VolumesAndChapters);
+        let mut empty_buf = Buffer::empty(area);
+        let empty_areas = render_hybrid(&mut empty_buf, area, &empty_ws, None, &[], None);
+        let (ex, ey) =
+            find_text_in_buffer(&empty_buf, empty_areas.sidebar, "Chưa có tập nào").unwrap();
+        assert_eq!(
+            empty_buf[(ex, ey)].bg,
+            tokens.color(tokens.selection_bg, false)
+        );
+        assert_eq!(
+            super::sidebar_hit(
+                area,
+                &empty_ws,
+                crate::rendering::ReportContext::default(),
+                ex,
+                ey
+            ),
+            Some(super::SidebarAction::Navigate(Screen::VolumesAndChapters))
         );
     }
 }

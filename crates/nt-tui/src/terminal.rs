@@ -427,9 +427,11 @@ fn run_shell_loop<D: TerminalDriver>(
                 welcome_artwork.sync(target, imports.cover_controller_mut().cell_pixel_size())
             };
             let report_stats = imports.report_stats();
+            let sidebar_catalog = workspace_open.then(|| imports.sidebar_catalog());
             let reports = crate::rendering::ReportContext {
                 diagnostics: Some(&diagnostic_snapshot),
                 stats: Some(&report_stats),
+                sidebar: sidebar_catalog.as_ref(),
             };
             let browser_frame = if imports_visible && imports.is_browser_screen() {
                 imports.shell_browser_frame(shell.main)
@@ -770,18 +772,134 @@ fn run_shell_loop<D: TerminalDriver>(
                         if let Some(action) = crate::rendering::workspace_header_hit(
                             area,
                             &state,
+                            Some(&workspace),
                             mouse.column,
                             mouse.row,
                         ) {
-                            state.open_workspace_form();
                             match action {
-                                crate::rendering::WorkspaceHeaderAction::Create => {
-                                    workspace_form.start_create();
-                                }
-                                crate::rendering::WorkspaceHeaderAction::Open => {
+                                crate::rendering::WorkspaceHeaderAction::OpenSwitcher => {
+                                    state.open_workspace_form();
                                     workspace_form.start_open();
                                 }
+                                crate::rendering::WorkspaceHeaderAction::OpenSettings => {
+                                    if state.current_screen()
+                                        == crate::navigation::Screen::SettingsReportsAndHelp
+                                    {
+                                        state.close_settings();
+                                    } else {
+                                        state.open_settings();
+                                    }
+                                }
                             }
+                            redraw_needed = true;
+                            continue;
+                        }
+                        if crate::rendering::companion_toggle_hit(
+                            area,
+                            &state,
+                            mouse.column,
+                            mouse.row,
+                        ) {
+                            state.cycle_companion_mode();
+                            sync_preferences(&state, &mut preferences, &diagnostics);
+                            redraw_needed = true;
+                            continue;
+                        }
+                        if let Some(group) =
+                            crate::rendering::topbar_hit(area, &state, mouse.column, mouse.row)
+                        {
+                            state.select_group(group);
+                            redraw_needed = true;
+                            continue;
+                        }
+                        if let Some(action) = crate::rendering::sidebar_hit(
+                            area,
+                            &state,
+                            reports,
+                            mouse.column,
+                            mouse.row,
+                        ) {
+                            match action {
+                                crate::rendering::SidebarAction::ToggleCollapse => {
+                                    state.toggle_sidebar();
+                                }
+                                crate::rendering::SidebarAction::Navigate(target) => {
+                                    state.navigate_to(target);
+                                    workspace_form.route_left();
+                                }
+                                crate::rendering::SidebarAction::ManageWorkspace => {
+                                    state.open_workspace_form();
+                                    workspace_form.start_open();
+                                }
+                                crate::rendering::SidebarAction::SelectVolume(vol_id) => {
+                                    imports.select_volume_from_sidebar(vol_id, false);
+                                    if !matches!(
+                                        state.current_screen(),
+                                        crate::navigation::Screen::Overview
+                                            | crate::navigation::Screen::VolumesAndChapters
+                                    ) {
+                                        state.navigate_to(
+                                            crate::navigation::Screen::VolumesAndChapters,
+                                        );
+                                    }
+                                    workspace_form.route_left();
+                                }
+                                crate::rendering::SidebarAction::ToggleVolumeExpand(vol_id) => {
+                                    imports.select_volume_from_sidebar(vol_id, true);
+                                    if !matches!(
+                                        state.current_screen(),
+                                        crate::navigation::Screen::Overview
+                                            | crate::navigation::Screen::VolumesAndChapters
+                                    ) {
+                                        state.navigate_to(
+                                            crate::navigation::Screen::VolumesAndChapters,
+                                        );
+                                    }
+                                    workspace_form.route_left();
+                                }
+                                crate::rendering::SidebarAction::SelectChapter(
+                                    vol_id,
+                                    entry_idx,
+                                ) => {
+                                    imports.select_chapter_from_sidebar(vol_id, entry_idx);
+                                    state
+                                        .navigate_to(crate::navigation::Screen::VolumesAndChapters);
+                                    workspace_form.route_left();
+                                }
+                            }
+                            redraw_needed = true;
+                            continue;
+                        }
+                        if let Some(hit) = crate::rendering::status_hit(
+                            shell.status,
+                            &state,
+                            Some(&workspace),
+                            reports,
+                            mouse.column,
+                            mouse.row,
+                        ) {
+                            match hit {
+                                crate::rendering::StatusHit::Tasks => {
+                                    state.navigate_to(crate::navigation::Screen::Tasks);
+                                }
+                                crate::rendering::StatusHit::Diagnostics => {
+                                    state.navigate_to(crate::navigation::Screen::Diagnostics);
+                                }
+                            }
+                            redraw_needed = true;
+                            continue;
+                        }
+                        if crate::rendering::coming_soon_back_hit(
+                            area,
+                            &state,
+                            mouse.column,
+                            mouse.row,
+                        ) {
+                            state.navigate_to(if state.workspace_open() {
+                                crate::navigation::Screen::VolumesAndChapters
+                            } else {
+                                crate::navigation::Screen::Welcome
+                            });
                             redraw_needed = true;
                             continue;
                         }
@@ -901,47 +1019,13 @@ fn run_shell_loop<D: TerminalDriver>(
                             crate::navigation::Screen::Help
                                 if shell.main.contains((mouse.column, mouse.row).into()) =>
                             {
-                                state.set_help_search_focused(mouse.row == shell.main.y + 1);
+                                state.set_help_search_focused(
+                                    crate::rendering::help_screen_search_hit(shell.main, mouse.row),
+                                );
                                 redraw_needed = true;
                             }
                             screen => {
-                                if let Some(group) = crate::rendering::topbar_hit(
-                                    area,
-                                    &state,
-                                    mouse.column,
-                                    mouse.row,
-                                ) {
-                                    state.select_group(group);
-                                    redraw_needed = true;
-                                } else if let Some(screen) = crate::rendering::sidebar_hit(
-                                    area,
-                                    &state,
-                                    mouse.column,
-                                    mouse.row,
-                                ) {
-                                    state.navigate_to(screen);
-                                    workspace_form.route_left();
-                                    redraw_needed = true;
-                                } else if let Some(hit) = crate::rendering::status_hit(
-                                    shell.status,
-                                    &state,
-                                    Some(&workspace),
-                                    reports,
-                                    mouse.column,
-                                    mouse.row,
-                                ) {
-                                    match hit {
-                                        crate::rendering::StatusHit::Tasks => {
-                                            state.navigate_to(crate::navigation::Screen::Tasks);
-                                        }
-                                        crate::rendering::StatusHit::Diagnostics => {
-                                            state.navigate_to(
-                                                crate::navigation::Screen::Diagnostics,
-                                            );
-                                        }
-                                    }
-                                    redraw_needed = true;
-                                } else if matches!(
+                                if matches!(
                                     screen,
                                     crate::navigation::Screen::Overview
                                         | crate::navigation::Screen::VolumesAndChapters
@@ -1204,10 +1288,6 @@ fn route_keybar_action(
                 state.open_settings();
             }
         }
-        KeybarAction::Import => {
-            imports.open_picker();
-            state.set_shell_focus(ShellFocus::Main);
-        }
         KeybarAction::More => {
             imports.handle_event(&Event::Key(KeyEvent::new(
                 KeyCode::F(2),
@@ -1228,6 +1308,8 @@ fn route_keybar_action(
                 state.cycle_shell_focus(false, terminal_width);
             }
         }
+        KeybarAction::Palette => state.open_command_palette(),
+        KeybarAction::ToggleSidebar => state.toggle_sidebar(),
         KeybarAction::Back => match state.current_screen() {
             Screen::WorkspaceForm => {
                 let active_before = workspace_form.is_active_form();
@@ -3050,7 +3132,7 @@ mod tests {
         assert!(frames[0].contains("72×20 quá nhỏ"));
         assert!(frames[1].contains("72×20 quá nhỏ"));
         assert!(frames[2].contains("Tạo workspace mới"));
-        assert!(frames[3].contains("[Tab] Điều khiển"));
+        assert!(frames[3].contains("Tab Điều khiển"));
     }
 
     #[test]
@@ -3061,17 +3143,17 @@ mod tests {
             .with_size(120, 24)
             .with_events([
                 // Welcome actions are centered in the main panel; the second row opens Create.
-                mouse_click(40, 21),
+                mouse_click(50, 16),
                 Event::Mouse(MouseEvent {
                     kind: MouseEventKind::Down(MouseButton::Right),
-                    column: 40,
-                    row: 21,
+                    column: 50,
+                    row: 16,
                     modifiers: KeyModifiers::NONE,
                 }),
                 Event::Mouse(MouseEvent {
                     kind: MouseEventKind::Up(MouseButton::Left),
-                    column: 40,
-                    row: 21,
+                    column: 50,
+                    row: 16,
                     modifiers: KeyModifiers::NONE,
                 }),
                 // An outside click leaves the active form alone.
@@ -3081,7 +3163,7 @@ mod tests {
                 mouse_click(5, 10),
                 key(KeyCode::Esc, KeyModifiers::NONE),
                 Event::Resize(79, 24),
-                mouse_click(40, 21),
+                mouse_click(50, 16),
                 Event::Resize(120, 24),
                 key(KeyCode::Char('c'), KeyModifiers::CONTROL),
             ]);
@@ -3758,7 +3840,7 @@ mod tests {
                 Some(key(KeyCode::Enter, KeyModifiers::NONE)),
                 None,
                 Some(mouse_click(5, 39)),
-                Some(mouse_click(28, 5)),
+                Some(mouse_click(28, 6)),
                 None,
                 Some(key(KeyCode::Char('c'), KeyModifiers::CONTROL)),
             ],
@@ -3783,10 +3865,10 @@ mod tests {
         );
         let last = frames.last().unwrap();
         assert!(
-            last.contains("1 Thư viện")
+            last.contains("1:Thư viện")
                 && !last.contains("› Tập và chương")
-                && last.contains("┌Mục lục"),
-            "clicking [← Quay lại] in shell.main must leave Thao tác khác cleanly while keeping shell chrome:\n{last}"
+                && (last.contains("▾ Chương truyện") || last.contains("▸ Chương truyện")),
+            "clicking [‹ Quay lại] in shell.main must leave Thao tác khác cleanly while keeping shell chrome:\n{last}"
         );
     }
 
@@ -3879,7 +3961,7 @@ mod tests {
         );
         let last = frames.borrow().last().unwrap().clone();
         assert!(
-            last.contains("[1] Thư viện") || last.contains("Thư viện"),
+            last.contains("1:Thư viện") || last.contains("Thư viện"),
             "leaving BookBrowser must restore visible shell topbar/sidebar:\n{last}"
         );
     }
@@ -3926,12 +4008,12 @@ mod tests {
         );
         let frames = frames.borrow();
         assert!(
-            frames.iter().all(|frame| frame.contains("1 Thư viện")),
+            frames.iter().all(|frame| frame.contains("1:Thư viện")),
             "shell-hosted BookBrowser must keep Hybrid Topbar visible before and after Esc/click"
         );
         let last = frames.last().unwrap();
         assert!(
-            last.contains("Thao tác khác") && last.contains("1 Thư viện"),
+            last.contains("Thao tác khác") && last.contains("1:Thư viện"),
             "clicking shell.main after Esc must focus Main immediately so F2 opens Thao tác khác inside shell:\n{last}"
         );
     }
@@ -4169,8 +4251,8 @@ mod tests {
             vec![
                 None,
                 Some(key(KeyCode::Char('b'), KeyModifiers::CONTROL)),
-                // Click Volume Switcher pill "Tap 02" on row y=3 (header=0, topbar=1, companion=2, pills=3)
-                Some(mouse_click(11, 3)),
+                // Click Volume Switcher pill "Tap 02" on row y=4 (header=0, topbar=1, companion=2, pad=3, pills=4)
+                Some(mouse_click(14, 4)),
                 None,
                 None,
                 None,
@@ -4207,7 +4289,7 @@ mod tests {
         let frames = frames.borrow();
         // Overview Hero keeps Topbar + Companion + Keybar visible and shows Tap 01/02 switcher pills.
         assert!(
-            frames.iter().any(|f| f.contains("1 Thư viện")
+            frames.iter().any(|f| f.contains("1:Thư viện")
                 && f.contains("Tap 01")
                 && f.contains("Tap 02")
                 && f.contains("Đang phát triển (Phase 03–04)")),
@@ -4221,8 +4303,8 @@ mod tests {
         );
         // Chapter search guard kept '2' and 'c' inside Tìm chương without hijacking Topbar or Workspace Create.
         assert!(
-            frames.iter().any(|f| f.contains("Tìm chương (/): 2c")
-                && f.contains("1 Thư viện")
+            frames.iter().any(|f| f.contains("Tìm: 2c_")
+                && f.contains("1:Thư viện")
                 && !f.contains("Tạo workspace")),
             "chapter search '/' + '2c' must stay guarded inside Overview Volume Hero"
         );
@@ -4230,21 +4312,22 @@ mod tests {
         assert!(
             frames
                 .iter()
-                .any(|f| f.contains("Thao tác khác") && f.contains("Shaula")),
+                .any(|f| f.contains("Thao tác khác") && f.contains("✦ Shaula")),
             "F2 on Overview Hero must keep Companion bar intact"
         );
         // F11 Focus Mode hides Companion bar in one frame, and second F11 restores it.
         assert!(
             frames
                 .iter()
-                .any(|f| !f.contains("Shaula · Đang chờ") && f.contains("Mo dau Tap 02")),
+                .any(|f| !f.contains("✦ Shaula") && f.contains("Mo dau Tap 02")),
             "F11 Focus Mode must hide Companion bar while keeping Volume Hero"
         );
         let last = frames.last().unwrap();
         assert!(
-            last.contains("1 Thư viện")
-                && last.contains("Shaula · Đang chờ")
-                && last.contains("F3] Shaula"),
+            last.contains("1:Thư viện")
+                && last.contains("✦ Shaula")
+                && last.contains("[F3]")
+                && last.contains("Ctrl+B Sidebar"),
             "second F11 must restore full Hybrid shell chrome:\n{last}"
         );
     }
@@ -4357,7 +4440,7 @@ mod tests {
             frames.iter().any(|f| f.contains("Hình ảnh · Tap 01")
                 && f.contains("1/2")
                 && f.contains("Đối khớp images/edit/: Đang phát triển (Phase 07)")
-                && f.contains("[O Mở thư mục]")
+                && f.contains("Mở thư mục (O)")
                 && !f.contains("Tổng quan")),
             "Quiet Image Viewer must render .image-browser layout and auto-hide Sidebar"
         );
@@ -4375,7 +4458,7 @@ mod tests {
         );
         let last = frames.last().unwrap();
         assert!(
-            last.contains("Hình ảnh · Tap 01") && last.contains("4 Xuất bản"),
+            last.contains("Hình ảnh · Tap 01") && last.contains("4:Xuất bản"),
             "Switching to group 4 must land on ImagesAndExport and auto-open Quiet Image Viewer:\n{last}"
         );
     }
@@ -4403,10 +4486,10 @@ mod tests {
             40,
             vec![
                 None,
-                // Click second image entry "scene1.png" on left pane (y = header(1)+topbar(1)+companion(1)+4 = 7, x = 4)
-                Some(mouse_click(4, 7)),
-                // Click [Xuất EPUB ›] button on viewer header row (y = 3, right-aligned near x=108..119)
-                Some(mouse_click(110, 3)),
+                // Click second image entry "scene1.png" on left pane (container_x=10, list_y=6, row 1 = y=8)
+                Some(mouse_click(14, 8)),
+                // Click "Xuất EPUB ›" button on viewer header row (y = 4, right-aligned x=99..110)
+                Some(mouse_click(102, 4)),
                 Some(key(KeyCode::Char('c'), KeyModifiers::CONTROL)),
             ],
         );
@@ -4437,8 +4520,8 @@ mod tests {
         );
         let last = frames.last().unwrap();
         assert!(
-            last.contains("Export sẽ được triển khai") && last.contains("4 Xuất bản"),
-            "clicking [Xuất EPUB ›] must navigate to Screen::Export and restore chrome:\n{last}"
+            last.contains("Export sẽ được triển khai") && last.contains("4:Xuất bản"),
+            "clicking Xuất EPUB › must navigate to Screen::Export and restore chrome:\n{last}"
         );
     }
 
@@ -4481,7 +4564,7 @@ mod tests {
                     no_color,
                     sidebar_full,
                 );
-                // Cover box top border is rendered 2 rows below main_area.y (row 0=pills, row 1=divider, row 2=border) -> inner top is main_area.y + 3.
+                // Borderless Volume Cover starts at main_area.y + 3 (row 1=top_pad, row 2=pills, gap, row 3=hero top).
                 cover_vp_from_render = Some(main_area.y + 3);
             },
         );
@@ -4490,19 +4573,13 @@ mod tests {
             rendered.contains("Tap 01") && rendered.contains("Tap 02"),
             "Volume Switcher pills must render at 80x24:\n{rendered}"
         );
-        let line_with_border = rendered.lines().nth(usize::from(shell.main.y + 2)).unwrap();
-        assert!(
-            line_with_border.starts_with('┌'),
-            "Cover box border must start at y = main_area.y + 2 below Volume Switcher, got row:\n{line_with_border}\nfull:\n{rendered}"
-        );
-
         let computed_vp = imports
             .browser_image_viewport_in_shell(shell.main, sidebar_full)
             .expect("browser_image_viewport_in_shell must exist when 2 volumes loaded");
         assert_eq!(
             computed_vp.y(),
             cover_vp_from_render.unwrap(),
-            "Sixel cover viewport y must align exactly inside rendered cover_box below Volume Switcher"
+            "Sixel cover viewport y must align exactly with borderless cover box below Volume Switcher"
         );
         // Verify scroll_wheel_in_shell does not panic and aligns hit coordinates with switcher present.
         assert!(
@@ -4531,13 +4608,13 @@ mod tests {
             seed_loaded_workspace_loop(ws, Some(vols), None, crate::navigation::Screen::Overview);
         state.set_terminal_size(100, 30);
         // No Ctrl+B pressed: 100x30 shows 5ch icon rail, so Volume Switcher pills MUST be visible.
-        // Sidebar occupies x=0..5 -> main_area.x = 5 -> " Tap 01 " at x=5..13, gap x=13, " Tap 02 " at x=14..22 on y=3.
+        // Sidebar occupies x=0..5 -> main_area.x = 5 -> page_x=7 -> " Tap 01 " at x=7..15, " Tap 02 " at x=16..24 on y=4.
         let driver = HybridTestDriver::new(
             100,
             30,
             vec![
                 None,
-                Some(mouse_click(16, 3)),
+                Some(mouse_click(18, 4)),
                 None,
                 None,
                 None,
@@ -4561,14 +4638,17 @@ mod tests {
         );
         let frames = frames.borrow();
         assert!(
-            frames
-                .iter()
-                .any(|f| f.contains("Tap 01") && f.contains("Tap 02") && f.contains("◆2")),
+            frames.iter().any(|f| f.contains("Tap 01")
+                && f.contains("Tap 02")
+                && f.contains("◆")
+                && f.contains("TQ")),
             "100x30 Compact rail must display Volume Switcher pills alongside 5ch rail"
         );
         let last = frames.last().unwrap();
         assert!(
-            last.contains("Mo dau Tap 02"),
+            last.contains("ws1 / Tap 02")
+                && last.contains("Tap 02")
+                && last.contains("▸ Chương truyện (2)"),
             "Clicking Tap 02 on Compact 100x30 switcher must switch active volume:\n{last}"
         );
     }
@@ -4643,15 +4723,49 @@ mod tests {
         );
         let last_120 = frames_120.borrow().last().unwrap().clone();
         assert!(
-            last_120.contains("┌Mục lục")
-                && last_120.contains("┌Chuong 1")
-                && last_120.contains("› Đọc chương"),
-            "At 120x40 (shell.main=96ch >= 84), two-pane Hero must show left Mục lục and right Chuong 1 detail:\n{last_120}"
+            last_120.contains("▸ Chương truyện (2)")
+                && last_120.contains("Đọc nguyên tác ▸")
+                && last_120.contains("Thao tác khác [F2]")
+                && !last_120.contains("┌Mục lục"),
+            "At 120x40 Overview, quiet Volume Hero must keep chapters collapsed cleanly without heavy ┌Mục lục boxes:\n{last_120}"
         );
-        assert_eq!(
-            last_120.matches("┌Mục lục").count(),
-            1,
-            "120x40 Hero must NOT duplicate ┌Mục lục title across both panes:\n{last_120}"
+        // Switching to Library (VolumesAndChapters) expands .chapter-quiet cleanly with selected chapter footer.
+        let ws3 = Arc::new(HybridMockWorkspace {
+            picker_result: Mutex::new(None),
+            fail_bad: false,
+        });
+        let vols3 = Arc::new(RichHeroVolumes {
+            choose_calls: std::sync::atomic::AtomicUsize::new(0),
+        });
+        let (state3, workspace_form3, imports3) = seed_loaded_workspace_loop(
+            ws3,
+            Some(vols3),
+            None,
+            crate::navigation::Screen::VolumesAndChapters,
+        );
+        let driver3 = HybridTestDriver::new(
+            120,
+            40,
+            vec![None, Some(key(KeyCode::Char('c'), KeyModifiers::CONTROL))],
+        );
+        let frames_lib = driver3.frames.clone();
+        assert!(
+            run_shell_loop(
+                driver3,
+                state3,
+                workspace_form3,
+                imports3,
+                UiPreferences::default(),
+                DiagnosticStore::default(),
+            )
+            .is_ok()
+        );
+        let last_lib = frames_lib.borrow().last().unwrap().clone();
+        assert!(
+            last_lib.contains("▾ Chương truyện (2)")
+                && last_lib.contains("Chuong 1")
+                && last_lib.contains("Mở Chuong 1 ▸"),
+            "At 120x40 Library, quiet chapter list must default expanded and show selected chapter footer:\n{last_lib}"
         );
     }
 
@@ -4683,8 +4797,8 @@ mod tests {
         );
         let last_empty = frames_empty.borrow().last().unwrap().clone();
         assert!(
-            last_empty.contains("◆ Hình ảnh")
-                && last_empty.contains("◇ Export")
+            last_empty.contains("◆ Ảnh bìa & Minh họa")
+                && last_empty.contains("◇ Validation & Expor")
                 && last_empty.contains("Phase 07"),
             "Empty workspace on ImagesAndExport must keep Group 4 Sidebar visible:\n{last_empty}"
         );
@@ -4727,8 +4841,8 @@ mod tests {
         let last_populated = frames_populated.borrow().last().unwrap().clone();
         assert!(
             last_populated.contains("◇ Tổng quan")
-                && last_populated.contains("◆ Tập và chương")
-                && last_populated.contains("┌Mục lục"),
+                && last_populated.contains("▾ Tap 01")
+                && last_populated.contains("▾ Chương truyện (2)"),
             "Pressing Esc in ImagesAndExport viewer must navigate to VolumesAndChapters with Sidebar restored:\n{last_populated}"
         );
     }
@@ -4780,7 +4894,7 @@ mod tests {
             Some(key(KeyCode::Char('a'), KeyModifiers::NONE)),
             Some(key(KeyCode::Char('t'), KeyModifiers::NONE)),
             Some(key(KeyCode::Enter, KeyModifiers::NONE)),
-            Some(mouse_click(62, 7)),
+            Some(mouse_click(62, 8)),
             Some(key(KeyCode::Char('d'), KeyModifiers::CONTROL)),
             Some(key(KeyCode::F(1), KeyModifiers::NONE)),
             Some(key(KeyCode::Char('F'), KeyModifiers::SHIFT)),
@@ -4878,5 +4992,133 @@ mod tests {
             last.contains("Tap 01") && last.contains("Chuong 1"),
             "After resize round-trip and Command Palette return to Library, loaded EPUB volume must remain intact:\n{last}"
         );
+    }
+
+    #[test]
+    fn tp_b01_volume_hero_actions_wrap_and_remain_clickable_across_all_sizes() {
+        for (w, h) in [(80, 24), (100, 30), (120, 40), (160, 45)] {
+            let ws = Arc::new(HybridMockWorkspace {
+                picker_result: Mutex::new(None),
+                fail_bad: false,
+            });
+            let vols = Arc::new(RichHeroVolumes {
+                choose_calls: std::sync::atomic::AtomicUsize::new(0),
+            });
+            let (mut state, _, mut imports) = seed_loaded_workspace_loop(
+                ws,
+                Some(vols),
+                None,
+                crate::navigation::Screen::Overview,
+            );
+            state.set_terminal_size(w, h);
+            state.set_volume_hero_root(imports.is_hero_root());
+            let area = Rect::new(0, 0, w, h);
+            let shell = crate::rendering::shell_areas(area, &state, true);
+            let sidebar_full = shell.sidebar.width >= 24;
+            imports.set_shell_context(true, sidebar_full);
+            let frame = imports.shell_browser_frame(shell.main).expect("hero frame");
+            let mut buf = Buffer::empty(area);
+            crate::rendering::render_hybrid_with_main(
+                &mut buf,
+                area,
+                &state,
+                None,
+                &[],
+                |b, main_area, tokens, symbols, no_color| {
+                    frame.render_in_shell(
+                        b,
+                        main_area,
+                        &state,
+                        tokens,
+                        symbols,
+                        no_color,
+                        sidebar_full,
+                    );
+                },
+            );
+            let rendered = buffer_text(&buf, area);
+            for required in [
+                "Đọc nguyên tác ▸",
+                "Hình ảnh (2)",
+                "Cần xem lại",
+                "Thao tác khác [F2]",
+                "Nhập tập",
+            ] {
+                assert!(
+                    rendered.contains(required),
+                    "missing Hero action `{required}` at {w}x{h}:\n{rendered}"
+                );
+            }
+
+            if (w, h) == (80, 24) || (w, h) == (120, 40) {
+                let find_pos = |needle: &str| -> (u16, u16) {
+                    rendered
+                        .lines()
+                        .enumerate()
+                        .find_map(|(y, line)| {
+                            let main_slice: String =
+                                line.chars().skip(usize::from(shell.main.x)).collect();
+                            let byte = main_slice.find(needle)?;
+                            let col = shell.main.x + main_slice[..byte].chars().count() as u16;
+                            Some((col, y as u16))
+                        })
+                        .unwrap_or_else(|| panic!("missing `{needle}` inside main at {w}x{h}"))
+                };
+                let (more_x, more_y) = find_pos("Thao tác khác [F2]");
+                let (imp_x, imp_y) = find_pos("Nhập tập");
+                assert!(more_y >= shell.main.y && imp_y >= shell.main.y);
+
+                let ws_click = Arc::new(HybridMockWorkspace {
+                    picker_result: Mutex::new(None),
+                    fail_bad: false,
+                });
+                let vols_click = Arc::new(RichHeroVolumes {
+                    choose_calls: std::sync::atomic::AtomicUsize::new(0),
+                });
+                let (mut click_state, click_ws_form, click_imports) = seed_loaded_workspace_loop(
+                    ws_click,
+                    Some(vols_click.clone()),
+                    None,
+                    crate::navigation::Screen::Overview,
+                );
+                click_state.set_terminal_size(w, h);
+                let driver = HybridTestDriver::new(
+                    w,
+                    h,
+                    vec![
+                        None,
+                        Some(mouse_click(imp_x + 1, imp_y)),
+                        Some(mouse_click(more_x + 1, more_y)),
+                        Some(key(KeyCode::Char('c'), KeyModifiers::CONTROL)),
+                    ],
+                );
+                let click_frames = driver.frames.clone();
+                assert!(
+                    run_shell_loop(
+                        driver,
+                        click_state,
+                        click_ws_form,
+                        click_imports,
+                        UiPreferences::default(),
+                        DiagnosticStore::default(),
+                    )
+                    .is_ok()
+                );
+                assert_eq!(
+                    vols_click
+                        .choose_calls
+                        .load(std::sync::atomic::Ordering::SeqCst),
+                    1,
+                    "Clicking `Nhập tập` at ({imp_x},{imp_y}) on {w}x{h} must invoke choose picker"
+                );
+                assert!(
+                    click_frames
+                        .borrow()
+                        .iter()
+                        .any(|f| f.contains("‹ Quay lại")),
+                    "Clicking `Thao tác khác [F2]` at ({more_x},{more_y}) on {w}x{h} must open Thao tác khác"
+                );
+            }
+        }
     }
 }
