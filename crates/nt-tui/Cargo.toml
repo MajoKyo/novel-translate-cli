@@ -19,7 +19,7 @@ serde_json = { version = "=1.0.154", default-features = false, features = ["std"
 zune-jpeg = "=0.5.15"
 png = "=0.18.1"
 gif = { version = "=0.14.2", default-features = false, features = ["raii_no_panic", "std"] }
-image-webp = "=0.2.4"
+image-webp = "=0.2.5"
 resvg = { version = "=0.50.0", default-features = false }
 usvg = { version = "=0.50.0", default-features = false }
 roxmltree = "=0.21.2"
