@@ -113,6 +113,7 @@ pub struct EpubZip<R> {
 struct ContainerMetadata {
     entries: u64,
     archive_offset: u64,
+    comment_bytes: usize,
 }
 
 struct Zip64EndRecord {
@@ -320,6 +321,30 @@ impl<R: Read + Seek> EpubZip<R> {
 
     pub fn with_limits(mut reader: R, limits: ArchiveLimits) -> Result<Self, ArchiveError> {
         let preflight = inspect_container(&mut reader, &limits)?;
+        Self::from_preflight(reader, limits, preflight)
+    }
+
+    /// Reserve the extra raw comments retained by zip 9.7 before it builds
+    /// its index. None means the caller's working budget is too small.
+    /// Keep the returned byte count charged until the archive is dropped.
+    pub fn with_comment_budget(
+        mut reader: R,
+        available: usize,
+    ) -> Result<Option<(Self, usize)>, ArchiveError> {
+        let limits = ArchiveLimits::default();
+        let preflight = inspect_container(&mut reader, &limits)?;
+        let reserved = preflight.comment_bytes;
+        if reserved > available {
+            return Ok(None);
+        }
+        Self::from_preflight(reader, limits, preflight).map(|archive| Some((archive, reserved)))
+    }
+
+    fn from_preflight(
+        reader: R,
+        limits: ArchiveLimits,
+        preflight: ContainerMetadata,
+    ) -> Result<Self, ArchiveError> {
         let mut archive = ZipArchive::with_config(
             Config {
                 archive_offset: ArchiveOffset::Known(preflight.archive_offset),
@@ -802,8 +827,9 @@ fn inspect_container_at_start<R: Read + Seek>(
             .ok_or(ArchiveError::InvalidContainer(
                 "central directory range overflows",
             ))?;
-    inspect_central_directory(reader, directory_start, directory_end, entries)?;
+    let comment_bytes = inspect_central_directory(reader, directory_start, directory_end, entries)?;
     Ok(ContainerMetadata {
+        comment_bytes,
         entries,
         archive_offset,
     })
@@ -814,7 +840,10 @@ fn inspect_central_directory<R: Read + Seek>(
     directory_start: u64,
     directory_end: u64,
     expected_entries: u64,
-) -> Result<(), ArchiveError> {
+) -> Result<usize, ArchiveError> {
+    // A legacy or replaced comment can retain all original bytes. Count
+    // every comment, even when the decoder can reuse the UTF-8 string.
+    let mut retained = 0usize;
     let mut cursor = directory_start;
     for _ in 0..expected_entries {
         let remaining = directory_end
@@ -849,6 +878,12 @@ fn inspect_central_directory<R: Read + Seek>(
         let name_bytes = read_u16(&fixed, 28).unwrap_or(u16::MAX) as u64;
         let extra_bytes = read_u16(&fixed, 30).unwrap_or(u16::MAX) as u64;
         let comment_bytes = read_u16(&fixed, 32).unwrap_or(u16::MAX) as u64;
+        retained =
+            retained
+                .checked_add(comment_bytes as usize)
+                .ok_or(ArchiveError::InvalidContainer(
+                    "ZIP comment reservation overflows",
+                ))?;
         let record_bytes = (CENTRAL_DIRECTORY_FIXED_BYTES as u64)
             .checked_add(name_bytes)
             .and_then(|size| size.checked_add(extra_bytes))
@@ -870,7 +905,7 @@ fn inspect_central_directory<R: Read + Seek>(
 
     let remaining = directory_end - cursor;
     if remaining == 0 {
-        return Ok(());
+        return Ok(retained);
     }
     if remaining < 6 {
         return Err(ArchiveError::InvalidContainer(
@@ -895,7 +930,7 @@ fn inspect_central_directory<R: Read + Seek>(
             "central directory has an invalid trailing record",
         ));
     }
-    Ok(())
+    Ok(retained)
 }
 
 fn read_exact_container<R: Read>(

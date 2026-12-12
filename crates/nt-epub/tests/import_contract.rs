@@ -226,6 +226,37 @@ fn checks_entry_count_below_at_and_above_limit_before_reading_payloads() {
 }
 
 #[test]
+fn raw_comment_reservation_counts_all_entries_before_indexing() {
+    let mut bytes = make_zip(&[("a", b"ok"), ("b", b"ok")], CompressionMethod::Stored);
+    let mut eocd = bytes.len() - 22;
+    let directory_size = central_directory_size(&bytes) as usize;
+    let mut record = eocd - directory_size;
+    for comment in [&[0x82u8, 0x83][..], &[0x84u8][..]] {
+        let len = |offset| {
+            u16::from_le_bytes([bytes[record + offset], bytes[record + offset + 1]]) as usize
+        };
+        let end = record + 46 + len(28) + len(30);
+        bytes[record + 32..record + 34].copy_from_slice(&(comment.len() as u16).to_le_bytes());
+        bytes.splice(end..end, comment.iter().copied());
+        eocd += comment.len();
+        record = end + comment.len();
+    }
+    bytes[eocd + 12..eocd + 16].copy_from_slice(&((directory_size + 3) as u32).to_le_bytes());
+    assert!(
+        EpubZip::with_comment_budget(Cursor::new(&bytes), 2)
+            .unwrap()
+            .is_none()
+    );
+    for available in [3, 4] {
+        let (archive, charged) = EpubZip::with_comment_budget(Cursor::new(&bytes), available)
+            .unwrap()
+            .unwrap();
+        assert_eq!(charged, 3);
+        assert_eq!(archive.entries().len(), 2);
+    }
+}
+
+#[test]
 fn checks_central_directory_metadata_below_at_and_above_limit() {
     let bytes = make_zip(&[("OPS/chapter.xhtml", b"ok")], CompressionMethod::Stored);
     let actual = central_directory_size(&bytes);
