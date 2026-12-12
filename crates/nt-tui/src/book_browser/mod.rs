@@ -44,6 +44,13 @@ pub(crate) enum Reply {
     Edit(Result<BookView, BookError>),
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ImageSizeAction {
+    Cycle,
+    Grow,
+    Shrink,
+}
+
 pub(crate) enum Effect {
     None,
     Read(Request),
@@ -56,6 +63,7 @@ pub(crate) enum Effect {
     SelectVolume(VolumeId),
     GoLibrary,
     GoExport,
+    ImageSize(ImageSizeAction),
     Shutdown,
     Image(ImageSelection, ImageAction),
 }
@@ -155,6 +163,9 @@ pub(crate) enum Action {
     Select(usize),
     Activate(usize),
     ImageAction(ImageAction),
+    CycleImageSize,
+    GrowImageSize,
+    ShrinkImageSize,
 }
 
 #[derive(Default)]
@@ -181,6 +192,7 @@ pub(crate) struct Browser {
     overview_mode: bool,
     overview_chapters_expanded: bool,
     library_chapters_collapsed: bool,
+    image_size: crate::theme::ImageSizePreset,
     chapter_query: String,
     chapter_search_active: bool,
     pub volume_count: usize,
@@ -263,6 +275,10 @@ impl Browser {
 
     pub(crate) fn set_overview_mode(&mut self, overview: bool) {
         self.overview_mode = overview;
+    }
+
+    pub(crate) fn set_image_size(&mut self, size: crate::theme::ImageSizePreset) {
+        self.image_size = size;
     }
 
     pub(crate) fn chapters_expanded(&self) -> bool {
@@ -381,6 +397,7 @@ impl Browser {
             status,
             notice: self.status.clone(),
             title: self.title.clone(),
+            image_size: self.image_size,
         })
     }
 
@@ -395,15 +412,16 @@ impl Browser {
         sidebar_full: bool,
     ) -> Option<crate::cover_images::ViewportRect> {
         if self.viewer_frame().is_some() {
-            crate::image_viewer::shell_viewport(main_area)
+            crate::image_viewer::shell_viewport_with(main_area, self.image_size)
         } else {
-            render::shell_cover_viewport(
+            render::shell_cover_viewport_with(
                 main_area,
                 self.context().is_some(),
                 self.place.mode,
                 self.volumes.len(),
                 sidebar_full,
                 self.chapters_expanded(),
+                self.image_size,
             )
         }
     }
@@ -757,7 +775,16 @@ impl Browser {
             Action::SelectVolume(volume) => return Effect::SelectVolume(volume),
             Action::GoLibrary => return Effect::GoLibrary,
             Action::GoExport => return Effect::GoExport,
+            Action::CycleImageSize => return Effect::ImageSize(ImageSizeAction::Cycle),
+            Action::GrowImageSize => return Effect::ImageSize(ImageSizeAction::Grow),
+            Action::ShrinkImageSize => return Effect::ImageSize(ImageSizeAction::Shrink),
             Action::ToggleChapters => {
+                if self.chapter_search_active || !self.chapter_query.is_empty() {
+                    self.action(Action::ClearChapterSearch);
+                    self.overview_chapters_expanded = false;
+                    self.library_chapters_collapsed = true;
+                    return Effect::None;
+                }
                 if self.overview_mode {
                     self.overview_chapters_expanded = !self.overview_chapters_expanded;
                 } else {
@@ -766,6 +793,9 @@ impl Browser {
                 return Effect::None;
             }
             Action::ToggleChapterSearch => {
+                self.place.cover_focus = false;
+                self.overview_chapters_expanded = true;
+                self.library_chapters_collapsed = false;
                 self.chapter_search_active = !self.chapter_search_active;
                 if !self.chapter_search_active && !self.chapter_query.is_empty() {
                     // Keep existing filter until explicitly cleared.
@@ -801,6 +831,12 @@ impl Browser {
                 self.push(Mode::Entry(entry));
             }
             Action::Read(entry, offset) => {
+                self.chapter_search_active = false;
+                if self.in_shell && matches!(self.place.mode, Mode::Tree | Mode::Entry(_)) {
+                    self.place.cover_focus = false;
+                    self.place.tree = Some(entry);
+                    self.expanded.insert(entry);
+                }
                 self.push(Mode::Read(entry));
                 self.place.tree = Some(entry);
                 self.place.page = offset;

@@ -52,6 +52,67 @@ impl WorkspaceCommands for Commands {
     }
 }
 
+#[test]
+fn recent_pages_remove_only_the_chosen_entry_and_retry_missing_workspace() {
+    let mut h = Harness::new();
+    let mut prefs = crate::ui_prefs::UiPreferences::default();
+    for i in 0..5 {
+        prefs.remember_workspace(Path::new(&format!("D:/series-{i}")));
+    }
+    h.form.sync_history(&prefs);
+    h.form.start_open();
+    let mode = crate::theme::SymbolMode::Unicode;
+    assert!(h.form.field_click(5, 60, mode));
+    assert!(!h.form.field_click(8, 5, mode));
+    assert!(h.form.field_click(6, 59, mode));
+    assert_eq!(
+        h.form.forget.take().as_ref(),
+        prefs.recent_workspaces().get(3)
+    );
+    assert!(h.calls.try_recv().is_err());
+    assert!(h.form.field_click(6, 1, mode));
+    assert_eq!(
+        h.calls.recv_timeout(Duration::from_secs(3)).unwrap(),
+        (
+            WorkspaceOperation::Open,
+            prefs.recent_workspaces()[0].clone()
+        )
+    );
+    h.storage.send(WorkspaceError::NotFound).unwrap();
+    h.response();
+    assert!(matches!(
+        h.form.status,
+        FormStatus::Failed {
+            error: WorkspaceError::NotFound,
+            ..
+        }
+    ));
+    assert!(h.form.field_click(2, 1, mode));
+    h.key(KeyCode::Backspace);
+    assert!(matches!(h.form.status, FormStatus::Editing(_)));
+}
+#[test]
+fn local_title_and_pasted_path_are_separate() {
+    let mut h = Harness::new();
+    h.form.start_create();
+    h.key(KeyCode::Tab);
+    h.form.handle_event(&Event::Paste("D:/小説/Truyện".into()));
+    assert!(h.form.field_click(6, 0, crate::theme::SymbolMode::Unicode));
+    h.form.handle_event(&Event::Paste("Hành trình".into()));
+    h.key(KeyCode::Enter);
+    h.key(KeyCode::Enter);
+    assert_eq!(
+        h.calls.recv_timeout(Duration::from_secs(3)).unwrap(),
+        (WorkspaceOperation::Create, PathBuf::from("D:/小説/Truyện"))
+    );
+    assert_eq!(h.form.created_label(), Some("Hành trình"));
+    h.storage.send(WorkspaceError::DirectoryNotEmpty).unwrap();
+    h.response();
+    h.key(KeyCode::Esc);
+    h.form.start_open();
+    assert_eq!(h.form.created_label(), None);
+}
+
 struct Harness {
     form: WorkspaceForm,
     choose: mpsc::Sender<Result<Option<PathBuf>, FolderPickerError>>,

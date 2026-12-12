@@ -287,6 +287,27 @@ fn row(buffer: &Buffer, y: u16) -> String {
 }
 
 #[test]
+fn shell_chapter_click_and_enter_read_the_same_entry() {
+    for width in [80, 120, 174] {
+        let area = Rect::new(0, 0, width, 40);
+        let mut model = ready();
+        model.set_shell_context(true, false);
+        assert!(model.chapters_expanded());
+        model.key(key(KeyCode::Down), area);
+        let frame = model.frame(area);
+        let hit = (0..area.height).find_map(|y| {
+            (0..width).find_map(|x| {
+                frame
+                    .hit_in_shell(area, crate::theme::SymbolMode::Unicode, false, x, y)
+                    .filter(|a| matches!(a, Action::Read(BookEntryId(1), 0)) && y < area.height - 2)
+            })
+        });
+        assert!(hit.is_some(), "{width}");
+        model.key(key(KeyCode::Enter), area);
+        assert_eq!(model.place.mode, Mode::Read(BookEntryId(1)));
+    }
+}
+#[test]
 fn narrow_and_wide_tree_mouse_and_keyboard_open_the_same_second_chapter() {
     for width in [80, 120, 160] {
         let area = Rect::new(0, 0, width, 24);

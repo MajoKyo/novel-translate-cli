@@ -314,7 +314,7 @@ impl SixelRaster {
 }
 
 fn decode_emitted_sixel(bytes: &[u8]) -> DecodedSixel {
-    let prefix = b"\x1bPq\"1;1;";
+    let prefix = b"\x1bP0;1q\"1;1;";
     assert!(bytes.starts_with(prefix), "missing Sixel raster header");
     let mut cursor = prefix.len();
     let header_end = bytes[cursor..]
@@ -422,7 +422,7 @@ fn is_sixel_paint(bytes: &[u8], cursor: usize) -> bool {
 
 #[test]
 fn sixel_pixel_oracle_rejects_missing_string_terminator() {
-    let complete = b"\x1bPq\"1;1;1;1#0;2;100;0;0#0@\x1b\\";
+    let complete = b"\x1bP0;1q\"1;1;1;1#0;2;100;0;0#0@\x1b\\";
     let decoded = decode_emitted_sixel(complete);
     assert_eq!((decoded.width, decoded.height), (1, 1));
     assert_eq!(decoded.pixels, vec![Some((100, 0, 0))]);

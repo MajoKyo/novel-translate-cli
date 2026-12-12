@@ -556,6 +556,7 @@ mod tests {
             source_len: bytes.len(),
             viewport,
             cell_pixel_size: cell,
+            matte_rgb: (0, 0, 0),
             serial,
         };
         (key, viewport)
@@ -658,7 +659,7 @@ mod tests {
         match res_c {
             WorkerResult::Ready(frame) => {
                 assert_eq!(frame.request_key, key_c);
-                assert!(frame.encoded_sixel.starts_with(b"\x1bPq"));
+                assert!(frame.encoded_sixel.starts_with(b"\x1bP0;1q"));
                 assert!(frame.encoded_sixel.ends_with(b"\x1b\\"));
             }
             other => panic!("expected Ready(C), got {other:?}"),
@@ -786,7 +787,7 @@ mod tests {
             WorkerResult::Ready(frame) => {
                 assert_eq!(frame.request_key, key);
                 assert_eq!(frame.viewport_rectangle, viewport);
-                assert!(frame.encoded_sixel.starts_with(b"\x1bPq\"1;1;8;8"));
+                assert!(frame.encoded_sixel.starts_with(b"\x1bP0;1q\"1;1;8;8"));
                 assert!(frame.encoded_sixel.ends_with(b"\x1b\\"));
                 assert_eq!(frame.quantizer_storage.pixel_index_capacity, 64);
             }

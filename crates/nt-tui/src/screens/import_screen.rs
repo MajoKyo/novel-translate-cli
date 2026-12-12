@@ -70,6 +70,7 @@ pub(crate) struct ImportScreen {
     browser_help: bool,
     browser_quit: bool,
     browser_navigation: Option<Screen>,
+    image_size_action: Option<crate::book_browser::ImageSizeAction>,
     recent_import: Option<VolumeId>,
     image_actions: ImageController,
     cover_controller: CoverController,
@@ -206,6 +207,7 @@ impl ImportScreen {
                 self.browser.clear_viewer_mode();
                 self.browser_navigation = Some(Screen::Export);
             }
+            Effect::ImageSize(action) => self.image_size_action = Some(action),
             Effect::Shutdown => self.browser_quit = true,
         }
     }
@@ -222,6 +224,9 @@ impl ImportScreen {
         self.editing || (self.is_browser_screen() && self.browser.searching())
     }
 
+    pub(crate) fn library_detail(&self) -> bool {
+        self.is_browser_screen() && !self.browser.is_hero_root() && !self.viewer_active()
+    }
     pub(crate) fn viewer_active(&self) -> bool {
         self.is_browser_screen() && self.browser.is_viewer_active()
     }
@@ -276,14 +281,31 @@ impl ImportScreen {
     pub(crate) fn is_hero_root(&self) -> bool {
         self.browser_enabled
             && !self.editing
-            && ((self.screen == Screen::Overview
-                && !self.catalog.is_empty()
-                && !self.browser.is_viewer_active())
-                || (self.screen == Screen::VolumesAndChapters && self.browser.is_hero_root()))
+            && self.browser.is_hero_root()
+            && ((self.screen == Screen::Overview && !self.catalog.is_empty())
+                || self.screen == Screen::VolumesAndChapters)
     }
 
     pub(crate) fn take_browser_navigation(&mut self) -> Option<Screen> {
         self.browser_navigation.take()
+    }
+
+    pub(crate) fn take_image_size_action(
+        &mut self,
+    ) -> Option<crate::book_browser::ImageSizeAction> {
+        self.image_size_action.take()
+    }
+
+    pub(crate) fn set_image_size(&mut self, size: crate::theme::ImageSizePreset) {
+        self.browser.set_image_size(size);
+    }
+
+    pub(crate) fn is_image_viewer(&self) -> bool {
+        self.browser.is_viewer_active()
+    }
+
+    pub(crate) fn set_cover_matte_rgb(&mut self, matte_rgb: (u8, u8, u8)) {
+        self.cover_controller.set_matte_rgb(matte_rgb);
     }
 
     fn populate_browser_metadata(&mut self, mut frame: BrowserFrame) -> BrowserFrame {
@@ -570,6 +592,7 @@ impl ImportScreen {
             browser_help: false,
             browser_quit: false,
             browser_navigation: None,
+            image_size_action: None,
             recent_import: None,
             image_actions: ImageController::default(),
             cover_controller,
@@ -653,8 +676,9 @@ impl ImportScreen {
             self.queue_view();
         }
         self.browser.clear_viewer_mode();
-        let effect = self.browser.action(crate::book_browser::Action::Entry(
+        let effect = self.browser.action(crate::book_browser::Action::Read(
             crate::book_reading::BookEntryId(entry_index),
+            0,
         ));
         self.browser_effect(effect);
     }
@@ -707,6 +731,7 @@ impl ImportScreen {
         if main_area.width < 30 || main_area.height < 8 {
             return;
         }
+        let main_area = import_content(main_area);
         let divider = if symbols.ascii { "|" } else { "·" };
         let pick_label = if symbols.ascii {
             "[+ Chọn file .epub...]".to_owned()
@@ -720,7 +745,7 @@ impl ImportScreen {
         };
         let mut y = main_area.y;
         Paragraph::new(Line::from(vec![Span::styled(
-            format!("NHẬP TẬP TRUYỆN TỪ EPUB (nt-epub {divider} Offline, không gọi AI)"),
+            "NHẬP TẬP TRUYỆN TỪ EPUB",
             Style::default()
                 .fg(tokens.color(tokens.accent_primary, no_color))
                 .add_modifier(Modifier::BOLD),
@@ -728,10 +753,11 @@ impl ImportScreen {
         .render(Rect::new(main_area.x, y, main_area.width, 1), buffer);
         y = y.saturating_add(1);
 
-        let badge = format!("{} EPUB 2/3 {divider} Không DRM", symbols.check);
+        let badge =
+            format!("EPUB 2/3 không DRM {divider} Xử lý trên máy {divider} Giữ nguyên tệp gốc");
         Paragraph::new(Span::styled(
             badge,
-            Style::default().fg(tokens.color(tokens.success, no_color)),
+            Style::default().fg(tokens.color(tokens.text_secondary, no_color)),
         ))
         .render(Rect::new(main_area.x, y, main_area.width, 1), buffer);
         y = y.saturating_add(2);
@@ -764,7 +790,7 @@ impl ImportScreen {
         } else if !self.notice.is_empty() {
             self.notice.clone()
         } else {
-            "Chưa chọn file .epub. Nhấn Enter, I hoặc nút trên để mở hộp chọn tệp.".to_owned()
+            "Nhấn Enter hoặc I để chọn tệp EPUB và bắt đầu nhập.".to_owned()
         };
         let notice_style = if self.read_error.is_some()
             || self.notice.contains("Lỗi")
@@ -804,15 +830,15 @@ impl ImportScreen {
                 Style::default().fg(tokens.color(tokens.text_primary, no_color)),
             )),
             Line::from(Span::styled(
-                format!("Phạm vi mặc định: {scope_text}"),
+                format!("Phạm vi văn bản: {scope_text}"),
                 Style::default().fg(tokens.color(tokens.text_secondary, no_color)),
             )),
             Line::from(Span::styled(
-                "Nguyên tác EPUB gốc được lưu bất biến vào objects/*.blob và commit generation mới an toàn.",
+                "Ứng dụng lưu một bản sao trong workspace.",
                 Style::default().fg(tokens.color(tokens.text_muted, no_color)),
             )),
             Line::from(Span::styled(
-                "Kiểm tra EPUB 2/3, từ chối DRM / lỗi đọc trước khi ghi.",
+                "Tệp không đọc được hoặc có DRM sẽ bị từ chối.",
                 Style::default().fg(tokens.color(tokens.text_muted, no_color)),
             )),
         ];
@@ -822,12 +848,15 @@ impl ImportScreen {
                     .border_set(symbols.border_set())
                     .border_style(Style::default().fg(tokens.color(tokens.border, no_color)))
                     .title(Span::styled(
-                        "METADATA & CẤU HÌNH",
+                        " Thư viện hiện tại ",
                         Style::default().fg(tokens.color(tokens.text_secondary, no_color)),
                     )),
             )
             .wrap(Wrap { trim: true })
-            .render(Rect::new(main_area.x, y, main_area.width, body_h), buffer);
+            .render(
+                Rect::new(main_area.x, y, main_area.width.min(88), body_h.min(9)),
+                buffer,
+            );
     }
 
     pub(crate) fn click_import_epub_in_shell(
@@ -842,6 +871,7 @@ impl ImportScreen {
             return false;
         }
         let symbols = SymbolSet::for_mode(symbol_mode);
+        let main_area = import_content(main_area);
         let btn_y = main_area.y.saturating_add(3);
         let pick_label = if symbols.ascii {
             "[+ Chọn file .epub...]"
@@ -1731,6 +1761,15 @@ impl Drop for ImportScreen {
     }
 }
 
+fn import_content(area: ratatui::layout::Rect) -> ratatui::layout::Rect {
+    let width = area.width.saturating_sub(4).min(92);
+    ratatui::layout::Rect::new(
+        area.x + (area.width - width) / 2,
+        area.y,
+        width,
+        area.height,
+    )
+}
 fn shift_index(index: usize, length: usize, forward: bool) -> Option<usize> {
     if forward {
         index.checked_add(1).filter(|candidate| *candidate < length)

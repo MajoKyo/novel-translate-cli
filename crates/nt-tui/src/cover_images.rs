@@ -358,6 +358,7 @@ pub(crate) struct CoverRequestKey {
     pub(crate) source_len: usize,
     pub(crate) viewport: ViewportRect,
     pub(crate) cell_pixel_size: CellPixelSize,
+    pub(crate) matte_rgb: (u8, u8, u8),
     pub(crate) serial: u64,
 }
 
@@ -496,6 +497,7 @@ pub(crate) enum SixelFrameError {
 pub(crate) struct SixelFrame {
     pub(crate) request_key: CoverRequestKey,
     pub(crate) viewport_rectangle: ViewportRect,
+    pub(crate) output_dimensions: CoverDimensions,
     pub(crate) encoded_sixel: Vec<u8>,
     pub(crate) quantizer_storage: QuantizerStorage,
     pub(crate) cache_weight: usize,
@@ -506,6 +508,7 @@ impl SixelFrame {
     pub(crate) fn new(
         request_key: CoverRequestKey,
         viewport_rectangle: ViewportRect,
+        output_dimensions: CoverDimensions,
         encoded_sixel: Vec<u8>,
         rgba_capacity: usize,
         quantizer_storage: QuantizerStorage,
@@ -527,11 +530,41 @@ impl SixelFrame {
         Ok(Self {
             request_key,
             viewport_rectangle,
+            output_dimensions,
             encoded_sixel,
             quantizer_storage,
             cache_weight,
             rgba_capacity,
         })
+    }
+
+    pub(crate) fn overlay_meta(&self) -> crate::terminal::SixelOverlayMeta {
+        let vp = self.viewport_rectangle;
+        let cell_w = self.request_key.cell_pixel_size.width().max(1);
+        let cell_h = self.request_key.cell_pixel_size.height().max(1);
+        let out_w = u16::try_from(self.output_dimensions.width).unwrap_or(u16::MAX);
+        let out_h = u16::try_from(self.output_dimensions.height).unwrap_or(u16::MAX);
+        let img_cols = out_w.div_ceil(cell_w).min(vp.width());
+        let img_rows = out_h.div_ceil(cell_h).min(vp.height());
+        let draw_x = vp
+            .x()
+            .saturating_add(vp.width().saturating_sub(img_cols) / 2);
+        let draw_y = vp
+            .y()
+            .saturating_add(vp.height().saturating_sub(img_rows) / 2);
+        crate::terminal::SixelOverlayMeta {
+            x: vp.x(),
+            y: vp.y(),
+            width: vp.width(),
+            height: vp.height(),
+            draw_x,
+            draw_y,
+            serial: self.request_key.serial,
+            source_sha256: self.request_key.source_sha256,
+            source_len: self.request_key.source_len,
+            cell_width: cell_w,
+            cell_height: cell_h,
+        }
     }
 
     pub(crate) const fn rgba_capacity(&self) -> usize {
@@ -769,6 +802,7 @@ pub(crate) struct CoverController {
     worker: Option<worker::CoverWorker>,
     resolution: Option<CoverResolutionRecord>,
     status_override: Option<&'static str>,
+    matte_rgb: (u8, u8, u8),
 }
 
 impl CoverController {
@@ -784,7 +818,12 @@ impl CoverController {
             worker: None,
             resolution: None,
             status_override: None,
+            matte_rgb: (0, 0, 0),
         }
+    }
+
+    pub(crate) fn set_matte_rgb(&mut self, matte_rgb: (u8, u8, u8)) {
+        self.matte_rgb = matte_rgb;
     }
 
     #[cfg(windows)]
@@ -1070,6 +1109,7 @@ impl CoverController {
                         && k.source_len == source_len
                         && k.viewport == viewport
                         && k.cell_pixel_size == cell_pixel_size
+                        && k.matte_rgb == self.matte_rgb
                 };
 
                 match &self.display {
@@ -1107,6 +1147,7 @@ impl CoverController {
                     source_len,
                     viewport,
                     cell_pixel_size,
+                    matte_rgb: self.matte_rgb,
                     serial: next_serial,
                 };
 
@@ -1211,17 +1252,7 @@ impl CoverController {
             return None;
         }
         Some(crate::terminal::SixelOverlay {
-            meta: crate::terminal::SixelOverlayMeta {
-                x: frame.viewport_rectangle.x(),
-                y: frame.viewport_rectangle.y(),
-                width: frame.viewport_rectangle.width(),
-                height: frame.viewport_rectangle.height(),
-                serial: frame.request_key.serial,
-                source_sha256: frame.request_key.source_sha256,
-                source_len: frame.request_key.source_len,
-                cell_width: frame.request_key.cell_pixel_size.width(),
-                cell_height: frame.request_key.cell_pixel_size.height(),
-            },
+            meta: frame.overlay_meta(),
             payload: &frame.encoded_sixel,
         })
     }
@@ -1258,13 +1289,15 @@ impl WelcomeArtwork {
         &mut self,
         viewport: Option<ViewportRect>,
         cell_pixel_size: Option<CellPixelSize>,
+        matte_rgb: (u8, u8, u8),
     ) -> bool {
         let (Some(viewport), Some(cell_pixel_size)) = (viewport, cell_pixel_size) else {
             let changed = self.frame.is_some() || self.key.is_some();
             self.clear();
             return changed;
         };
-        let Some(key) = welcome_request_key(viewport, cell_pixel_size, self.next_serial) else {
+        let Some(key) = welcome_request_key(viewport, cell_pixel_size, matte_rgb, self.next_serial)
+        else {
             self.status = Some("Ảnh chào mừng không khả dụng.");
             return false;
         };
@@ -1275,6 +1308,7 @@ impl WelcomeArtwork {
             && active.source_len == key.source_len
             && active.viewport == key.viewport
             && active.cell_pixel_size == key.cell_pixel_size
+            && active.matte_rgb == key.matte_rgb
         {
             return self.poll();
         }
@@ -1329,17 +1363,7 @@ impl WelcomeArtwork {
             return None;
         }
         Some(crate::terminal::SixelOverlay {
-            meta: crate::terminal::SixelOverlayMeta {
-                x: frame.viewport_rectangle.x(),
-                y: frame.viewport_rectangle.y(),
-                width: frame.viewport_rectangle.width(),
-                height: frame.viewport_rectangle.height(),
-                serial: frame.request_key.serial,
-                source_sha256: frame.request_key.source_sha256,
-                source_len: frame.request_key.source_len,
-                cell_width: frame.request_key.cell_pixel_size.width(),
-                cell_height: frame.request_key.cell_pixel_size.height(),
-            },
+            meta: frame.overlay_meta(),
             payload: &frame.encoded_sixel,
         })
     }
@@ -1371,6 +1395,7 @@ impl WelcomeArtwork {
 fn welcome_request_key(
     viewport: ViewportRect,
     cell_pixel_size: CellPixelSize,
+    matte_rgb: (u8, u8, u8),
     serial: u64,
 ) -> Option<CoverRequestKey> {
     use nt_application::volume_import::{GenerationId, SeriesId, VolumeId};
@@ -1397,6 +1422,7 @@ fn welcome_request_key(
         source_len: bytes.len(),
         viewport,
         cell_pixel_size,
+        matte_rgb,
         serial,
     })
 }
@@ -1443,7 +1469,7 @@ mod welcome_artwork_tests {
         let viewport = ViewportRect::new(4, 5, 16, 8).expect("non-empty viewport");
         let pixels = CellPixelSize::new(8, 16).expect("non-zero cell size");
         let mut artwork = WelcomeArtwork::new();
-        assert!(artwork.sync(Some(viewport), Some(pixels)));
+        assert!(artwork.sync(Some(viewport), Some(pixels), (20, 19, 33)));
 
         let deadline = Instant::now() + Duration::from_secs(5);
         while Instant::now() < deadline && artwork.active_sixel(viewport).is_none() {
@@ -1459,6 +1485,8 @@ mod welcome_artwork_tests {
         assert_eq!(sixel.meta.y, viewport.y());
         assert_eq!(sixel.meta.width, viewport.width());
         assert_eq!(sixel.meta.height, viewport.height());
+        assert!(sixel.meta.draw_x >= viewport.x());
+        assert!(sixel.meta.draw_y >= viewport.y());
         assert_eq!(
             sixel.meta.source_len,
             crate::screens::welcome_artwork_bytes().len()
@@ -1467,7 +1495,7 @@ mod welcome_artwork_tests {
             sixel.meta.source_sha256,
             super::worker::sha256_bytes(crate::screens::welcome_artwork_bytes())
         );
-        assert!(artwork.sync(None, None));
+        assert!(artwork.sync(None, None, (20, 19, 33)));
         assert!(artwork.active_sixel(viewport).is_none());
         assert_eq!(artwork.ledger.cache_capacity, 0);
     }

@@ -49,7 +49,7 @@ impl SixelRaster {
 }
 
 fn decode_emitted_sixel(bytes: &[u8]) -> DecodedSixel {
-    let prefix = b"\x1bPq\"1;1;";
+    let prefix = b"\x1bP0;1q\"1;1;";
     assert!(bytes.starts_with(prefix), "missing Sixel raster header");
     let mut cursor = prefix.len();
     let header_end = bytes[cursor..]
@@ -270,6 +270,7 @@ fn t20_four_corner_fixture_preserves_colors_and_aspect_through_decode_and_sixel(
         source_len: png_bytes.len(),
         viewport: crate::cover_images::ViewportRect::new(1, 7, 14, 6).unwrap(),
         cell_pixel_size: crate::cover_images::CellPixelSize::new(8, 16).unwrap(),
+        matte_rgb: (0, 0, 0),
         serial: 1,
     };
     let viewport = key.viewport;

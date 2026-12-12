@@ -2,7 +2,7 @@ use crate::companion::{CompanionEvent, CompanionMode, ShaulaCompanion};
 use crate::diagnostics::DiagnosticFilter;
 use crate::navigation::{Screen, TopbarGroup};
 use crate::overlay::{FocusScope, OverlayKind, OverlayStack};
-use crate::theme::{SymbolMode, ThemeId};
+use crate::theme::{ImageSizePreset, SymbolMode, ThemeId};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct FixedQuery<const N: usize> {
@@ -110,12 +110,16 @@ pub(crate) struct AppState {
     focus_region: FocusRegion,
     shell_focus: ShellFocus,
     active_group: TopbarGroup,
-    sidebar_open: bool,
-    small_sidebar_open: bool,
-    inspector_open: bool,
+    sidebar_override: Option<bool>,
+    inspector_override: Option<bool>,
+    pub(crate) welcome_choice: Option<u8>,
+    pub(crate) fullscreen_hint: bool,
+    pub(crate) fullscreen_requested: bool,
+    pub(crate) resize_request: Option<(u16, u16)>,
     focus_mode: bool,
     theme: ThemeId,
     symbol_mode: SymbolMode,
+    image_size: ImageSizePreset,
     companion: ShaulaCompanion,
     settings_category: u8,
     settings_selection: u8,
@@ -134,6 +138,7 @@ pub(crate) struct AppState {
     workspace_controls: bool,
     help_open: bool,
     image_viewer_active: bool,
+    pub(crate) library_detail: bool,
     volume_hero_root: bool,
     terminal_width: u16,
     terminal_height: u16,
@@ -153,12 +158,16 @@ impl AppState {
             focus_region: FocusRegion::Workspace,
             shell_focus: ShellFocus::Main,
             active_group: TopbarGroup::Library,
-            sidebar_open: true,
-            small_sidebar_open: false,
-            inspector_open: false,
+            sidebar_override: None,
+            inspector_override: None,
+            welcome_choice: None,
+            fullscreen_requested: false,
+            fullscreen_hint: false,
+            resize_request: None,
             focus_mode: false,
             theme: ThemeId::StarlightLibrary,
             symbol_mode: SymbolMode::Unicode,
+            image_size: ImageSizePreset::Medium,
             companion: ShaulaCompanion::new(CompanionMode::Compact),
             settings_category: 0,
             settings_selection: 0,
@@ -177,6 +186,7 @@ impl AppState {
             workspace_controls: false,
             help_open: false,
             image_viewer_active: false,
+            library_detail: false,
             volume_hero_root: false,
             terminal_width: MIN_TERMINAL_COLUMNS,
             terminal_height: MIN_TERMINAL_ROWS,
@@ -207,16 +217,25 @@ impl AppState {
         self.active_group
     }
 
-    pub(crate) const fn sidebar_open(self) -> bool {
-        self.sidebar_open
+    pub(crate) fn sidebar_width(&self, width: u16) -> u16 {
+        match self.sidebar_override {
+            Some(true) => 24,
+            Some(false) => 0,
+            None if width >= 116 => 24,
+            None if width >= 96 => 5,
+            None => 0,
+        }
     }
-
-    pub(crate) const fn small_sidebar_open(self) -> bool {
-        self.small_sidebar_open
-    }
-
-    pub(crate) const fn inspector_open(self) -> bool {
-        self.inspector_open
+    pub(crate) fn inspector_visible(&self, width: u16) -> bool {
+        matches!(
+            self.current_screen,
+            Screen::JapaneseVietnameseEditor
+                | Screen::Reviewer
+                | Screen::Glossary
+                | Screen::CharacterArchive
+                | Screen::Export
+        ) && width >= 95
+            && self.inspector_override.unwrap_or(width >= 136)
     }
 
     pub(crate) const fn focus_mode(self) -> bool {
@@ -229,6 +248,10 @@ impl AppState {
 
     pub(crate) const fn symbol_mode(self) -> SymbolMode {
         self.symbol_mode
+    }
+
+    pub(crate) const fn image_size(self) -> ImageSizePreset {
+        self.image_size
     }
 
     pub(crate) const fn companion(self) -> ShaulaCompanion {
@@ -625,13 +648,12 @@ impl AppState {
         let chrome_visible = self.workspace_open
             && !self.focus_mode
             && !matches!(self.current_screen, Screen::Welcome | Screen::WorkspaceForm);
-        let sidebar_available = (area_width >= 96 && self.sidebar_open
-            || area_width < 96 && self.small_sidebar_open)
+        let sidebar_available = self.sidebar_width(area_width) > 0
             && !self.focus_mode
             && !self.image_viewer_active
             && chrome_visible;
         let inspector_available =
-            self.inspector_open && area_width >= 136 && !self.focus_mode && chrome_visible;
+            self.inspector_visible(area_width) && !self.focus_mode && chrome_visible;
         let mut active = Vec::with_capacity(5);
         if chrome_visible {
             active.push(ShellFocus::Topbar);
@@ -681,16 +703,16 @@ impl AppState {
     }
 
     pub(crate) fn toggle_sidebar(&mut self) {
-        if self.terminal_width < 96 {
-            self.small_sidebar_open = !self.small_sidebar_open;
-        } else {
-            self.sidebar_open = !self.sidebar_open;
-        }
+        self.sidebar_override = Some(self.sidebar_width(self.terminal_width) == 0);
         self.normalize_shell_focus();
     }
 
     pub(crate) fn toggle_inspector(&mut self) {
-        self.inspector_open = !self.inspector_open;
+        self.inspector_override = Some(
+            !self
+                .inspector_override
+                .unwrap_or(self.terminal_width >= 136),
+        );
         self.normalize_shell_focus();
     }
 
@@ -711,6 +733,18 @@ impl AppState {
         self.symbol_mode = match self.symbol_mode {
             SymbolMode::Unicode => SymbolMode::Ascii,
             SymbolMode::Ascii => SymbolMode::Unicode,
+        };
+    }
+
+    pub(crate) fn set_image_size(&mut self, size: ImageSizePreset) {
+        self.image_size = size;
+    }
+
+    pub(crate) fn cycle_image_size(&mut self, forward: bool) {
+        self.image_size = if forward {
+            self.image_size.next()
+        } else {
+            self.image_size.previous()
         };
     }
 
@@ -784,6 +818,7 @@ impl AppState {
                 1 => self.theme = ThemeId::SakuraDream,
                 2 => self.theme = ThemeId::MoonlightArchive,
                 3 => self.toggle_symbol_mode(),
+                4 => self.cycle_image_size(true),
                 _ => {}
             },
             1 => match self.settings_selection {
@@ -798,6 +833,13 @@ impl AppState {
     }
 
     pub(crate) fn change_settings_value(&mut self, forward: bool) {
+        if self.settings_category == 0
+            && self.settings_options_focused
+            && self.settings_selection == 4
+        {
+            self.cycle_image_size(forward);
+            return;
+        }
         if self.settings_options_focused {
             if !forward {
                 self.settings_options_focused = false;
@@ -807,14 +849,18 @@ impl AppState {
             return;
         }
         match self.settings_category {
-            0 => {
-                self.theme = if forward {
-                    self.theme.next()
-                } else {
-                    self.theme.previous()
-                };
-                self.settings_selection = default_settings_option(self);
-            }
+            0 => match self.settings_selection {
+                3 => self.toggle_symbol_mode(),
+                4 => self.cycle_image_size(forward),
+                _ => {
+                    self.theme = if forward {
+                        self.theme.next()
+                    } else {
+                        self.theme.previous()
+                    };
+                    self.settings_selection = default_settings_option(self);
+                }
+            },
             1 => {
                 self.companion.set_mode(if forward {
                     self.companion.mode().next()
@@ -895,10 +941,9 @@ impl AppState {
         let sidebar_visible = chrome_visible
             && !self.focus_mode
             && !self.image_viewer_active
-            && ((self.terminal_width >= 96 && self.sidebar_open)
-                || (self.terminal_width < 96 && self.small_sidebar_open));
+            && self.sidebar_width(self.terminal_width) > 0;
         let inspector_visible =
-            chrome_visible && !self.focus_mode && self.inspector_open && self.terminal_width >= 136;
+            chrome_visible && !self.focus_mode && self.inspector_visible(self.terminal_width);
         let focus_visible = match self.shell_focus {
             ShellFocus::Topbar | ShellFocus::StatusBar => chrome_visible,
             ShellFocus::Sidebar => sidebar_visible,
@@ -918,7 +963,8 @@ impl AppState {
 
 const fn settings_option_count(category: u8) -> u8 {
     match category {
-        0 | 1 => 4,
+        0 => 5,
+        1 => 4,
         _ => 0,
     }
 }
@@ -969,8 +1015,7 @@ mod tests {
         let mut state = AppState::default();
         state.set_workspace_open(true);
         state.set_terminal_size(160, 45);
-        state.navigate_to(Screen::Overview);
-        state.toggle_inspector();
+        state.navigate_to(Screen::Reviewer);
         state.set_shell_focus(ShellFocus::Inspector);
         state.set_terminal_size(120, 40);
         assert_eq!(state.shell_focus(), ShellFocus::Main);
@@ -995,5 +1040,20 @@ mod tests {
         state.close_workspace_form();
         assert!(state.workspace_open());
         assert_eq!(state.current_screen(), Screen::VolumesAndChapters);
+    }
+
+    #[test]
+    fn settings_image_size_preset_cycles_through_all_presets() {
+        let mut state = AppState::default();
+        assert_eq!(state.image_size(), crate::theme::ImageSizePreset::Medium);
+        state.navigate_to(Screen::SettingsReportsAndHelp);
+        state.select_settings_option(0, 4);
+        assert_eq!(state.image_size(), crate::theme::ImageSizePreset::Large);
+        state.change_settings_value(true);
+        assert_eq!(state.image_size(), crate::theme::ImageSizePreset::Small);
+        state.change_settings_value(false);
+        assert_eq!(state.image_size(), crate::theme::ImageSizePreset::Large);
+        state.change_settings_value(false);
+        assert_eq!(state.image_size(), crate::theme::ImageSizePreset::Medium);
     }
 }

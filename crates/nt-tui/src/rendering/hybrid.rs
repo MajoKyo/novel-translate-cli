@@ -15,8 +15,8 @@ use crate::rendering::v04_panels::{
     render_palette_overlay, render_reports_v04, render_settings_v04, render_status_v04,
 };
 use crate::screens::{
-    WorkspaceFormSnapshot, coming_soon_info, empty_state, render_welcome, render_workspace_form,
-    welcome_layout,
+    WorkspaceFormSnapshot, coming_soon_info, empty_state, render_welcome_with_size,
+    render_workspace_form, welcome_layout_with,
 };
 use crate::state::{AppState, MIN_TERMINAL_COLUMNS, MIN_TERMINAL_ROWS, ShellFocus};
 use crate::theme::{SymbolMode, SymbolSet, ThemeTokens};
@@ -40,11 +40,12 @@ pub(crate) enum WelcomeHit {
     Continue,
     Create,
     Open,
-    Recent(usize),
+    Recent,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum WorkspaceHeaderAction {
+    TerminalSize,
     OpenSwitcher,
     OpenSettings,
 }
@@ -61,6 +62,7 @@ pub(crate) enum SidebarAction {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum KeybarAction {
+    BrowserKey(crossterm::event::KeyCode),
     CreateWorkspace,
     OpenWorkspace,
     Help,
@@ -170,21 +172,14 @@ pub(crate) fn shell_areas(area: Rect, state: &AppState, workspace_open: bool) ->
 
     let sidebar_width = if state.focus_mode() || state.image_viewer_active() || !chrome {
         0
-    } else if area.width >= 116 && state.sidebar_open() {
-        24
-    } else if ((96..116).contains(&area.width) && state.sidebar_open())
-        || (area.width < 96 && state.small_sidebar_open())
-    {
-        5
+    } else {
+        state.sidebar_width(area.width)
+    };
+    let inspector_width = if chrome && !state.focus_mode() && state.inspector_visible(area.width) {
+        34
     } else {
         0
     };
-    let inspector_width =
-        if chrome && !state.focus_mode() && state.inspector_open() && area.width >= 136 {
-            34
-        } else {
-            0
-        };
     let center_width = content
         .width
         .saturating_sub(sidebar_width)
@@ -433,7 +428,19 @@ fn render_hybrid_with_main_reports_and_color_mode(
         if !areas.companion.is_empty() {
             render_companion(buffer, areas.companion, state, tokens, symbols, no_color);
         }
-        render_welcome(buffer, areas.main, recent, symbols, tokens, no_color, None);
+        render_welcome_with_size(
+            buffer,
+            areas.main,
+            recent,
+            symbols,
+            tokens,
+            no_color,
+            state
+                .welcome_choice
+                .or_else(|| state.workspace_open().then_some(0)),
+            workspace.and_then(WorkspaceFormSnapshot::first_label),
+            state.image_size(),
+        );
         render_keybar(buffer, areas.keybar, state, tokens, symbols, no_color);
         if state.overlays().top().is_some() {
             render_overlay(
@@ -552,6 +559,14 @@ fn header_inner_area(header: Rect) -> Rect {
     )
 }
 
+fn size_button(inner: Rect, welcome: bool) -> Rect {
+    let end = inner.right().saturating_sub(if welcome {
+        0
+    } else {
+        "Cài đặt".cell_width() + 2
+    });
+    Rect::new(end.saturating_sub(15), inner.y, 15, 1)
+}
 fn header_action_rects(
     area: Rect,
     state: &AppState,
@@ -582,9 +597,11 @@ fn header_action_rects(
         settings_w,
         1,
     );
-    let switcher_w = ws_name
-        .cell_width()
-        .min(settings_rect.x.saturating_sub(left_x.saturating_add(1)));
+    let switcher_w = ws_name.cell_width().min(
+        size_button(inner, false)
+            .x
+            .saturating_sub(left_x.saturating_add(1)),
+    );
     let switcher_rect = (switcher_w > 0).then(|| Rect::new(left_x, inner.y, switcher_w, 1));
     (switcher_rect, Some(settings_rect))
 }
@@ -650,6 +667,14 @@ pub(crate) fn workspace_header_hit(
     x: u16,
     y: u16,
 ) -> Option<WorkspaceHeaderAction> {
+    if size_button(
+        header_inner_area(area),
+        state.current_screen() == Screen::Welcome,
+    )
+    .contains((x, y).into())
+    {
+        return Some(WorkspaceHeaderAction::TerminalSize);
+    }
     let (switcher_rect, settings_rect) = header_action_rects(area, state, workspace);
     if settings_rect.is_some_and(|rect| rect.contains((x, y).into())) {
         return Some(WorkspaceHeaderAction::OpenSettings);
@@ -669,7 +694,7 @@ pub(crate) fn companion_toggle_hit(area: Rect, state: &AppState, x: u16, y: u16)
     if inner.is_empty() {
         return false;
     }
-    let btn_w = "[F3]".cell_width().min(inner.width);
+    let btn_w = "F3".cell_width().min(inner.width);
     let btn = Rect::new(
         inner.right().saturating_sub(btn_w.saturating_add(1)),
         inner.y,
@@ -779,12 +804,18 @@ fn collapsed_sidebar_items() -> [(&'static str, Screen); 8] {
     ]
 }
 
-fn truncate_sidebar(text: &str, max_width: u16) -> String {
+fn truncate_sidebar(text: &str, max_width: u16, ascii: bool) -> String {
     if text.cell_width() <= max_width {
         return text.to_owned();
     }
+    let ellipsis = if ascii {
+        if max_width >= 3 { "..." } else { "." }
+    } else {
+        "…"
+    };
+    let ellipsis_w = ellipsis.cell_width();
     let mut out = String::new();
-    let limit = max_width.saturating_sub(1);
+    let limit = max_width.saturating_sub(ellipsis_w);
     for ch in text.chars() {
         let mut buf = [0u8; 4];
         let s = ch.encode_utf8(&mut buf);
@@ -794,7 +825,7 @@ fn truncate_sidebar(text: &str, max_width: u16) -> String {
         out.push(ch);
     }
     if max_width > 0 {
-        out.push('.');
+        out.push_str(ellipsis);
     }
     out
 }
@@ -875,7 +906,7 @@ fn sidebar_entries(
                 false,
             );
             rows.push(SidebarRow {
-                label: format!("{} Quản lý Workspace", symbols.info),
+                label: "  Quản lý Workspace".to_owned(),
                 badge: String::new(),
                 action: Some(SidebarAction::ManageWorkspace),
                 active: active_screen == Screen::WorkspaceForm,
@@ -1148,9 +1179,9 @@ pub(crate) fn welcome_hit(
     if !shell.main.contains((x, y).into()) {
         return None;
     }
-    let layout = welcome_layout(shell.main);
+    let layout = welcome_layout_with(shell.main, state.image_size(), None);
     let in_menu_x = x >= layout.menu_x && x < layout.menu_x.saturating_add(layout.menu_w);
-    if in_menu_x && y == layout.continue_y {
+    if in_menu_x && y == layout.continue_y && (recent_count > 0 || state.workspace_open()) {
         return Some(WelcomeHit::Continue);
     }
     if in_menu_x && y == layout.create_y {
@@ -1159,11 +1190,8 @@ pub(crate) fn welcome_hit(
     if in_menu_x && y == layout.open_y {
         return Some(WelcomeHit::Open);
     }
-    if recent_count > 0 && y >= layout.recent_y {
-        let index = usize::from(y.saturating_sub(layout.recent_y));
-        if index < recent_count.min(3) {
-            return Some(WelcomeHit::Recent(index));
-        }
+    if recent_count > 0 && in_menu_x && y == layout.recent_y {
+        return Some(WelcomeHit::Recent);
     }
     None
 }
@@ -1217,6 +1245,23 @@ fn render_header(
     let bar = if symbols.ascii { "|" } else { "│" };
     let version = (area.width >= 96).then_some(concat!("v", env!("CARGO_PKG_VERSION")));
 
+    let button = size_button(inner, state.current_screen() == Screen::Welcome);
+    let (w, h) = state.terminal_size();
+    let label = if state.fullscreen_hint && cfg!(windows) {
+        String::from("[Alt+Enter v]")
+    } else if symbols.ascii {
+        format!("[{w}x{h} v]")
+    } else {
+        format!("[{w}×{h} ▾]")
+    };
+    Paragraph::new(label)
+        .alignment(Alignment::Center)
+        .style(
+            Style::default()
+                .fg(tokens.color(tokens.accent_secondary, no_color))
+                .bg(tokens.color(tokens.surface, no_color)),
+        )
+        .render(button, buffer);
     if state.current_screen() == Screen::Welcome {
         let mut line = format!("{} Novel Translate", symbols.star);
         if let Some(ver) = version {
@@ -1233,7 +1278,7 @@ fn render_header(
 
     let settings_label = "Cài đặt";
     let action_width = settings_label.cell_width().min(inner.width);
-    let title_width = inner.width.saturating_sub(action_width.saturating_add(1));
+    let title_width = button.x.saturating_sub(inner.x + 1);
 
     let mut parts = vec![Span::styled(
         format!("{} Novel Translate", symbols.star),
@@ -1401,10 +1446,23 @@ fn render_companion(
                 .bg(surface),
         );
     }
+    let dialogue = if state.workspace_open()
+        && state.companion().event() == crate::companion::CompanionEvent::NoWorkspace
+    {
+        if state.image_viewer_active() {
+            "Master dùng phím trái và phải để chuyển ảnh nhé~"
+        } else if state.volume_hero_root() {
+            "Nhấn / để tìm chương, hoặc A để xem ảnh nhé Master~"
+        } else {
+            "Em ở đây nếu Master cần giúp nhé~"
+        }
+    } else {
+        state.companion().dialogue()
+    };
     let mode = state.effective_companion_mode();
     let content_x = inner.x.saturating_add(2);
     let right_limit = inner.right().saturating_sub(1);
-    let hint = "[F3]";
+    let hint = "F3";
     let hint_w = hint.cell_width().min(right_limit.saturating_sub(content_x));
     let hint_x = right_limit.saturating_sub(hint_w);
 
@@ -1446,7 +1504,7 @@ fn render_companion(
         }
         let body_w = right_limit.saturating_sub(content_x);
         if body_w > 0 {
-            Paragraph::new(state.companion().dialogue())
+            Paragraph::new(dialogue)
                 .style(
                     Style::default()
                         .fg(tokens.color(tokens.text_primary, no_color))
@@ -1482,7 +1540,7 @@ fn render_companion(
     let text_w = hint_x.saturating_sub(text_x).saturating_sub(1);
     if text_w > 0 {
         Paragraph::new(Span::styled(
-            truncate_sidebar(state.companion().dialogue(), text_w),
+            truncate_sidebar(dialogue, text_w, symbols.ascii),
             Style::default()
                 .fg(tokens.color(tokens.text_primary, no_color))
                 .bg(surface),
@@ -1645,7 +1703,7 @@ fn render_sidebar(
         }
         if row.header {
             Paragraph::new(Span::styled(
-                truncate_sidebar(&row.label, inner_w),
+                truncate_sidebar(&row.label, inner_w, symbols.ascii),
                 Style::default()
                     .fg(tokens.color(tokens.text_muted, no_color))
                     .bg(bg)
@@ -1689,7 +1747,7 @@ fn render_sidebar(
             inner_w
         };
         Paragraph::new(Span::styled(
-            truncate_sidebar(&row.label, label_w),
+            truncate_sidebar(&row.label, label_w, symbols.ascii),
             row_style,
         ))
         .render(Rect::new(inner_x, y, label_w, 1), buffer);
@@ -1995,12 +2053,45 @@ fn render_keybar(
 }
 
 fn keybar_chips(state: &AppState) -> Vec<(&'static str, &'static str)> {
+    if state.image_viewer_active() {
+        return vec![
+            ("Esc", "Quay lại"),
+            ("Left", "Ảnh trước"),
+            ("Right", "Ảnh sau"),
+            ("-", "Thu nhỏ"),
+            ("+", "Phóng to"),
+            ("F1", "Trợ giúp"),
+        ];
+    }
+    if state.library_detail {
+        return vec![
+            ("Esc", "Quay lại"),
+            ("Enter", "Mở"),
+            ("F2", "Thao tác khác"),
+            ("Ctrl+B", "Sidebar"),
+            ("A", "Hình ảnh"),
+            ("F1", "Trợ giúp"),
+        ];
+    }
+    if state.volume_hero_root() && state.text_input_active() {
+        return vec![("Enter", "Chọn"), ("Esc", "Hủy tìm"), ("F1", "Trợ giúp")];
+    }
+    if state.volume_hero_root() && !state.text_input_active() {
+        return vec![
+            ("F2", "Thao tác khác"),
+            ("/", "Tìm chương"),
+            ("Enter", "Mở"),
+            ("Ctrl+B", "Sidebar"),
+            ("A", "Hình ảnh"),
+            ("I", "Nhập tập"),
+        ];
+    }
     match state.current_screen() {
         Screen::Welcome => vec![
             ("C", "Tạo"),
             ("O", "Mở"),
             ("F1", "Trợ giúp"),
-            ("Enter", "Tiếp tục"),
+            ("Enter", "Chọn"),
             ("F10", "Cài đặt"),
             ("Ctrl+C", "Thoát"),
         ],
@@ -2087,6 +2178,20 @@ pub(crate) fn keybar_hit(area: Rect, state: &AppState, x: u16, y: u16) -> Option
     for (index, ((key, _), width)) in visible.iter().zip(widths).enumerate() {
         let right = left.saturating_add(width);
         if x >= left && x < right {
+            use crossterm::event::KeyCode;
+            if state.image_viewer_active() || state.library_detail || state.volume_hero_root() {
+                return Some(match *key {
+                    "Esc" if state.text_input_active() => KeybarAction::BrowserKey(KeyCode::Esc),
+                    "Ctrl+B" => KeybarAction::ToggleSidebar,
+                    "Esc" => KeybarAction::Back,
+                    "Left" => KeybarAction::BrowserKey(KeyCode::Left),
+                    "Right" => KeybarAction::BrowserKey(KeyCode::Right),
+                    "F1" => KeybarAction::Help,
+                    "F2" => KeybarAction::More,
+                    "Enter" => KeybarAction::Continue,
+                    _ => KeybarAction::BrowserKey(KeyCode::Char(key.chars().next()?)),
+                });
+            }
             return keybar_action(state.current_screen(), index, key);
         }
         left = right;
@@ -2255,7 +2360,7 @@ mod tests {
             state.navigate_to(Screen::Overview);
             state.set_terminal_size(width, height);
             if width == 160 {
-                state.toggle_inspector();
+                state.navigate_to(Screen::Reviewer);
             }
             let area = Rect::new(0, 0, width, height);
             let expected = shell_areas(area, &state, true);
@@ -2289,6 +2394,36 @@ mod tests {
         }
     }
 
+    #[test]
+    fn welcome_targets_follow_art_size_and_never_open_invisible_rows() {
+        let mut state = AppState::default();
+        for (w, h) in [(80, 24), (100, 30), (120, 40), (160, 45)] {
+            let area = Rect::new(0, 0, w, h);
+            state.set_terminal_size(w, h);
+            for size in [
+                crate::theme::ImageSizePreset::Small,
+                crate::theme::ImageSizePreset::Medium,
+                crate::theme::ImageSizePreset::Large,
+            ] {
+                state.set_image_size(size);
+                let mut buf = Buffer::empty(area);
+                let recent = vec![std::path::PathBuf::from("books"); 3];
+                let shell = render_hybrid(&mut buf, area, &state, None, &recent, None);
+                for (label, target) in [
+                    ("Tạo workspace mới", super::WelcomeHit::Create),
+                    ("Mở workspace", super::WelcomeHit::Open),
+                    ("Gần đây", super::WelcomeHit::Recent),
+                ] {
+                    let (x, y) = find_text_in_buffer(&buf, shell.main, label).unwrap();
+                    assert_eq!(super::welcome_hit(area, &state, 3, x, y), Some(target));
+                    if label == "Gần đây" {
+                        assert_eq!(super::welcome_hit(area, &state, 3, x, y + 1), None);
+                        assert_eq!(super::welcome_hit(area, &state, 3, 0, y), None);
+                    }
+                }
+            }
+        }
+    }
     #[test]
     fn tc24_welcome_hides_workspace_chrome_and_shows_calm_welcome_actions() {
         let state = AppState::default();
@@ -2610,7 +2745,14 @@ mod tests {
         let mut state = AppState::default();
         state.set_workspace_open(true);
         state.navigate_to(Screen::Reviewer);
+        state.set_terminal_size(100, 30);
         state.toggle_inspector();
+        assert_eq!(
+            shell_areas(Rect::new(0, 0, 100, 30), &state, true)
+                .inspector
+                .width,
+            34
+        );
         let area = Rect::new(0, 0, 160, 45);
         let wide = shell_areas(area, &state, true);
         assert_eq!(wide.inspector.width, 34);
@@ -2739,7 +2881,7 @@ mod tests {
             let (row, col) =
                 workspace_form_hit(main, cancel_x, cancel_y).expect("[Hủy] sits inside form");
             assert!(
-                form.click_with_symbols(row, col, mode),
+                form.field_click(row, col, mode),
                 "mode={mode:?} rendered ({cancel_x},{cancel_y}) -> ({row},{col}) must dismiss form"
             );
             assert!(!form.is_active_form());
@@ -3369,16 +3511,23 @@ mod tests {
             state.navigate_to(Screen::SettingsReportsAndHelp);
             state.set_symbol_mode(SymbolMode::Ascii);
 
-            // Tab 0 ASCII toggle [Chuyen]
+            // Tab 0 ASCII toggle and ImageSizePreset row
             let main = shell_areas(area, &state, true).main;
             let mut buf0 = Buffer::empty(area);
             render_hybrid(&mut buf0, area, &state, None, &[], None);
-            let (cx, cy) = find_text_in_buffer(&buf0, main, "[Chuyen]")
-                .unwrap_or_else(|| panic!("missing [Chuyen] at {w}x{h}"));
+            let (cx, cy) = find_text_in_buffer(&buf0, main, "Bo ky tu: ASCII")
+                .unwrap_or_else(|| panic!("missing Bo ky tu at {w}x{h}"));
             assert_eq!(
                 crate::rendering::settings_hit(main, &state, cx, cy),
                 Some(crate::rendering::SettingsHit::Option(0, 3)),
                 "ASCII toggle hit missed at {w}x{h}"
+            );
+            let (sx, sy) = find_text_in_buffer(&buf0, main, "Kich thuoc anh:")
+                .unwrap_or_else(|| panic!("missing Kich thuoc anh at {w}x{h}"));
+            assert_eq!(
+                crate::rendering::settings_hit(main, &state, sx, sy),
+                Some(crate::rendering::SettingsHit::Option(0, 4)),
+                "ImageSizePreset hit missed at {w}x{h}"
             );
 
             // Tab 1 all 4 Shaula Companion modes
@@ -3470,9 +3619,8 @@ mod tests {
 
     #[test]
     fn visual_parity_seven_checklist_items_across_sizes_and_themes() {
-        use crate::rendering::{
-            SidebarCatalog, SidebarChapterItem, SidebarVolumeItem, render_hybrid_with_reports,
-        };
+        use super::render_hybrid_with_reports_and_color_mode;
+        use crate::rendering::{SidebarCatalog, SidebarChapterItem, SidebarVolumeItem};
         use crate::theme::ThemeTokens;
         use nt_application::volume_import::VolumeId;
 
@@ -3492,7 +3640,7 @@ mod tests {
             assert_eq!(header_row.contains("v0.1.0"), w >= 96);
             assert_eq!(areas.companion.y, areas.header.bottom());
             let comp_row = out.lines().nth(usize::from(areas.companion.y)).unwrap();
-            assert!(comp_row.contains("✦ Shaula") && comp_row.contains("[F3]"));
+            assert!(comp_row.contains("✦ Shaula") && comp_row.contains("F3"));
             assert!(!comp_row.contains("· Sẵn sàng · Compact"));
             assert!(out.contains("◆ Tiếp tục hành trình"));
             assert!(out.contains("◇ Tạo workspace mới"));
@@ -3549,7 +3697,16 @@ mod tests {
             sidebar: Some(&sidebar_catalog),
         };
         let mut buf = Buffer::empty(area);
-        let areas = render_hybrid_with_reports(&mut buf, area, &state, None, &[], None, reports);
+        let areas = render_hybrid_with_reports_and_color_mode(
+            &mut buf,
+            area,
+            &state,
+            None,
+            &[],
+            None,
+            reports,
+            false,
+        );
         let out = text(&buf, area);
         let topbar_row = out.lines().nth(usize::from(areas.topbar.y)).unwrap();
         assert!(!topbar_row.contains('│'));
@@ -3586,8 +3743,16 @@ mod tests {
         // Library sidebar volume/chapter clicks route real SidebarAction variants.
         state.navigate_to(Screen::Overview);
         let mut lib_buf = Buffer::empty(area);
-        let lib_areas =
-            render_hybrid_with_reports(&mut lib_buf, area, &state, None, &[], None, reports);
+        let lib_areas = render_hybrid_with_reports_and_color_mode(
+            &mut lib_buf,
+            area,
+            &state,
+            None,
+            &[],
+            None,
+            reports,
+            false,
+        );
         let (vx, vy) = find_text_in_buffer(&lib_buf, lib_areas.sidebar, "Tap 01").unwrap();
         assert_eq!(
             super::sidebar_hit(area, &state, reports, vx, vy),
@@ -3613,7 +3778,16 @@ mod tests {
         empty_ws.move_group_selection(true);
         assert_eq!(empty_ws.selected_screen(), Screen::VolumesAndChapters);
         let mut empty_buf = Buffer::empty(area);
-        let empty_areas = render_hybrid(&mut empty_buf, area, &empty_ws, None, &[], None);
+        let empty_areas = render_hybrid_with_reports_and_color_mode(
+            &mut empty_buf,
+            area,
+            &empty_ws,
+            None,
+            &[],
+            None,
+            Default::default(),
+            false,
+        );
         let (ex, ey) =
             find_text_in_buffer(&empty_buf, empty_areas.sidebar, "Chưa có tập nào").unwrap();
         assert_eq!(
@@ -3629,6 +3803,16 @@ mod tests {
                 ey
             ),
             Some(super::SidebarAction::Navigate(Screen::VolumesAndChapters))
+        );
+
+        // C4: Unicode uses single-width ellipsis `…`; ASCII uses `...`.
+        assert_eq!(
+            super::truncate_sidebar("Chuong 01: Khoi hanh toi thanh pho", 10, false),
+            "Chuong 01…"
+        );
+        assert_eq!(
+            super::truncate_sidebar("Chuong 01: Khoi hanh toi thanh pho", 10, true),
+            "Chuong ..."
         );
     }
 }

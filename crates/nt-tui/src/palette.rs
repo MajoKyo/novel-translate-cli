@@ -21,10 +21,16 @@ pub(crate) enum PaletteCommandId {
     OpenHelp,
     NextTheme,
     ToggleSymbolMode,
+    ImageSizeCycle,
+    ImageSizeSmall,
+    ImageSizeMedium,
+    ImageSizeLarge,
     CycleCompanion,
     ToggleSidebar,
     ToggleInspector,
     ToggleFocusMode,
+    TerminalSize(u16, u16),
+    ToggleFullscreen,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -43,7 +49,7 @@ pub(crate) struct PaletteMatch {
     pub(crate) rank: u8,
 }
 
-pub(crate) const PALETTE_COMMANDS: [PaletteCommand; 22] = [
+pub(crate) const PALETTE_COMMANDS: [PaletteCommand; 32] = [
     PaletteCommand {
         id: PaletteCommandId::OpenOverview,
         category: "Thư viện",
@@ -171,6 +177,34 @@ pub(crate) const PALETTE_COMMANDS: [PaletteCommand; 22] = [
         requires_workspace: false,
     },
     PaletteCommand {
+        id: PaletteCommandId::ImageSizeCycle,
+        category: "Giao diện",
+        label: "Đổi kích thước ảnh Sixel tiếp theo",
+        key_hint: "",
+        requires_workspace: false,
+    },
+    PaletteCommand {
+        id: PaletteCommandId::ImageSizeSmall,
+        category: "Giao diện",
+        label: "Kích thước ảnh Sixel: Nhỏ",
+        key_hint: "",
+        requires_workspace: false,
+    },
+    PaletteCommand {
+        id: PaletteCommandId::ImageSizeMedium,
+        category: "Giao diện",
+        label: "Kích thước ảnh Sixel: Vừa",
+        key_hint: "",
+        requires_workspace: false,
+    },
+    PaletteCommand {
+        id: PaletteCommandId::ImageSizeLarge,
+        category: "Giao diện",
+        label: "Kích thước ảnh Sixel: Lớn",
+        key_hint: "",
+        requires_workspace: false,
+    },
+    PaletteCommand {
         id: PaletteCommandId::CycleCompanion,
         category: "Giao diện",
         label: "Xoay chế độ Shaula Companion",
@@ -197,6 +231,48 @@ pub(crate) const PALETTE_COMMANDS: [PaletteCommand; 22] = [
         label: "Bật / tắt Focus Mode",
         key_hint: "F11",
         requires_workspace: true,
+    },
+    PaletteCommand {
+        id: PaletteCommandId::TerminalSize(80, 24),
+        category: "Terminal",
+        label: "80 x 24",
+        key_hint: "",
+        requires_workspace: false,
+    },
+    PaletteCommand {
+        id: PaletteCommandId::TerminalSize(100, 30),
+        category: "Terminal",
+        label: "100 x 30",
+        key_hint: "",
+        requires_workspace: false,
+    },
+    PaletteCommand {
+        id: PaletteCommandId::TerminalSize(120, 40),
+        category: "Terminal",
+        label: "120 x 40",
+        key_hint: "",
+        requires_workspace: false,
+    },
+    PaletteCommand {
+        id: PaletteCommandId::TerminalSize(160, 45),
+        category: "Terminal",
+        label: "160 x 45",
+        key_hint: "",
+        requires_workspace: false,
+    },
+    PaletteCommand {
+        id: PaletteCommandId::TerminalSize(0, 0),
+        category: "Terminal",
+        label: "Theo cửa sổ",
+        key_hint: "",
+        requires_workspace: false,
+    },
+    PaletteCommand {
+        id: PaletteCommandId::ToggleFullscreen,
+        category: "Terminal",
+        label: "Toàn màn hình (bật/tắt)",
+        key_hint: if cfg!(windows) { "Alt+Enter" } else { "" },
+        requires_workspace: false,
     },
 ];
 
@@ -254,6 +330,8 @@ pub(crate) fn next_enabled_index(matches: &[PaletteMatch], current: usize, down:
 pub(crate) fn apply_palette_command(state: &mut AppState, id: PaletteCommandId) {
     state.close_command_palette();
     match id {
+        PaletteCommandId::ToggleFullscreen => state.fullscreen_requested = true,
+        PaletteCommandId::TerminalSize(w, h) => state.resize_request = Some((w, h)),
         PaletteCommandId::OpenOverview => state.navigate_to(Screen::Overview),
         PaletteCommandId::OpenVolumes => state.navigate_to(Screen::VolumesAndChapters),
         PaletteCommandId::OpenImportEpub => state.navigate_to(Screen::ImportEpub),
@@ -272,6 +350,16 @@ pub(crate) fn apply_palette_command(state: &mut AppState, id: PaletteCommandId) 
         PaletteCommandId::OpenHelp => state.open_help(),
         PaletteCommandId::NextTheme => state.set_theme(state.theme().next()),
         PaletteCommandId::ToggleSymbolMode => state.toggle_symbol_mode(),
+        PaletteCommandId::ImageSizeCycle => state.cycle_image_size(true),
+        PaletteCommandId::ImageSizeSmall => {
+            state.set_image_size(crate::theme::ImageSizePreset::Small)
+        }
+        PaletteCommandId::ImageSizeMedium => {
+            state.set_image_size(crate::theme::ImageSizePreset::Medium)
+        }
+        PaletteCommandId::ImageSizeLarge => {
+            state.set_image_size(crate::theme::ImageSizePreset::Large)
+        }
         PaletteCommandId::CycleCompanion => state.cycle_companion_mode(),
         PaletteCommandId::ToggleSidebar => state.toggle_sidebar(),
         PaletteCommandId::ToggleInspector => state.toggle_inspector(),

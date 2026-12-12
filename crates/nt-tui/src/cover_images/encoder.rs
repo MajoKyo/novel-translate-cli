@@ -12,8 +12,9 @@ use super::{
     ResourceLimitError, SixelFrame, SixelFrameError, ViewportRect, WORKER_CAPACITY_LIMIT,
 };
 
-const MAX_SIXEL_COLORS: usize = 32;
-const SIXEL_HEADER_BOUND_BYTES: usize = 20;
+const MAX_SIXEL_COLORS: usize = 256;
+const SIXEL_COLOR_TIERS: [usize; 4] = [256, 128, 64, 32];
+const SIXEL_HEADER_BOUND_BYTES: usize = 24;
 const SIXEL_PALETTE_ENTRY_BOUND_BYTES: usize = 17;
 const SIXEL_COLOR_SELECTOR_BOUND_BYTES: usize = 4;
 const SIXEL_TRAILER_BOUND_BYTES: usize = 2;
@@ -27,6 +28,7 @@ pub(crate) struct EncoderBound {
     pub(crate) total_additional_bytes: usize,
     pub(crate) quantizer_storage: QuantizerStorage,
     pub(crate) max_output_bytes: usize,
+    pub(crate) max_colors: usize,
 }
 
 /// Validated encoded Sixel frame plus the held output capacity reservation.
@@ -78,32 +80,48 @@ impl EncodeError {
 }
 
 /// Computes the exact worst-case quantizer and Sixel output memory bound.
-#[allow(dead_code)]
-pub(crate) fn encoder_bound_bytes(
+const fn dither_scratch_bytes(width: usize) -> Option<usize> {
+    let Some(row_channels) = width.checked_mul(2) else {
+        return None;
+    };
+    let Some(slots) = row_channels.checked_mul(3) else {
+        return None;
+    };
+    slots.checked_mul(std::mem::size_of::<i16>())
+}
+
+fn encoder_bound_bytes_for_colors(
     dimensions: CoverDimensions,
+    max_colors: usize,
 ) -> Result<EncoderBound, EncodeError> {
     let quantizer_storage =
         QuantizerStorage::for_dimensions(dimensions).map_err(EncodeError::Dimensions)?;
     let histogram_bytes = quantizer_storage
         .histogram_bytes()
         .ok_or(EncodeError::BudgetOverflow)?;
-    let quantizer_bytes = histogram_bytes
-        .checked_add(quantizer_storage.pixel_index_capacity)
-        .ok_or(EncodeError::BudgetOverflow)?;
-
     let width = usize::try_from(dimensions.width).map_err(|_| EncodeError::BudgetOverflow)?;
     let height = usize::try_from(dimensions.height).map_err(|_| EncodeError::BudgetOverflow)?;
+    let dither_bytes = dither_scratch_bytes(width).ok_or(EncodeError::BudgetOverflow)?;
+    let quantizer_bytes = histogram_bytes
+        .checked_add(quantizer_storage.pixel_index_capacity)
+        .and_then(|v| v.checked_add(dither_bytes))
+        .ok_or(EncodeError::BudgetOverflow)?;
+
     let bands = height.div_ceil(6);
     let color_pass_bytes = SIXEL_COLOR_SELECTOR_BOUND_BYTES
         .checked_add(width)
         .and_then(|v| v.checked_add(1))
         .ok_or(EncodeError::BudgetOverflow)?;
-    let per_band_bytes = MAX_SIXEL_COLORS
+    let per_band_bytes = max_colors
         .checked_mul(color_pass_bytes)
         .and_then(|v| v.checked_add(1))
         .ok_or(EncodeError::BudgetOverflow)?;
     let encoded_capacity_bytes = SIXEL_HEADER_BOUND_BYTES
-        .checked_add(MAX_SIXEL_COLORS * SIXEL_PALETTE_ENTRY_BOUND_BYTES)
+        .checked_add(
+            max_colors
+                .checked_mul(SIXEL_PALETTE_ENTRY_BOUND_BYTES)
+                .ok_or(EncodeError::BudgetOverflow)?,
+        )
         .and_then(|v| v.checked_add(bands.checked_mul(per_band_bytes)?))
         .and_then(|v| v.checked_add(SIXEL_TRAILER_BOUND_BYTES))
         .ok_or(EncodeError::BudgetOverflow)?;
@@ -122,10 +140,45 @@ pub(crate) fn encoder_bound_bytes(
         total_additional_bytes,
         quantizer_storage,
         max_output_bytes: encoded_capacity_bytes,
+        max_colors,
     })
 }
 
-/// Quantizes `decoded` to `<= 32` colors and emits a bounded DCS/RLE Sixel payload.
+fn encoder_bound_bytes_within(
+    dimensions: CoverDimensions,
+    max_worker_budget: usize,
+) -> Result<EncoderBound, EncodeError> {
+    let mut lowest_fitting_encode: Option<EncoderBound> = None;
+    for max_colors in SIXEL_COLOR_TIERS {
+        match encoder_bound_bytes_for_colors(dimensions, max_colors) {
+            Ok(bound) => {
+                if bound.total_additional_bytes <= max_worker_budget {
+                    return Ok(bound);
+                }
+                lowest_fitting_encode = Some(bound);
+            }
+            Err(EncodeError::EncodeLimit) => continue,
+            Err(err) => return Err(err),
+        }
+    }
+    if let Some(bound) = lowest_fitting_encode {
+        return Err(EncodeError::WorkerBudgetExceeded {
+            required: bound.total_additional_bytes,
+            remaining: max_worker_budget,
+        });
+    }
+    Err(EncodeError::EncodeLimit)
+}
+
+#[allow(dead_code)]
+pub(crate) fn encoder_bound_bytes(
+    dimensions: CoverDimensions,
+) -> Result<EncoderBound, EncodeError> {
+    encoder_bound_bytes_within(dimensions, WORKER_CAPACITY_LIMIT)
+}
+
+/// Quantizes `decoded` to `<= 256` colors (adapting down dynamically under size/budget ceilings)
+/// with bounded Floyd-Steinberg dithering and emits a transparent-mode (`P2=1`) Sixel payload.
 #[allow(dead_code)]
 pub(crate) fn encode_sixel_frame(
     request_key: CoverRequestKey,
@@ -146,9 +199,9 @@ fn encode_sixel_frame_with_cap(
     decoded
         .validate()
         .map_err(EncodeError::InvalidDecodedCover)?;
-    let bound = encoder_bound_bytes(decoded.output_dimensions)?;
-
     let remaining = WORKER_CAPACITY_LIMIT.saturating_sub(ledger.worker_reserved);
+    let bound = encoder_bound_bytes_within(decoded.output_dimensions, remaining)?;
+
     if bound.total_additional_bytes > remaining {
         return Err(EncodeError::WorkerBudgetExceeded {
             required: bound.total_additional_bytes,
@@ -224,6 +277,19 @@ fn encode_admitted(
         .map_err(|_| EncodeError::AllocationFailed)?;
     indices.resize(pixel_count, 0);
 
+    let err_len = width.checked_mul(3).ok_or(EncodeError::BudgetOverflow)?;
+    let mut curr_err = Vec::<i16>::new();
+    curr_err
+        .try_reserve_exact(err_len)
+        .map_err(|_| EncodeError::AllocationFailed)?;
+    curr_err.resize(err_len, 0);
+
+    let mut next_err = Vec::<i16>::new();
+    next_err
+        .try_reserve_exact(err_len)
+        .map_err(|_| EncodeError::AllocationFailed)?;
+    next_err.resize(err_len, 0);
+
     let mut encoded = Vec::<u8>::new();
     encoded
         .try_reserve_exact(bound.encoded_capacity_bytes)
@@ -232,16 +298,72 @@ fn encode_admitted(
         return Err(EncodeError::EncodeLimit);
     }
 
+    let matte = request_key.matte_rgb;
     for px in decoded.rgba.as_chunks::<4>().0 {
-        let bin = rgb555_bin(composite_over_black(px[0], px[1], px[2], px[3]));
-        histogram[bin] = histogram[bin].saturating_add(1);
+        if px[3] > 0 {
+            let bin = rgb555_bin(composite_over_matte(px[0], px[1], px[2], px[3], matte));
+            histogram[bin] = histogram[bin].saturating_add(1);
+        }
     }
 
-    let (palette, palette_len) = quantize_rgb555(&mut histogram);
+    let max_colors = bound.max_colors.clamp(1, MAX_SIXEL_COLORS);
+    let (palette, palette_len) = quantize_rgb555(&histogram, max_colors, matte);
+    let active_palette = &palette[..palette_len];
 
-    for (dst, px) in indices.iter_mut().zip(decoded.rgba.as_chunks::<4>().0) {
-        let bin = rgb555_bin(composite_over_black(px[0], px[1], px[2], px[3]));
-        *dst = (histogram[bin] & 0x1f) as u8;
+    for y in 0..height {
+        if y > 0 {
+            std::mem::swap(&mut curr_err, &mut next_err);
+            next_err.fill(0);
+        }
+        let row_offset = y * width;
+        for x in 0..width {
+            let px_idx = row_offset + x;
+            let p = &decoded.rgba[px_idx * 4..px_idx * 4 + 4];
+            if p[3] == 0 {
+                indices[px_idx] = 0;
+                continue;
+            }
+            let (br, bg, bb) = composite_over_matte(p[0], p[1], p[2], p[3], matte);
+            let rr = (i16::from(br) + div16_round(curr_err[x * 3])).clamp(0, 255) as u8;
+            let gg = (i16::from(bg) + div16_round(curr_err[x * 3 + 1])).clamp(0, 255) as u8;
+            let bb = (i16::from(bb) + div16_round(curr_err[x * 3 + 2])).clamp(0, 255) as u8;
+
+            let best_idx = nearest_palette_index((rr, gg, bb), active_palette);
+            indices[px_idx] = best_idx as u8;
+            let (pr, pg, pb) = active_palette[best_idx];
+
+            let errs = [
+                i16::from(rr) - i16::from(pr),
+                i16::from(gg) - i16::from(pg),
+                i16::from(bb) - i16::from(pb),
+            ];
+            if errs[0] != 0 || errs[1] != 0 || errs[2] != 0 {
+                if x + 1 < width {
+                    for c in 0..3 {
+                        let dst = &mut curr_err[(x + 1) * 3 + c];
+                        *dst = dst.saturating_add(errs[c] * 7);
+                    }
+                }
+                if y + 1 < height {
+                    if x > 0 {
+                        for c in 0..3 {
+                            let dst = &mut next_err[(x - 1) * 3 + c];
+                            *dst = dst.saturating_add(errs[c] * 3);
+                        }
+                    }
+                    for c in 0..3 {
+                        let dst = &mut next_err[x * 3 + c];
+                        *dst = dst.saturating_add(errs[c] * 5);
+                    }
+                    if x + 1 < width {
+                        for c in 0..3 {
+                            let dst = &mut next_err[(x + 1) * 3 + c];
+                            *dst = dst.saturating_add(errs[c]);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     let capped_limit = write_limit.min(encoded.capacity()).min(MAX_SIXEL_BYTES);
@@ -250,13 +372,15 @@ fn encode_admitted(
         capped_limit,
         width,
         height,
-        &palette[..palette_len],
+        active_palette,
+        &decoded.rgba,
         &indices,
     )?;
 
     SixelFrame::new(
         request_key,
         viewport_rectangle,
+        decoded.output_dimensions,
         encoded,
         rgba_cap,
         bound.quantizer_storage,
@@ -264,17 +388,46 @@ fn encode_admitted(
     .map_err(EncodeError::FrameValidation)
 }
 
-const fn composite_over_black(r: u8, g: u8, b: u8, a: u8) -> (u8, u8, u8) {
+#[inline]
+const fn div16_round(v: i16) -> i16 {
+    if v >= 0 { (v + 8) / 16 } else { (v - 8) / 16 }
+}
+
+fn nearest_palette_index(rgb: (u8, u8, u8), palette: &[(u8, u8, u8)]) -> usize {
+    let mut best_idx = 0usize;
+    let mut best_dist = u32::MAX;
+    let r8 = i32::from(rgb.0);
+    let g8 = i32::from(rgb.1);
+    let b8 = i32::from(rgb.2);
+    for (idx, &(pr, pg, pb)) in palette.iter().enumerate() {
+        let dr = r8 - i32::from(pr);
+        let dg = g8 - i32::from(pg);
+        let db = b8 - i32::from(pb);
+        let dist = (dr * dr + dg * dg + db * db) as u32;
+        if dist < best_dist {
+            best_dist = dist;
+            best_idx = idx;
+            if dist == 0 {
+                break;
+            }
+        }
+    }
+    best_idx
+}
+
+const fn composite_over_matte(r: u8, g: u8, b: u8, a: u8, matte: (u8, u8, u8)) -> (u8, u8, u8) {
     if a == 255 {
         (r, g, b)
     } else if a == 0 {
-        (0, 0, 0)
+        matte
     } else {
         let a16 = a as u16;
-        let r_out = ((r as u16 * a16 + 127) / 255) as u8;
-        let g_out = ((g as u16 * a16 + 127) / 255) as u8;
-        let b_out = ((b as u16 * a16 + 127) / 255) as u8;
-        (r_out, g_out, b_out)
+        let inv = 255 - a16;
+        (
+            ((r as u16 * a16 + matte.0 as u16 * inv + 127) / 255) as u8,
+            ((g as u16 * a16 + matte.1 as u16 * inv + 127) / 255) as u8,
+            ((b as u16 * a16 + matte.2 as u16 * inv + 127) / 255) as u8,
+        )
     }
 }
 
@@ -501,16 +654,21 @@ fn box_average_rgb(histogram: &[u32], b: ColorBox) -> (u8, u8, u8) {
     )
 }
 
-fn quantize_rgb555(histogram: &mut [u32]) -> ([(u8, u8, u8); MAX_SIXEL_COLORS], usize) {
+fn quantize_rgb555(
+    histogram: &[u32],
+    max_colors: usize,
+    matte_rgb: (u8, u8, u8),
+) -> ([(u8, u8, u8); MAX_SIXEL_COLORS], usize) {
     let mut boxes = [ColorBox::empty(); MAX_SIXEL_COLORS];
     let root = shrink_box(histogram, 0, 31, 0, 31, 0, 31);
     if root.active_bins == 0 {
-        return ([(0, 0, 0); MAX_SIXEL_COLORS], 1);
+        return ([matte_rgb; MAX_SIXEL_COLORS], 1);
     }
     boxes[0] = root;
     let mut box_count = 1usize;
+    let limit = max_colors.clamp(1, MAX_SIXEL_COLORS);
 
-    while box_count < MAX_SIXEL_COLORS {
+    while box_count < limit {
         let mut best_idx = None;
         let mut best_score = 0u64;
         for (idx, item) in boxes[..box_count].iter().enumerate() {
@@ -535,28 +693,9 @@ fn quantize_rgb555(histogram: &mut [u32]) -> ([(u8, u8, u8); MAX_SIXEL_COLORS], 
         box_count += 1;
     }
 
-    let mut palette = [(0u8, 0, 0); MAX_SIXEL_COLORS];
+    let mut palette = [matte_rgb; MAX_SIXEL_COLORS];
     for (idx, b) in boxes[..box_count].iter().enumerate() {
         palette[idx] = box_average_rgb(histogram, *b);
-    }
-
-    for (bin, count) in histogram.iter_mut().enumerate() {
-        if *count > 0 {
-            let (r8, g8, b8) = bin_to_rgb8((bin >> 10) & 0x1f, (bin >> 5) & 0x1f, bin & 0x1f);
-            let mut best_palette = 0u32;
-            let mut best_dist = u32::MAX;
-            for (idx, &(pr, pg, pb)) in palette[..box_count].iter().enumerate() {
-                let dr = i32::from(r8) - i32::from(pr);
-                let dg = i32::from(g8) - i32::from(pg);
-                let db = i32::from(b8) - i32::from(pb);
-                let dist = (dr * dr + dg * dg + db * db) as u32;
-                if dist < best_dist {
-                    best_dist = dist;
-                    best_palette = idx as u32;
-                }
-            }
-            *count = best_palette;
-        }
     }
 
     (palette, box_count)
@@ -624,10 +763,11 @@ fn write_sixel_payload(
     width: usize,
     height: usize,
     palette: &[(u8, u8, u8)],
+    rgba: &[u8],
     indices: &[u8],
 ) -> Result<(), EncodeError> {
     let mut writer = BoundedSixelWriter::new(encoded, limit);
-    writer.write_fmt(format_args!("\x1bPq\"1;1;{width};{height}"))?;
+    writer.write_fmt(format_args!("\x1bP0;1q\"1;1;{width};{height}"))?;
 
     for (idx, &(r, g, b)) in palette.iter().enumerate() {
         let rp = (u16::from(r) * 100 + 127) / 255;
@@ -639,24 +779,28 @@ fn write_sixel_payload(
     let mut band_y = 0usize;
     while band_y < height {
         let band_rows = (height - band_y).min(6);
-        let mut active_mask = 0u32;
+        let mut active_mask = [0u64; 4];
         for row_off in 0..band_rows {
             let row_start = (band_y + row_off) * width;
-            for &color_idx in &indices[row_start..row_start + width] {
-                active_mask |= 1u32 << (color_idx & 0x1f);
+            for px_idx in row_start..row_start + width {
+                if rgba[px_idx * 4 + 3] > 0 {
+                    let color_idx = usize::from(indices[px_idx]);
+                    active_mask[color_idx >> 6] |= 1u64 << (color_idx & 63);
+                }
             }
         }
 
         let mut first_in_band = true;
         for color_idx in 0..palette.len() {
-            if (active_mask & (1u32 << color_idx)) == 0 {
+            if (active_mask[color_idx >> 6] & (1u64 << (color_idx & 63))) == 0 {
                 continue;
             }
             let target = color_idx as u8;
             let mut last_nonzero = None;
             for x in (0..width).rev() {
                 for row_off in 0..band_rows {
-                    if indices[(band_y + row_off) * width + x] == target {
+                    let px_idx = (band_y + row_off) * width + x;
+                    if rgba[px_idx * 4 + 3] > 0 && indices[px_idx] == target {
                         last_nonzero = Some(x);
                         break;
                     }
@@ -680,7 +824,8 @@ fn write_sixel_payload(
             for x in 0..=active_end {
                 let mut mask = 0u8;
                 for row_off in 0..band_rows {
-                    if indices[(band_y + row_off) * width + x] == target {
+                    let px_idx = (band_y + row_off) * width + x;
+                    if rgba[px_idx * 4 + 3] > 0 && indices[px_idx] == target {
                         mask |= 1u8 << row_off;
                     }
                 }
@@ -760,9 +905,31 @@ mod tests {
             source_len: 128,
             viewport,
             cell_pixel_size: cell,
+            matte_rgb: (20, 19, 33),
             serial: 3,
         };
         (key, viewport)
+    }
+
+    fn gradient_decoded_cover(width: u32, height: u32) -> DecodedCover {
+        let pixels = usize::try_from(u64::from(width) * u64::from(height)).expect("pixel count");
+        let mut rgba = Vec::new();
+        rgba.try_reserve_exact(pixels * 4).expect("rgba reserve");
+        for y in 0..height {
+            for x in 0..width {
+                let r = ((x * 255) / width.max(1)) as u8;
+                let g = ((y * 255) / height.max(1)) as u8;
+                let b = (((x + y) * 127) / (width + height).max(1)) as u8;
+                rgba.extend_from_slice(&[r, g, b, 255]);
+            }
+        }
+        let worker_reservation = rgba.capacity();
+        DecodedCover {
+            source_dimensions: CoverDimensions::new(width, height),
+            output_dimensions: CoverDimensions::new(width, height),
+            rgba,
+            worker_reservation,
+        }
     }
 
     fn solid_decoded_cover(width: u32, height: u32, palette_seed: usize) -> DecodedCover {
@@ -788,11 +955,12 @@ mod tests {
     #[test]
     fn encoder_quantizes_over_32_colors_and_emits_bounded_sixel_without_reallocation() {
         let (key, viewport) = sample_request();
-        let decoded = solid_decoded_cover(64, 24, 64);
+        let decoded = gradient_decoded_cover(64, 32);
         let bound = encoder_bound_bytes(decoded.output_dimensions).expect("bound");
+        assert_eq!(bound.max_colors, MAX_SIXEL_COLORS);
         assert!(bound.encoded_capacity_bytes <= MAX_SIXEL_BYTES);
         assert_eq!(bound.quantizer_storage.histogram_entries, HISTOGRAM_ENTRIES);
-        assert_eq!(bound.quantizer_storage.pixel_index_capacity, 64 * 24);
+        assert_eq!(bound.quantizer_storage.pixel_index_capacity, 64 * 32);
 
         let mut ledger = MemoryLedger::new();
         ledger
@@ -805,18 +973,18 @@ mod tests {
             outcome
                 .frame
                 .encoded_sixel
-                .starts_with(b"\x1bPq\"1;1;64;24")
+                .starts_with(b"\x1bP0;1q\"1;1;64;32")
         );
         assert!(outcome.frame.encoded_sixel.ends_with(b"\x1b\\"));
         assert!(outcome.frame.encoded_sixel.capacity() <= bound.encoded_capacity_bytes);
         assert!(outcome.frame.encoded_sixel.len() <= outcome.frame.encoded_sixel.capacity());
 
-        // Count defined palette registers (#idx;2;) — must be <= 32.
+        // Rich gradient preserves >32 colors (up to 256).
         let s = std::str::from_utf8(&outcome.frame.encoded_sixel).expect("ascii sixel");
         let reg_defs = s.matches(";2;").count();
         assert!(
-            (1..=MAX_SIXEL_COLORS).contains(&reg_defs),
-            "expected 1..=32 palette defs, got {reg_defs}"
+            reg_defs > 32 && reg_defs <= MAX_SIXEL_COLORS,
+            "expected 33..=256 palette defs, got {reg_defs}"
         );
         assert_eq!(
             ledger.worker_reserved,
@@ -839,17 +1007,62 @@ mod tests {
             .release_worker(decoded.worker_reservation)
             .expect("release rgba");
         assert_eq!(ledger.worker_reserved, 0);
+
+        outcome2
+            .release_worker_reservation(&mut ledger2)
+            .expect("release encoded 2");
+        ledger2
+            .release_worker(decoded.worker_reservation)
+            .expect("release rgba 2");
+        assert_eq!(ledger2.worker_reserved, 0);
+    }
+
+    #[test]
+    fn encoder_transparent_alpha_uses_theme_matte_and_p2_transparent_mode() {
+        let (mut key, viewport) = sample_request();
+        key.matte_rgb = (20, 19, 33);
+        let rgba = vec![
+            0, 0, 0, 0, // fully transparent (not painted; P2=1 preserves bg)
+            200, 100, 50, 128, // half transparent -> blended over (20, 19, 33)
+        ];
+        let worker_reservation = rgba.capacity();
+        let decoded = DecodedCover {
+            source_dimensions: CoverDimensions::new(2, 1),
+            output_dimensions: CoverDimensions::new(2, 1),
+            rgba,
+            worker_reservation,
+        };
+        let mut ledger = MemoryLedger::new();
+        ledger
+            .reserve_worker(decoded.worker_reservation)
+            .expect("reserve rgba");
+        let outcome =
+            encode_sixel_frame(key, viewport, &decoded, &mut ledger).expect("encode alpha");
+        let s = std::str::from_utf8(&outcome.frame.encoded_sixel).expect("ascii");
+        assert!(s.starts_with("\x1bP0;1q\"1;1;2;1"));
+        assert!(
+            s.contains("?@"),
+            "pixel 0 should remain unpainted '?' before pixel 1 '@'"
+        );
+        outcome
+            .release_worker_reservation(&mut ledger)
+            .expect("release");
+        ledger
+            .release_worker(decoded.worker_reservation)
+            .expect("release rgba");
+        assert_eq!(ledger.worker_reserved, 0);
     }
 
     #[test]
     fn encoder_respects_worker_budget_boundary_and_releases_on_encode_limit() {
         let (key, viewport) = sample_request();
         let decoded = solid_decoded_cover(16, 12, 8);
-        let bound = encoder_bound_bytes(decoded.output_dimensions).expect("bound");
+        let min_bound =
+            encoder_bound_bytes_for_colors(decoded.output_dimensions, 32).expect("32-color bound");
 
-        // 1 byte short of required encoder bound -> fail before any allocation, ledger unchanged.
+        // 1 byte short of minimum 32-color bound -> fail before any allocation, ledger unchanged.
         let mut short_ledger = MemoryLedger::new();
-        let pre_reserve = WORKER_CAPACITY_LIMIT - bound.total_additional_bytes + 1;
+        let pre_reserve = WORKER_CAPACITY_LIMIT - min_bound.total_additional_bytes + 1;
         short_ledger
             .reserve_worker(pre_reserve)
             .expect("pre-reserve");
@@ -858,20 +1071,22 @@ mod tests {
         assert_eq!(
             err,
             EncodeError::WorkerBudgetExceeded {
-                required: bound.total_additional_bytes,
-                remaining: bound.total_additional_bytes - 1,
+                required: min_bound.total_additional_bytes,
+                remaining: min_bound.total_additional_bytes - 1,
             }
         );
         assert_eq!(short_ledger.worker_reserved, pre_reserve);
 
-        // Exact fit at 64 MiB boundary -> succeeds cleanly.
+        // Exact fit for 32-color tier at 64 MiB boundary -> dynamically adapts tier & succeeds.
         let mut exact_ledger = MemoryLedger::new();
-        let exact_pre = WORKER_CAPACITY_LIMIT - bound.total_additional_bytes;
+        let exact_pre = WORKER_CAPACITY_LIMIT - min_bound.total_additional_bytes;
         exact_ledger
             .reserve_worker(exact_pre)
             .expect("exact pre-reserve");
         let ok = encode_sixel_frame(key.clone(), viewport, &decoded, &mut exact_ledger)
-            .expect("exact boundary must succeed");
+            .expect("exact minimum tier boundary must succeed");
+        let s = std::str::from_utf8(&ok.frame.encoded_sixel).expect("ascii sixel");
+        assert!(s.matches(";2;").count() <= 32);
         ok.release_worker_reservation(&mut exact_ledger)
             .expect("release");
         assert_eq!(exact_ledger.worker_reserved, exact_pre);
@@ -892,6 +1107,7 @@ mod tests {
     #[test]
     fn encoder_max_1024_worst_case_bound_fits_under_max_sixel_bytes() {
         let bound = encoder_bound_bytes(CoverDimensions::new(1024, 1024)).expect("1024x1024 bound");
+        assert_eq!(bound.max_colors, 32);
         assert!(bound.encoded_capacity_bytes <= MAX_SIXEL_BYTES);
         assert_eq!(bound.quantizer_storage.histogram_bytes(), Some(131_072));
         assert_eq!(bound.quantizer_storage.pixel_index_capacity, 1_048_576);

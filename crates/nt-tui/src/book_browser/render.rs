@@ -1,5 +1,5 @@
 use super::*;
-use crate::theme::{SymbolMode, SymbolSet, ThemeTokens};
+use crate::theme::{ImageSizePreset, SymbolMode, SymbolSet, ThemeTokens};
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::buffer::{Buffer, CellWidth};
 use ratatui::layout::Rect;
@@ -57,6 +57,7 @@ pub(crate) struct BrowserFrame {
     chapters_expanded: bool,
     selected_entry: Option<BookEntryId>,
     selected_entry_title: String,
+    image_size: ImageSizePreset,
 }
 
 pub(crate) fn cover_viewport(
@@ -111,6 +112,7 @@ fn layout(area: Rect) -> (Rect, Rect, Rect, Rect, Rect, Rect) {
     (toolbar, notice, body, tree, detail, footer)
 }
 
+const SEARCH_LINK: &str = "[/] Tìm chương";
 fn fitted(text: &str, width: u16) -> String {
     let mut used = 0;
     let mut output = String::new();
@@ -228,15 +230,17 @@ impl Browser {
                 self.sidebar_full,
                 self.chapters_expanded(),
                 SymbolSet::for_mode(SymbolMode::Unicode),
+                self.image_size,
             );
             let ready = self.context().is_some();
-            let cover_ok = shell_cover_viewport(
+            let cover_ok = shell_cover_viewport_with(
                 area,
                 ready,
                 mode,
                 self.volumes.len(),
                 self.sidebar_full,
                 self.chapters_expanded(),
+                self.image_size,
             )
             .is_some();
             if let Some(hero) = &hero_layout.hero {
@@ -310,6 +314,7 @@ impl Browser {
                 chapters_expanded: self.chapters_expanded(),
                 selected_entry: None,
                 selected_entry_title: String::new(),
+                image_size: self.image_size,
             };
         }
         let two_pane = self.two_pane(area.width);
@@ -513,12 +518,12 @@ impl Browser {
                 }
             })
         };
-        let first_tree_id = tree.first().map(|(_, id)| *id);
+        let visible_entry = ids.get(tree_selected).copied();
         let selected_entry_title = self
             .outline
             .as_ref()
             .and_then(|outline| {
-                let id = self.place.tree.or(first_tree_id)?;
+                let id = visible_entry?;
                 outline.entries.get(id.0).map(|entry| entry.title.clone())
             })
             .unwrap_or_default();
@@ -565,8 +570,9 @@ impl Browser {
                 .as_ref()
                 .map_or(0, |outline| outline.issue_records),
             chapters_expanded: self.chapters_expanded(),
-            selected_entry: self.place.tree.or(first_tree_id),
+            selected_entry: visible_entry,
             selected_entry_title,
+            image_size: self.image_size,
         }
     }
 
@@ -651,6 +657,7 @@ impl Browser {
             sidebar_full,
             frame.chapters_expanded,
             symbols,
+            self.image_size,
         );
         let step = |current: usize, max: usize| {
             if down {
@@ -714,6 +721,8 @@ impl Browser {
                     }
                 }
                 KeyCode::Char('g' | 'G') => self.place.image_use.map(Action::Occurrence),
+                KeyCode::Char('-' | '[') => Some(Action::ShrinkImageSize),
+                KeyCode::Char('+' | '=' | ']') => Some(Action::GrowImageSize),
                 KeyCode::F(1) => return None,
                 _ => return Some(Effect::None),
             };
@@ -730,10 +739,15 @@ impl Browser {
                 KeyCode::Enter => {
                     self.chapter_search_active = false;
                     let ids = content::tree(self);
-                    if let Some(first) = ids.first().copied() {
-                        self.place.tree = Some(first);
+                    if let Some(chosen) = self
+                        .place
+                        .tree
+                        .filter(|id| ids.contains(id))
+                        .or_else(|| ids.first().copied())
+                    {
+                        self.place.tree = Some(chosen);
                         if self.two_pane(area.width) {
-                            self.place.mode = Mode::Entry(first);
+                            self.place.mode = Mode::Entry(chosen);
                             self.place.tree_focus = false;
                         }
                     }
@@ -762,6 +776,8 @@ impl Browser {
         if key.code == KeyCode::Char('/') && matches!(self.place.mode, Mode::Tree | Mode::Entry(_))
         {
             self.chapter_search_active = true;
+            self.place.cover_focus = false;
+            self.library_chapters_collapsed = false;
             if self.overview_mode {
                 self.overview_chapters_expanded = true;
             }
@@ -837,6 +853,10 @@ impl Browser {
             KeyCode::Left | KeyCode::Right if !self.catalog_ready => Some(Effect::None),
             KeyCode::Up | KeyCode::Down => {
                 if in_tree {
+                    if self.in_shell && !self.chapters_expanded() {
+                        self.action(Action::ToggleChapters);
+                        return Some(Effect::None);
+                    }
                     let ids = content::tree(self);
                     if !ids.is_empty() {
                         let at = ids
@@ -882,6 +902,9 @@ impl Browser {
                 Some(Effect::None)
             }
             KeyCode::Enter => {
+                if in_tree && frame.tree.is_empty() && !self.chapter_query.is_empty() {
+                    return Some(Effect::None);
+                }
                 if in_tree {
                     if !(frame.tree_scroll..frame.tree_scroll.saturating_add(height))
                         .contains(&frame.tree_selected)
@@ -889,9 +912,8 @@ impl Browser {
                         return Some(Effect::None);
                     }
                     if self.in_shell
-                        && let Mode::Entry(entry) = self.place.mode
+                        && let Some(target) = frame.selected_entry
                     {
-                        let target = self.place.tree.unwrap_or(entry);
                         return Some(self.action(Action::Read(target, 0)));
                     }
                     Some(
@@ -1175,6 +1197,20 @@ impl BrowserFrame {
         }
     }
 
+    fn chapter_summary(&self, symbols: SymbolSet) -> String {
+        let tri = match (self.chapters_expanded, symbols.ascii) {
+            (true, true) => "v",
+            (true, false) => "▾",
+            (false, true) => ">",
+            (false, false) => "▸",
+        };
+        let count = self.tree.len();
+        if self.chapter_query.is_empty() && count != self.main_chapters {
+            format!("{tri} Mục lục ({count})")
+        } else {
+            format!("{tri} Chương truyện ({count})")
+        }
+    }
     pub(crate) fn hit_in_shell(
         &self,
         main_area: Rect,
@@ -1197,10 +1233,11 @@ impl BrowserFrame {
             sidebar_full,
             self.chapters_expanded,
             symbols,
+            self.image_size,
         );
-        for (rect, vol_id) in &hero_layout.volume_pills {
+        for (rect, index) in &hero_layout.volume_pills {
             if rect.contains((x, y).into()) {
-                return Some(Action::SelectVolume(vol_id.clone()));
+                return Some(Action::SelectVolume(self.volumes[*index].0.clone()));
             }
         }
         if let Some(hero) = &hero_layout.hero {
@@ -1210,6 +1247,7 @@ impl BrowserFrame {
             for (rect, action, _, _) in shell_hero_button_rects(
                 hero.actions_rect,
                 self.ready,
+                !self.chapter_query.is_empty(),
                 self.selected_entry,
                 self.image_count,
                 symbols,
@@ -1219,7 +1257,16 @@ impl BrowserFrame {
                 }
             }
             if hero.summary_rect.contains((x, y).into()) {
-                return Some(Action::ToggleChapters);
+                let start = hero.summary_rect.x + self.chapter_summary(symbols).cell_width();
+                return if x < start {
+                    Some(Action::ToggleChapters)
+                } else if !self.chapters_expanded
+                    && (start + 2..start + 2 + SEARCH_LINK.cell_width()).contains(&x)
+                {
+                    Some(Action::ToggleChapterSearch)
+                } else {
+                    None
+                };
             }
             if self.chapters_expanded {
                 if hero.clear_btn.contains((x, y).into()) && !self.chapter_query.is_empty() {
@@ -1230,7 +1277,7 @@ impl BrowserFrame {
                 }
                 if hero.list_rect.contains((x, y).into()) {
                     let index = self.tree_scroll + usize::from(y - hero.list_rect.y);
-                    return self.tree.get(index).map(|(_, id)| Action::Entry(*id));
+                    return self.tree.get(index).map(|(_, id)| Action::Read(*id, 0));
                 }
                 for (rect, action, _) in shell_chapter_footer_rects(
                     hero.chapter_footer_rect,
@@ -1295,6 +1342,7 @@ impl BrowserFrame {
             sidebar_full,
             self.chapters_expanded,
             symbols,
+            self.image_size,
         );
         let controls_focused = matches!(
             state.shell_focus(),
@@ -1302,9 +1350,8 @@ impl BrowserFrame {
         );
 
         if !hero_layout.volume_pills.is_empty() {
-            for ((rect, _), (_, label, active)) in
-                hero_layout.volume_pills.iter().zip(self.volumes.iter())
-            {
+            for (rect, index) in &hero_layout.volume_pills {
+                let (_, label, active) = &self.volumes[*index];
                 let style = if *active {
                     if no_color {
                         Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD)
@@ -1321,7 +1368,14 @@ impl BrowserFrame {
                 };
                 buffer.set_style(*rect, style);
                 Paragraph::new(Span::styled(
-                    ascii_safe(&format!(" {label} "), symbols.ascii),
+                    {
+                        let text = ascii_safe(label, symbols.ascii);
+                        if text.cell_width().saturating_add(2) > rect.width {
+                            format!(" {}...", fitted(&text, rect.width.saturating_sub(4)))
+                        } else {
+                            format!(" {text} ")
+                        }
+                    },
                     style,
                 ))
                 .render(*rect, buffer);
@@ -1347,13 +1401,14 @@ impl BrowserFrame {
 
             let sixel_drawing = self.has_cover
                 && self.cover_status.contains("Đang hiển thị (Sixel)")
-                && shell_cover_viewport(
+                && shell_cover_viewport_with(
                     main_area,
                     self.ready,
                     self.mode,
                     self.volumes.len(),
                     sidebar_full,
                     self.chapters_expanded,
+                    self.image_size,
                 )
                 .is_some();
             if !sixel_drawing && !cover_inner.is_empty() {
@@ -1366,6 +1421,8 @@ impl BrowserFrame {
                     }
                 } else if !self.has_cover {
                     "Chưa có ảnh bìa"
+                } else if self.cover_status.contains("Terminal chưa hỗ trợ Sixel") {
+                    "Terminal chưa hỗ trợ Sixel"
                 } else if self.cover_status.is_empty() {
                     "Bìa tập"
                 } else {
@@ -1414,8 +1471,17 @@ impl BrowserFrame {
             } else {
                 self.workspace_label.as_str()
             };
+            let active_vol = self
+                .volumes
+                .iter()
+                .find(|(_, _, active)| *active)
+                .map(|(_, label, _)| label.as_str())
+                .filter(|label| !label.is_empty() && *label != self.title);
+            let header_label = match active_vol {
+                Some(vol) => ascii_safe(&format!("{ws} / {vol}"), symbols.ascii),
+                None => ascii_safe(ws, symbols.ascii),
+            };
             let divider_sym = if symbols.ascii { "|" } else { "·" };
-            let header_label = ascii_safe(&format!("{ws} / {}", self.title), symbols.ascii);
             Paragraph::new(Span::styled(
                 fitted(&header_label, hero.info_rect.width),
                 Style::default().fg(tokens.color(tokens.accent_secondary, no_color)),
@@ -1508,10 +1574,15 @@ impl BrowserFrame {
                 );
             }
             if hero.info_rect.height > 4 {
-                let dev_note = format!(
-                    "Tiến độ dịch / kiểm duyệt {divider_sym} Đang phát triển (Phase 03{}04)",
-                    if symbols.ascii { "-" } else { "–" }
-                );
+                let phase = if symbols.ascii { "03-04" } else { "03–04" };
+                let status = format!("Đang phát triển (Phase {phase})");
+                let dev_note = if hero.info_rect.width >= 60 {
+                    format!("Tiến độ dịch / kiểm duyệt {divider_sym} {status}")
+                } else if hero.info_rect.width >= 44 {
+                    format!("Dịch & duyệt {divider_sym} {status}")
+                } else {
+                    status
+                };
                 Paragraph::new(Span::styled(
                     fitted(&dev_note, hero.info_rect.width),
                     Style::default().fg(tokens.color(tokens.text_muted, no_color)),
@@ -1526,12 +1597,13 @@ impl BrowserFrame {
                     buffer,
                 );
             }
-            if hero.info_rect.height > 5 {
-                let track_char = if symbols.ascii { "-" } else { "░" };
-                let track_w = hero.info_rect.width.min(44) as usize;
+            if hero.info_rect.height > 5 && !self.notice.is_empty() {
                 Paragraph::new(Span::styled(
-                    track_char.repeat(track_w),
-                    Style::default().fg(tokens.color(tokens.progress_track, no_color)),
+                    fitted(
+                        &ascii_safe(&self.notice, symbols.ascii),
+                        hero.info_rect.width,
+                    ),
+                    Style::default().fg(tokens.color(tokens.accent_secondary, no_color)),
                 ))
                 .render(
                     Rect::new(
@@ -1543,28 +1615,11 @@ impl BrowserFrame {
                     buffer,
                 );
             }
-            if hero.info_rect.height > 6 && !self.notice.is_empty() {
-                Paragraph::new(Span::styled(
-                    fitted(
-                        &ascii_safe(&self.notice, symbols.ascii),
-                        hero.info_rect.width,
-                    ),
-                    Style::default().fg(tokens.color(tokens.accent_secondary, no_color)),
-                ))
-                .render(
-                    Rect::new(
-                        hero.info_rect.x,
-                        hero.info_rect.y.saturating_add(6),
-                        hero.info_rect.width,
-                        1,
-                    ),
-                    buffer,
-                );
-            }
 
             for (rect, _, label, is_primary) in shell_hero_button_rects(
                 hero.actions_rect,
                 self.ready,
+                !self.chapter_query.is_empty(),
                 self.selected_entry,
                 self.image_count,
                 symbols,
@@ -1587,29 +1642,26 @@ impl BrowserFrame {
 
             render_divider(buffer, hero.hero_divider, tokens, symbols, no_color);
 
-            let tri = if self.chapters_expanded {
-                if symbols.ascii { "v" } else { "▾" }
-            } else if symbols.ascii {
-                ">"
+            let hint = if !self.chapters_expanded {
+                format!("  {SEARCH_LINK}")
+            } else if !self.chapter_query.is_empty() {
+                "  kết quả".into()
             } else {
-                "▸"
+                String::new()
             };
-            let count = if self.tree.is_empty() {
-                self.main_chapters
-            } else {
-                self.tree.len()
-            };
-            let summary_line = ratatui::text::Line::from(vec![
+            Paragraph::new(ratatui::text::Line::from(vec![
                 Span::styled(
-                    format!("{tri} Chương truyện "),
-                    Style::default().fg(tokens.color(tokens.text_secondary, no_color)),
+                    self.chapter_summary(symbols),
+                    Style::default()
+                        .fg(tokens.color(tokens.text_primary, no_color))
+                        .add_modifier(Modifier::BOLD),
                 ),
                 Span::styled(
-                    format!("({count})"),
-                    Style::default().fg(tokens.color(tokens.text_muted, no_color)),
+                    hint,
+                    Style::default().fg(tokens.color(tokens.accent_secondary, no_color)),
                 ),
-            ]);
-            Paragraph::new(summary_line).render(hero.summary_rect, buffer);
+            ]))
+            .render(hero.summary_rect, buffer);
 
             if self.chapters_expanded && !hero.search_bar.is_empty() {
                 let query_display = if self.chapter_query.is_empty() {
@@ -1670,15 +1722,14 @@ impl BrowserFrame {
                         );
                     }
                 } else if !hero.list_rect.is_empty() {
-                    for (idx, (text, id)) in self
+                    for (idx, (text, _)) in self
                         .tree
                         .iter()
                         .enumerate()
                         .skip(self.tree_scroll)
                         .take(usize::from(hero.list_rect.height))
                     {
-                        let selected = idx == self.tree_selected
-                            || Some(*id) == self.selected_entry && self.tree_selected == idx;
+                        let selected = idx == self.tree_selected;
                         let marker = if selected {
                             symbols.active
                         } else {
@@ -1826,7 +1877,7 @@ struct HeroLayout {
 }
 
 struct ShellHeroLayout {
-    volume_pills: Vec<(Rect, VolumeId)>,
+    volume_pills: Vec<(Rect, usize)>,
     switcher_divider: Rect,
     hero: Option<HeroLayout>,
     sub_head: Rect,
@@ -1856,6 +1907,7 @@ fn shell_hero_layout(
     sidebar_full: bool,
     chapters_expanded: bool,
     symbols: SymbolSet,
+    image_size: ImageSizePreset,
 ) -> ShellHeroLayout {
     shell_hero_layout_with_switcher(
         main_area,
@@ -1865,9 +1917,11 @@ fn shell_hero_layout(
         sidebar_full,
         chapters_expanded,
         symbols,
+        image_size,
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn shell_hero_layout_with_switcher(
     main_area: Rect,
     mode: Mode,
@@ -1876,6 +1930,7 @@ fn shell_hero_layout_with_switcher(
     sidebar_full: bool,
     chapters_expanded: bool,
     symbols: SymbolSet,
+    image_size: ImageSizePreset,
 ) -> ShellHeroLayout {
     let page_area = volume_page_area(main_area);
     let mut y = page_area.y;
@@ -1884,13 +1939,31 @@ fn shell_hero_layout_with_switcher(
 
     if is_hero && !sidebar_full && has_volumes && page_area.height >= 12 {
         let mut x = page_area.x;
-        for (vol_id, label, _) in volumes {
-            let text = ascii_safe(&format!(" {label} "), symbols.ascii);
-            let width = text.cell_width();
+        let pill_width = |label: &str| {
+            ascii_safe(label, symbols.ascii)
+                .cell_width()
+                .saturating_add(2)
+                .min(26)
+                .min(page_area.width)
+        };
+        let mut start = volumes.iter().position(|v| v.2).unwrap_or_default();
+        let mut used = volumes.get(start).map_or(0, |v| pill_width(&v.1));
+        while start > 0 {
+            let next = used
+                .saturating_add(1)
+                .saturating_add(pill_width(&volumes[start - 1].1));
+            if next > page_area.width {
+                break;
+            }
+            used = next;
+            start -= 1;
+        }
+        for (index, (_, label, _)) in volumes.iter().enumerate().skip(start) {
+            let width = pill_width(label);
             if x.saturating_add(width) > page_area.right() {
                 break;
             }
-            volume_pills.push((Rect::new(x, y, width, 1), vol_id.clone()));
+            volume_pills.push((Rect::new(x, y, width, 1), index));
             x = x.saturating_add(width.saturating_add(1));
         }
         y = y.saturating_add(2);
@@ -1899,23 +1972,91 @@ fn shell_hero_layout_with_switcher(
     if is_hero {
         let avail_h = page_area.bottom().saturating_sub(y);
         let hero_h = if !chapters_expanded {
-            if avail_h >= 18 {
-                13
-            } else if avail_h >= 13 {
-                10
-            } else {
-                7
+            match image_size {
+                ImageSizePreset::Small => {
+                    if avail_h >= 12 {
+                        9
+                    } else {
+                        avail_h.clamp(7, 9)
+                    }
+                }
+                ImageSizePreset::Medium => {
+                    if avail_h >= 18 {
+                        13
+                    } else if avail_h >= 13 {
+                        10
+                    } else {
+                        7
+                    }
+                }
+                ImageSizePreset::Large => {
+                    if avail_h >= 22 {
+                        17
+                    } else if avail_h >= 17 {
+                        15
+                    } else if avail_h >= 13 {
+                        13
+                    } else {
+                        avail_h.max(7)
+                    }
+                }
             }
-        } else if avail_h >= 24 {
-            11
-        } else if avail_h >= 18 {
-            9
         } else {
-            7
+            match image_size {
+                ImageSizePreset::Small => 7,
+                ImageSizePreset::Medium => {
+                    if avail_h >= 24 {
+                        11
+                    } else if avail_h >= 18 {
+                        9
+                    } else {
+                        7
+                    }
+                }
+                ImageSizePreset::Large => {
+                    if avail_h >= 24 {
+                        13
+                    } else if avail_h >= 18 {
+                        11
+                    } else {
+                        8
+                    }
+                }
+            }
         };
-        let cover_w = if page_area.width >= 60 { 23 } else { 15 }.min(page_area.width / 3);
+        let gap: u16 = if page_area.width >= 72 { 3 } else { 2 };
+        let max_for_info = page_area
+            .width
+            .saturating_sub(gap.saturating_add(32))
+            .max(12);
+        let desired_cover_w = match image_size {
+            ImageSizePreset::Small => {
+                if page_area.width >= 60 {
+                    17
+                } else {
+                    15
+                }
+            }
+            ImageSizePreset::Medium => {
+                if page_area.width >= 60 {
+                    23
+                } else {
+                    15
+                }
+            }
+            ImageSizePreset::Large => {
+                if page_area.width >= 76 {
+                    30
+                } else if page_area.width >= 64 {
+                    27
+                } else {
+                    20
+                }
+            }
+        };
+        let cover_w = desired_cover_w.min(max_for_info).min(page_area.width / 2);
         let cover_box = Rect::new(page_area.x, y, cover_w, hero_h);
-        let gap = if page_area.width >= 72 { 3 } else { 2 };
+        let gap: u16 = if page_area.width >= 72 { 3 } else { 2 };
         let info_x = cover_box.right().saturating_add(gap);
         let info_w = page_area.right().saturating_sub(info_x);
         let actions_h = if hero_h >= 7 { 2 } else { 1 };
@@ -2007,13 +2148,14 @@ fn shell_hero_layout_with_switcher(
     }
 }
 
-pub(crate) fn shell_cover_viewport(
+pub(crate) fn shell_cover_viewport_with(
     main_area: Rect,
     ready: bool,
     mode: Mode,
     volume_count: usize,
     sidebar_full: bool,
     chapters_expanded: bool,
+    image_size: ImageSizePreset,
 ) -> Option<crate::cover_images::ViewportRect> {
     if !ready
         || !matches!(mode, Mode::Tree | Mode::Entry(_))
@@ -2030,6 +2172,7 @@ pub(crate) fn shell_cover_viewport(
         sidebar_full,
         chapters_expanded,
         SymbolSet::for_mode(SymbolMode::Unicode),
+        image_size,
     );
     let hero = layout.hero?;
     crate::cover_images::ViewportRect::new(
@@ -2043,16 +2186,24 @@ pub(crate) fn shell_cover_viewport(
 fn shell_hero_button_rects(
     area: Rect,
     ready: bool,
+    filtered: bool,
     selected_entry: Option<BookEntryId>,
     image_count: Option<usize>,
     symbols: SymbolSet,
 ) -> Vec<(Rect, Action, String, bool)> {
     let mut specs = Vec::new();
-    let primary_action = selected_entry
-        .filter(|_| ready)
-        .map_or(Action::Import, |id| Action::Read(id, 0));
+    let primary_action = selected_entry.filter(|_| ready).map_or(
+        if ready && filtered {
+            Action::ClearChapterSearch
+        } else {
+            Action::Import
+        },
+        |id| Action::Read(id, 0),
+    );
     let primary_label = if ready && selected_entry.is_some() {
         format!(" Đọc nguyên tác {} ", symbols.right)
+    } else if ready && filtered {
+        " Xóa bộ lọc ".to_owned()
     } else if symbols.ascii {
         " + Nhập tập truyện ".to_owned()
     } else {
@@ -2069,9 +2220,11 @@ fn shell_hero_button_rects(
             false,
         ));
         specs.push(("Cần xem lại".to_owned(), Action::Issues, false));
-        specs.push(("Thao tác khác [F2]".to_owned(), Action::More, false));
+        specs.push(("Thao tác khác (F2)".to_owned(), Action::More, false));
     }
-    specs.push(("Nhập tập".to_owned(), Action::Import, false));
+    if ready && (selected_entry.is_some() || filtered) {
+        specs.push(("Nhập tập".to_owned(), Action::Import, false));
+    }
 
     let mut x = area.x;
     let mut row_y = area.y;
@@ -2114,7 +2267,7 @@ fn shell_chapter_footer_rects(
             Action::Read(entry, 0),
         ),
         ("Ảnh chương".to_owned(), Action::Images(Some(entry))),
-        ("Thao tác khác [F2]".to_owned(), Action::More),
+        ("Thao tác khác (F2)".to_owned(), Action::More),
     ];
     let mut x = area.x;
     let mut out = Vec::new();
@@ -2279,6 +2432,13 @@ fn render_shell_rows(
         } else {
             Style::default().fg(tokens.color(tokens.text_primary, no_color))
         };
+        let line = Rect::new(area.x, area.y + (index - scroll) as u16, area.width, 1);
+        let style = if no_color && selected && focused {
+            style.add_modifier(Modifier::REVERSED)
+        } else {
+            style
+        };
+        buffer.set_style(line, style);
         Paragraph::new(Span::styled(
             fitted(
                 &ascii_safe(&format!("{marker} {}", row.text), symbols.ascii),
@@ -2286,9 +2446,6 @@ fn render_shell_rows(
             ),
             style,
         ))
-        .render(
-            Rect::new(area.x, area.y + (index - scroll) as u16, area.width, 1),
-            buffer,
-        );
+        .render(line, buffer);
     }
 }

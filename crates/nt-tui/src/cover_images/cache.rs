@@ -22,6 +22,7 @@ pub(crate) struct CoverCacheKey {
     pub(crate) source_len: usize,
     pub(crate) viewport: ViewportRect,
     pub(crate) cell_pixel_size: CellPixelSize,
+    pub(crate) matte_rgb: (u8, u8, u8),
 }
 
 impl CoverCacheKey {
@@ -35,6 +36,7 @@ impl CoverCacheKey {
             source_len: key.source_len,
             viewport: key.viewport,
             cell_pixel_size: key.cell_pixel_size,
+            matte_rgb: key.matte_rgb,
         }
     }
 }
@@ -282,10 +284,12 @@ mod tests {
             source_len: 100 + image_id,
             viewport,
             cell_pixel_size: cell,
+            matte_rgb: (0, 0, 0),
             serial,
         };
-        let quant = QuantizerStorage::for_dimensions(CoverDimensions::new(16, 16)).expect("quant");
-        SixelFrame::new(key, viewport, encoded, rgba_cap, quant).expect("valid frame")
+        let dims = CoverDimensions::new(16, 16);
+        let quant = QuantizerStorage::for_dimensions(dims).expect("quant");
+        SixelFrame::new(key, viewport, dims, encoded, rgba_cap, quant).expect("valid frame")
     }
 
     #[test]
@@ -312,6 +316,7 @@ mod tests {
             source_len: 101,
             viewport: ViewportRect::new(0, 0, 20, 10).unwrap(),
             cell_pixel_size: CellPixelSize::new(8, 16).unwrap(),
+            matte_rgb: (0, 0, 0),
             serial: 99,
         };
         let key2 = CoverRequestKey {
