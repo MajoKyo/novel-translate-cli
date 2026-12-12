@@ -7,6 +7,10 @@ pub(super) use migration_v3::{apply_m003, migrate_v2_to_v3, validate_m003};
 mod migration_v4;
 pub(super) use migration_v4::{apply_m004, migrate_v3_to_v4, validate_m004};
 
+#[path = "migration_v5.rs"]
+mod migration_v5;
+pub(super) use migration_v5::{apply_m005, migrate_v4_to_v5, validate_m005};
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -279,6 +283,26 @@ mod tests {
         connection
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("read schema version")
+    }
+
+    #[test]
+    fn delayed_opener_accepts_completed_upgrades_without_new_backups() {
+        let temp = TestDirectory::new();
+        let mut delayed = create_v1(temp.path());
+        migrate_v1_to_v2(temp.path(), &mut delayed).unwrap();
+        // Another opener finishes while the first still has a v2 preflight.
+        let mut other = Connection::open(temp.path().join("series.sqlite3")).unwrap();
+        let upgrades = [migrate_v2_to_v3, migrate_v3_to_v4, super::migrate_v4_to_v5];
+        for upgrade in upgrades {
+            upgrade(temp.path(), &mut other).unwrap();
+        }
+        let entries = || fs::read_dir(temp.path()).unwrap().count();
+        let before = entries();
+        for upgrade in upgrades {
+            upgrade(temp.path(), &mut delayed).unwrap();
+            assert_eq!(user_version(&delayed), 5);
+            assert_eq!(entries(), before);
+        }
     }
 
     #[test]

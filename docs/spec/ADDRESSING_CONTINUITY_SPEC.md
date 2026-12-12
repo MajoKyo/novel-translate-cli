@@ -344,12 +344,12 @@ Những thành phần đó là nền tảng tham khảo, chưa đồng nghĩa to
 
 - [Đặc tả EPUB đầu vào](EPUB_INPUT_SPEC.md).
 - [Đặc tả giai đoạn Dịch](TRANSLATION_STAGE_SPEC.md).
-- [Dữ liệu rule, event, evidence và entity](../../internal/translation/domain/types.go).
-- [Ngữ cảnh từ revision đã chấp nhận](../../internal/translation/continuity/context.go).
-- [ID và alias nhân vật](../../internal/translation/continuity/entities.go).
-- [Phạm vi cảnh và thời điểm](../../internal/translation/engine/scene.go).
-- [Tập hợp lịch sử và dùng ngữ cảnh khi dịch](../../internal/translation/engine/runner.go).
-- [Hợp đồng candidate và review](../../internal/translation/model/contracts.go).
+- [Dữ liệu rule, event, evidence và entity](https://github.com/MajoKyo/novel-translate-cli/blob/eea1d7fbf5b1d537b69becdeea6960bf5790289e/internal/translation/domain/types.go).
+- [Ngữ cảnh từ revision đã chấp nhận](https://github.com/MajoKyo/novel-translate-cli/blob/eea1d7fbf5b1d537b69becdeea6960bf5790289e/internal/translation/continuity/context.go).
+- [ID và alias nhân vật](https://github.com/MajoKyo/novel-translate-cli/blob/eea1d7fbf5b1d537b69becdeea6960bf5790289e/internal/translation/continuity/entities.go).
+- [Phạm vi cảnh và thời điểm](https://github.com/MajoKyo/novel-translate-cli/blob/eea1d7fbf5b1d537b69becdeea6960bf5790289e/internal/translation/engine/scene.go).
+- [Tập hợp lịch sử và dùng ngữ cảnh khi dịch](https://github.com/MajoKyo/novel-translate-cli/blob/eea1d7fbf5b1d537b69becdeea6960bf5790289e/internal/translation/engine/runner.go).
+- [Hợp đồng candidate và review](https://github.com/MajoKyo/novel-translate-cli/blob/eea1d7fbf5b1d537b69becdeea6960bf5790289e/internal/translation/model/contracts.go).
 
 ## 12. Hợp đồng đã chốt ngày 04/11/2026
 

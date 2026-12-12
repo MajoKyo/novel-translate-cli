@@ -80,7 +80,7 @@ fn migrate_with_hook(
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(map_sqlite_error)?;
     let before = validate_database(&transaction)?;
-    if before.schema_version == 4 {
+    if before.schema_version >= 4 {
         return Ok(());
     }
     if before.schema_version != 3 {
@@ -128,7 +128,7 @@ fn migrate_with_hook(
     validate_database(connection).map(|_| ())
 }
 
-fn open_candidate(path: &Path) -> Result<Connection, WorkspaceError> {
+pub(super) fn open_candidate(path: &Path) -> Result<Connection, WorkspaceError> {
     let connection = Connection::open_with_flags(
         path,
         OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
@@ -139,12 +139,12 @@ fn open_candidate(path: &Path) -> Result<Connection, WorkspaceError> {
 }
 
 #[derive(Default)]
-struct BackupPins {
+pub(super) struct BackupPins {
     objects: Vec<Box<dyn Read + Send>>,
     images: Vec<PinnedImportSource>,
 }
 
-fn copy_backup_files(
+pub(super) fn copy_backup_files(
     root: &Path,
     backup: &Path,
     database: &Connection,
@@ -212,9 +212,14 @@ fn copy_backup_files(
         let relative: String = row.get(3).map_err(map_sqlite_error)?;
         let reference = object_reference(row, 4, 5)?;
         let source = images
-            .open_verified(&volume, epub, &path, reference)
+            .open_verified_at(&relative, reference)
             .map_err(|_| WorkspaceError::CorruptWorkspace)?;
-        if source.relative_path != relative {
+        if source.relative_path != relative
+            || !FileImportSourceStore::is_valid_source_relative_path(
+                &volume, None, epub, &path, &relative,
+            )
+            .unwrap_or(false)
+        {
             return Err(WorkspaceError::CorruptWorkspace);
         }
         let allocation = relative
@@ -229,7 +234,7 @@ fn copy_backup_files(
             .open_import_object(reference)
             .map_err(|_| WorkspaceError::CorruptWorkspace)?;
         image_copies
-            .materialize(&volume, epub, &path, reference, &mut object)
+            .materialize_at(&relative, reference, &mut object)
             .map_err(|_| WorkspaceError::StorageFailure)?;
         writeln!(
             manifest,
@@ -288,7 +293,7 @@ mod recovery_tests {
         let fixture = Fixture(parent);
         let root = fixture.0.join("series");
         let metadata = create_workspace(&SqliteWorkspaceRepository, &root).unwrap();
-        assert_eq!(metadata.schema_version, 4);
+        assert_eq!(metadata.schema_version, 5);
 
         let content = b"schema three object fixture";
         let store = FileObjectStore::new(&root).unwrap();
@@ -313,6 +318,7 @@ mod recovery_tests {
         database
             .execute_batch(
                 "BEGIN IMMEDIATE;
+             DROP TABLE volume_folders;
              DROP TABLE cp06_volume_registrations;
              PRAGMA user_version = 3;
              COMMIT;",
@@ -433,7 +439,7 @@ mod recovery_tests {
         }
 
         let upgraded = SqliteWorkspaceRepository.open(&root).unwrap();
-        assert_eq!(upgraded.schema_version, 4);
+        assert_eq!(upgraded.schema_version, 5);
         assert_eq!(upgraded.current_generation, generation);
         let mut after_retry = Vec::new();
         std::io::Read::read_to_end(&mut store.open_verified(hash).unwrap(), &mut after_retry)

@@ -1,4 +1,4 @@
-#![cfg(windows)]
+#![cfg(any(windows, target_os = "linux"))]
 
 #[path = "support/epub.rs"]
 mod epub;
@@ -284,15 +284,38 @@ fn one_registration_wins_on_a_shared_parent_and_replay_returns_the_same_generati
 #[test]
 fn schema_three_with_an_import_preserves_legacy_history_and_backs_up_the_source() {
     let fx = Fixture::new();
+    let series = SqliteWorkspaceRepository
+        .open(&fx.workspace)
+        .unwrap()
+        .series
+        .id;
+    let database = Connection::open(fx.workspace.join("series.sqlite3")).unwrap();
+    database
+        .execute(
+            "INSERT INTO volumes (series_id, volume_id, display_title, created_at_utc_ms)
+             VALUES (?1, ?2, 'Legacy Vol', 1)",
+            (series.as_str(), V1),
+        )
+        .unwrap();
+    database
+        .execute(
+            "INSERT INTO cp05_volume_versions (series_id, generation_id, volume_id, state, mode)
+             VALUES (?1, 'g0', ?2, 'unimported', 'all-text')",
+            (series.as_str(), V1),
+        )
+        .unwrap();
+    drop(database);
     assert!(matches!(fx.import(&fx.epub, V1).0, 0 | 4));
     let before = fx.version();
     let database = Connection::open(fx.workspace.join("series.sqlite3")).unwrap();
     database
-        .execute_batch("DROP TABLE cp06_volume_registrations; PRAGMA user_version=3;")
+        .execute_batch(
+            "DROP TABLE volume_folders; DROP TABLE cp06_volume_registrations; PRAGMA user_version=3;",
+        )
         .unwrap();
     drop(database);
     let opened = SqliteWorkspaceRepository.open(&fx.workspace).unwrap();
-    assert_eq!(opened.schema_version, 4);
+    assert_eq!(opened.schema_version, 5);
     assert_eq!(fx.version(), before);
     let id = VolumeId::parse(V1).unwrap();
     assert!(
@@ -305,10 +328,21 @@ fn schema_three_with_an_import_preserves_legacy_history_and_backs_up_the_source(
         .unwrap()
         .map(|entry| entry.unwrap().path())
         .find(|path| {
-            path.file_name()
+            if !path
+                .file_name()
                 .unwrap()
                 .to_string_lossy()
                 .starts_with(".nt-migration-backup-")
+            {
+                return false;
+            }
+            Connection::open(path.join("series.sqlite3"))
+                .ok()
+                .and_then(|db| {
+                    db.pragma_query_value(None, "user_version", |row| row.get::<_, u32>(0))
+                        .ok()
+                })
+                == Some(3)
         })
         .unwrap();
     let backed_up = Connection::open(backup.join("series.sqlite3")).unwrap();
@@ -330,4 +364,190 @@ fn schema_three_with_an_import_preserves_legacy_history_and_backs_up_the_source(
             .unwrap()
             .contains(&stored_path)
     );
+}
+
+#[test]
+fn multiple_volumes_get_short_sequential_folders_and_reimport_preserves_previous_snapshot() {
+    const V3: &str = "33333333333333333333333333333333";
+    let fx = Fixture::new();
+    let epub2 = fx.root.join("巻 02.epub");
+    let epub3 = fx.root.join("巻 03.epub");
+    let epub1_rev = fx.root.join("巻 01 rev.epub");
+    fs::write(
+        &epub2,
+        epub::book(3, &epub::CHAPTER.replace("第一章", "第二章")),
+    )
+    .unwrap();
+    fs::write(
+        &epub3,
+        epub::book(3, &epub::CHAPTER.replace("第一章", "第三章")),
+    )
+    .unwrap();
+    fs::write(
+        &epub1_rev,
+        epub::book(3, &epub::CHAPTER.replace("第一章", "第一章改")),
+    )
+    .unwrap();
+
+    let (code1, json1, _) = fx.import(&fx.epub, V1);
+    assert!(matches!(code1, 0 | 4));
+    let (code2, _, _) = fx.import(&epub2, V2);
+    assert!(matches!(code2, 0 | 4));
+    let (code3, _, _) = fx.import(&epub3, V3);
+    assert!(matches!(code3, 0 | 4));
+
+    assert!(
+        fx.workspace
+            .join("volumes/vol-01/images/source/OPS/Images/a.png")
+            .is_file()
+    );
+    assert!(
+        fx.workspace
+            .join("volumes/vol-02/images/source/OPS/Images/a.png")
+            .is_file()
+    );
+    assert!(
+        fx.workspace
+            .join("volumes/vol-03/images/source/OPS/Images/a.png")
+            .is_file()
+    );
+
+    let first_gen =
+        GenerationId::parse(json1["result"]["generation_id"].as_str().unwrap()).unwrap();
+    let (code_rev, json_rev, _) = fx.import(&epub1_rev, V1);
+    assert!(matches!(code_rev, 0 | 4));
+    let rev_sha = json_rev["result"]["epub_sha256"].as_str().unwrap();
+    assert!(
+        fx.workspace
+            .join(format!(
+                "volumes/vol-01/s/{}/images/source/OPS/Images/a.png",
+                &rev_sha[..12]
+            ))
+            .is_file()
+    );
+    let opened = SqliteWorkspaceRepository.open(&fx.workspace).unwrap();
+    let v1 = VolumeId::parse(V1).unwrap();
+    assert!(
+        read_saved_volume(&fx.workspace, &opened.series.id, &v1, Some(&first_gen))
+            .unwrap()
+            .record
+            .is_some()
+    );
+    assert!(
+        read_saved_volume(&fx.workspace, &opened.series.id, &v1, None)
+            .unwrap()
+            .record
+            .is_some()
+    );
+}
+
+#[test]
+fn large_japanese_volume_fits_within_import_working_memory_budget() {
+    let fx = Fixture::new();
+    let mut chapter = String::from(
+        r#"<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>Large</title></head><body><h1 id="title">第一章</h1>"#,
+    );
+    // ~4,500 paragraphs with ruby tags (~180,000 Japanese chars and >250k JSON objects),
+    // matching real multi-chapter Light Novel EPUB volumes.
+    let sentence = "異世界から始まる物語の本文が続き、<ruby>異世界<rt>いせかい</rt></ruby>の風が静かに吹き抜けていく。";
+    for index in 0..4_500 {
+        chapter.push_str(&format!("<p id=\"p{index}\">{sentence}</p>"));
+    }
+    chapter.push_str(
+        r#"<p id="end"><img src="../Images/a.png" alt="挿絵"/><a epub:type="noteref" href="notes.xhtml#note">1</a></p></body></html>"#,
+    );
+    let large_epub = fx.root.join("large-ln.epub");
+    fs::write(&large_epub, epub::book(3, &chapter)).unwrap();
+
+    let (code, json, _) = fx.import(&large_epub, V1);
+    assert!(
+        matches!(code, 0 | 4),
+        "large Japanese LN must import cleanly: {json}"
+    );
+    assert!(
+        fx.workspace
+            .join("volumes/vol-01/images/source/OPS/Images/a.png")
+            .is_file()
+    );
+}
+
+#[test]
+fn local_kobo_reader_script_imports_with_review_issue_while_remote_and_svg_scripts_stay_blocked() {
+    let fx = Fixture::new();
+    let png: Vec<u8> = "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000b49444154789c636000020000050001a5f645400000000049454e44ae426082"
+        .as_bytes()
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
+        .collect();
+    let container = br#"<?xml version="1.0"?><container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0"><rootfiles><rootfile full-path="item/standard.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#;
+    let opf = br#"<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/" version="3.0" unique-identifier="uid"><metadata><dc:identifier id="uid">urn:uuid:kobo-test-15</dc:identifier><dc:title>Kobo Shim Novel 15</dc:title><dc:language>ja</dc:language><meta property="dcterms:modified">2026-01-01T00:00:00Z</meta></metadata><manifest><item id="toc" href="navigation-documents.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="ch" href="xhtml/p-001.xhtml" media-type="application/xhtml+xml"/><item id="img" href="image/cover.png" media-type="image/png"/><item id="js-kobo" href="../js/kobo.js" media-type="application/javascript"/></manifest><spine><itemref idref="ch"/></spine></package>"#;
+    let nav = br#"<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>Navigation</title><script type="text/javascript" src="../js/kobo.js"/></head><body><nav epub:type="toc"><ol><li><a href="xhtml/p-001.xhtml#ch1">Chapter 1</a></li></ol></nav></body></html>"#;
+    let chapter = br#"<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>Chapter 1</title><script type="text/javascript" src="../../js/kobo.js"/></head><body><h1 id="ch1">Chapter 1</h1><p><span class="koboSpan" id="kobo.1.1">Static prose survives.</span><img src="../image/cover.png" alt="cover"/></p></body></html>"#;
+    let kobo_epub = fx.root.join("kobo-vol-15.epub");
+    fs::write(
+        &kobo_epub,
+        epub::stored_zip(&[
+            ("mimetype", b"application/epub+zip"),
+            ("META-INF/container.xml", container),
+            ("item/standard.opf", opf),
+            ("item/navigation-documents.xhtml", nav),
+            ("item/xhtml/p-001.xhtml", chapter),
+            ("item/image/cover.png", png.as_slice()),
+            ("js/kobo.js", b"function paginate() {}"),
+        ]),
+    )
+    .unwrap();
+
+    let (code, json, _) = fx.import(&kobo_epub, V1);
+    assert_eq!(
+        code, 4,
+        "kobo scripted EPUB should import as NeedsReview: {json}"
+    );
+    assert_eq!(json["result"]["published"], true);
+    assert!(
+        fx.workspace
+            .join("volumes/vol-01/images/source/item/image/cover.png")
+            .is_file()
+    );
+    assert!(
+        !fx.workspace
+            .join("volumes/vol-01/images/source/js/kobo.js")
+            .exists()
+    );
+
+    let remote_chapter = epub::CHAPTER.replace(
+        "</head>",
+        r#"<script type="text/javascript" src="https://blocked.invalid/app.js"/></head>"#,
+    );
+    let remote_epub = fx.root.join("remote-script.epub");
+    fs::write(&remote_epub, epub::book(3, &remote_chapter)).unwrap();
+    let (remote_code, remote_json, _) = fx.import(&remote_epub, V2);
+    assert_eq!(
+        remote_code, 3,
+        "remote script must remain blocked: {remote_json}"
+    );
+    assert_eq!(remote_json["issues"][0]["code"], "epub.source_incomplete");
+
+    let svg_opf = br#"<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/" version="3.0" unique-identifier="uid"><metadata><dc:identifier id="uid">urn:uuid:scripted-svg</dc:identifier><dc:title>Scripted SVG</dc:title><dc:language>ja</dc:language><meta property="dcterms:modified">2026-01-01T00:00:00Z</meta></metadata><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="ch" href="ch.xhtml" media-type="application/xhtml+xml"/><item id="pic" href="pic.svg" media-type="image/svg+xml"/></manifest><spine><itemref idref="ch"/></spine></package>"#;
+    let svg_nav = br#"<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>Nav</title></head><body><nav epub:type="toc"><ol><li><a href="ch.xhtml">Ch</a></li></ol></nav></body></html>"#;
+    let svg_ch = br#"<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Ch</title></head><body><p>Hello<img src="pic.svg" alt="svg"/></p></body></html>"#;
+    let scripted_svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><script>alert(1)</script><rect width="10" height="10"/></svg>"#;
+    let svg_epub = fx.root.join("scripted-svg.epub");
+    fs::write(
+        &svg_epub,
+        epub::stored_zip(&[
+            ("mimetype", b"application/epub+zip"),
+            ("META-INF/container.xml", br#"<?xml version="1.0"?><container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0"><rootfiles><rootfile full-path="OPS/book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#),
+            ("OPS/book.opf", svg_opf),
+            ("OPS/nav.xhtml", svg_nav),
+            ("OPS/ch.xhtml", svg_ch),
+            ("OPS/pic.svg", scripted_svg),
+        ]),
+    )
+    .unwrap();
+    let (svg_code, svg_json, _) = fx.import(&svg_epub, BAD);
+    assert_eq!(svg_code, 3, "scripted SVG must remain blocked: {svg_json}");
+    assert_eq!(svg_json["issues"][0]["code"], "epub.source_incomplete");
 }

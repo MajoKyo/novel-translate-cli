@@ -297,7 +297,7 @@ fn process_exit_inside_import_before_commit_leaves_previous_state_usable() {
             .open(&fixture.root)
             .unwrap()
             .schema_version,
-        4
+        5
     );
 }
 
@@ -436,4 +436,97 @@ fn after_commit_before_ack_child() {
     )
     .unwrap();
     std::process::exit(75);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_source_changed_after_verification_rolls_back_publication() {
+    use nt_domain::volume_import::VolumeResource;
+    use std::fs::File;
+    use std::time::{Duration, UNIX_EPOCH};
+
+    for stage in [CommitStage::BeforeTransaction, CommitStage::BeforeCommit] {
+        for move_parent in [false, true] {
+            let fixture = Fixture::new();
+            let store = FileObjectStore::new(&fixture.root).unwrap();
+            let source_store = crate::FileImportSourceStore::new(&fixture.root).unwrap();
+            let volume = VolumeId::parse(VOLUME).unwrap();
+            let original = store.put(&mut &ORIGINAL[..]).unwrap();
+            let payload = stage_import_payload(&store, &mut &PAYLOAD[..]).unwrap();
+            let image_bytes = b"original image";
+            let image = store.put(&mut image_bytes.as_slice()).unwrap();
+            let pin = source_store
+                .materialize(
+                    &volume,
+                    *original.hash.as_bytes(),
+                    "OPS/image.png",
+                    image,
+                    &mut image_bytes.as_slice(),
+                )
+                .unwrap();
+            let selected = fixture.root.join(&pin.relative_path);
+            let relative = pin.relative_path.clone();
+            drop(pin);
+            File::open(&selected)
+                .unwrap()
+                .set_modified(UNIX_EPOCH + Duration::from_secs(1))
+                .unwrap();
+
+            let request = VolumeImportWriteRequest::new(
+                fixture.series.clone(),
+                OperationId::parse(FIRST).unwrap(),
+                GenerationId::parse("g0").unwrap(),
+                GenerationId::parse(FIRST).unwrap(),
+                ImportOperation::Publish {
+                    volume_id: volume,
+                    state: ImportedVolumeState {
+                        mode: ScopeMode::AllText,
+                        epub_sha256: *original.hash.as_bytes(),
+                        mapping_version: [0x44; 32],
+                        payload,
+                    },
+                    resources: vec![VolumeResource {
+                        role: "Image".into(),
+                        canonical_path: "OPS/image.png".into(),
+                        object: image,
+                        source_relative_path: Some(relative),
+                    }],
+                    default_delta: None,
+                },
+                vec![original, payload.object, image],
+            )
+            .unwrap();
+            let mut connection = Connection::open(fixture.root.join("series.sqlite3")).unwrap();
+            let fingerprint = fingerprint_import(&request);
+            let mut changed = false;
+            let result = commit_with_hook(
+                &mut connection,
+                &store,
+                &fixture.series,
+                request,
+                fingerprint,
+                |at| {
+                    if at == stage {
+                        changed = true;
+                        if move_parent {
+                            let parent = selected.parent().unwrap();
+                            fs::rename(parent, parent.with_file_name("OPS-moved")).unwrap();
+                        } else {
+                            // Same inode and size. Metadata must still detect the write.
+                            assert_eq!(image_bytes.len(), b"replaced image".len());
+                            fs::write(&selected, b"replaced image").unwrap();
+                        }
+                    }
+                    Ok(())
+                },
+            );
+            assert!(changed, "the fault reached {stage:?}");
+            assert!(
+                result.is_err(),
+                "published after {stage:?} with move_parent={move_parent}"
+            );
+            fixture.assert_unpublished();
+            assert!(SqliteVolumeImportReader::open(&fixture.root).is_ok());
+        }
+    }
 }

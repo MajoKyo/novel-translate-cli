@@ -2,6 +2,8 @@
 
 mod classification_history;
 mod eligibility;
+#[cfg(target_os = "linux")]
+mod linux_capture;
 mod mapping_edit;
 mod persisted;
 mod prepare;
@@ -29,12 +31,15 @@ use std::fs::{File, OpenOptions};
 use std::io::{self, Read};
 #[cfg(windows)]
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+#[cfg(not(target_os = "linux"))]
 use std::path::Path;
 
 #[cfg(windows)]
 use nt_application::object_store::ImmutableObjectStore;
 use nt_application::object_store::ObjectStoreError;
+#[cfg(not(target_os = "linux"))]
 use nt_application::volume_import::ObjectReference;
+#[cfg(not(target_os = "linux"))]
 use nt_storage::FileObjectStore;
 
 #[derive(Debug)]
@@ -55,7 +60,10 @@ pub fn capture_epub(store: &FileObjectStore, path: &Path) -> Result<ObjectRefere
     capture_open_source(store, source)
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+pub use linux_capture::capture_epub;
+
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn capture_epub(
     _store: &FileObjectStore,
     _path: &Path,

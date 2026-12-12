@@ -106,6 +106,26 @@ fn chooser_cancel_keeps_origin_and_chooser_result_after_switch_cannot_import() {
 }
 
 #[test]
+fn tc24_overview_accepts_enter_and_i_for_the_import_picker() {
+    let (send, reply) = mpsc::sync_channel(1);
+    let commands = Arc::new(Commands {
+        reply: Mutex::new(reply),
+        imports: AtomicUsize::new(0),
+    });
+    let mut screen = ImportScreen::new(Some(commands));
+    screen.open_workspace(1, workspace(1));
+    settle(&mut screen);
+    screen.set_screen(Screen::Overview);
+
+    for code in [KeyCode::Enter, KeyCode::Char('i')] {
+        assert!(screen.handle_event(&Event::Key(KeyEvent::new(code, KeyModifiers::NONE,))));
+        send.send(None).expect("complete test chooser");
+        settle(&mut screen);
+        assert!(screen.picker_focused);
+    }
+}
+
+#[test]
 fn choosing_another_volume_and_returning_restores_the_source_position() {
     let mut screen = ImportScreen::new(None);
     screen.select_volume(volume(1));

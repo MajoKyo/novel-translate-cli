@@ -99,6 +99,8 @@ impl VolumeDiagnostics {
             source,
             mapping,
             references,
+            None,
+            None,
             &mut Budget::new(reserved_working_bytes)?,
         )
     }
@@ -106,6 +108,8 @@ impl VolumeDiagnostics {
         source: &nt_epub::SourceExtraction,
         mapping: &chapter_map::ChapterMap,
         references: &nt_epub::ReferenceIndex,
+        package_path: Option<&str>,
+        package_version: Option<&str>,
         budget: &mut Budget,
     ) -> Result<Self, CodecError> {
         let mut diagnostics = budget.vector(source.diagnostics.len())?;
@@ -116,7 +120,8 @@ impl VolumeDiagnostics {
         for d in &source.navigation_diagnostics {
             navigation.push(SourceInputDiagnostic::capture(d, budget)?);
         }
-        let unresolved_resource_uses = Self::reference_issues(references, budget)?;
+        let unresolved_resource_uses =
+            Self::reference_issues(references, package_path, package_version, budget)?;
         let mut map_diagnostics = budget.vector(mapping.diagnostics.len())?;
         for d in &mapping.diagnostics {
             map_diagnostics.push(MapIssue::capture(d, budget)?);
@@ -135,29 +140,92 @@ impl VolumeDiagnostics {
 
     fn reference_issues(
         references: &nt_epub::ReferenceIndex,
+        package_path: Option<&str>,
+        package_version: Option<&str>,
         budget: &mut Budget,
     ) -> Result<Vec<UnresolvedReference>, CodecError> {
-        let count = references
+        let marker_count =
+            Self::optional_missing_cover_marker_count(references, package_path, package_version);
+        let mut markers = budget.vector::<&nt_epub::ResourceReference>(marker_count)?;
+        for reference in &references.references {
+            if Self::is_optional_missing_cover_marker(reference, package_path, package_version) {
+                markers.push(reference);
+            }
+        }
+        markers.sort_unstable_by(|left, right| compare_reference_locations(left, right));
+
+        let reference_count = references
             .references
             .iter()
-            .filter(|r| !matches!(r.target, nt_epub::ReferenceTarget::Internal { .. }))
-            .count()
-            .checked_add(references.diagnostics.len())
+            .filter(|r| {
+                !matches!(r.target, nt_epub::ReferenceTarget::Internal { .. })
+                    && !Self::is_optional_missing_cover_marker(r, package_path, package_version)
+            })
+            .count();
+        let diagnostic_count = references
+            .diagnostics
+            .iter()
+            .filter(|diagnostic| !is_optional_missing_cover_diagnostic(diagnostic, &markers))
+            .count();
+        let count = reference_count
+            .checked_add(diagnostic_count)
             .ok_or(CodecError::ResourceLimit)?;
         let mut unresolved = budget.vector(count)?;
         for r in &references.references {
-            if !matches!(r.target, nt_epub::ReferenceTarget::Internal { .. }) {
+            if !matches!(r.target, nt_epub::ReferenceTarget::Internal { .. })
+                && !Self::is_optional_missing_cover_marker(r, package_path, package_version)
+            {
                 unresolved.push(UnresolvedReference::Reference(ResourceUse::capture(
                     r, budget,
                 )?));
             }
         }
         for d in &references.diagnostics {
-            unresolved.push(UnresolvedReference::Diagnostic(
-                ReferenceDiagnostic::capture(d, budget)?,
-            ));
+            if !is_optional_missing_cover_diagnostic(d, &markers) {
+                unresolved.push(UnresolvedReference::Diagnostic(
+                    ReferenceDiagnostic::capture(d, budget)?,
+                ));
+            }
         }
         Ok(unresolved)
+    }
+
+    pub(super) fn optional_missing_cover_marker_count(
+        references: &nt_epub::ReferenceIndex,
+        package_path: Option<&str>,
+        package_version: Option<&str>,
+    ) -> usize {
+        references
+            .references
+            .iter()
+            .filter(|reference| {
+                Self::is_optional_missing_cover_marker(reference, package_path, package_version)
+            })
+            .count()
+    }
+
+    fn is_optional_missing_cover_marker(
+        reference: &nt_epub::ResourceReference,
+        package_path: Option<&str>,
+        package_version: Option<&str>,
+    ) -> bool {
+        let epub2 =
+            package_version.is_some_and(|version| version == "2" || version.starts_with("2."));
+        epub2
+            && package_path.is_some_and(|path| reference.source_path == path)
+            && reference.kind == nt_epub::ReferenceKind::Cover
+            && reference.location.attribute_namespace.is_none()
+            && reference.location.attribute_local_name.as_deref() == Some("content")
+            && reference.raw_reference.is_empty()
+            && reference.spine_positions.is_empty()
+            && reference.inventory_occurrence.is_none()
+            && reference.source_occurrences.is_empty()
+            && matches!(
+                reference.target,
+                nt_epub::ReferenceTarget::Invalid {
+                    reason: nt_epub::ReferenceIndexError::UnsafeUri
+                }
+            )
     }
     pub fn source_complete(&self) -> bool {
         self.source.iter().all(|d| match d {
@@ -171,6 +239,65 @@ impl VolumeDiagnostics {
         })
     }
 }
+
+fn compare_reference_locations(
+    left: &nt_epub::ResourceReference,
+    right: &nt_epub::ResourceReference,
+) -> std::cmp::Ordering {
+    left.source_path
+        .cmp(&right.source_path)
+        .then_with(|| compare_location(&left.location, &right.location))
+}
+
+fn compare_marker_to_diagnostic(
+    marker: &nt_epub::ResourceReference,
+    diagnostic: &nt_epub::ReferenceDiagnostic,
+) -> std::cmp::Ordering {
+    marker
+        .source_path
+        .cmp(&diagnostic.source_path)
+        .then_with(|| {
+            diagnostic
+                .location
+                .as_ref()
+                .map_or(std::cmp::Ordering::Greater, |location| {
+                    compare_location(&marker.location, location)
+                })
+        })
+}
+
+fn compare_location(
+    left: &nt_epub::ReferenceLocation,
+    right: &nt_epub::ReferenceLocation,
+) -> std::cmp::Ordering {
+    left.element_ordinals
+        .cmp(&right.element_ordinals)
+        .then_with(|| left.attribute_namespace.cmp(&right.attribute_namespace))
+        .then_with(|| left.attribute_local_name.cmp(&right.attribute_local_name))
+        .then_with(|| left.candidate_ordinal.cmp(&right.candidate_ordinal))
+        .then_with(|| left.line.cmp(&right.line))
+        .then_with(|| left.column.cmp(&right.column))
+        .then_with(|| left.decoded_byte_range.cmp(&right.decoded_byte_range))
+}
+
+fn is_optional_missing_cover_diagnostic(
+    diagnostic: &nt_epub::ReferenceDiagnostic,
+    markers: &[&nt_epub::ResourceReference],
+) -> bool {
+    let Some(location) = diagnostic.location.as_ref() else {
+        return false;
+    };
+    if location.attribute_namespace.is_some()
+        || location.attribute_local_name.as_deref() != Some("content")
+        || !matches!(&diagnostic.code, nt_epub::ReferenceIndexError::UnsafeUri)
+    {
+        return false;
+    }
+    markers
+        .binary_search_by(|marker| compare_marker_to_diagnostic(marker, diagnostic))
+        .is_ok()
+}
+
 #[derive(Clone, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct VolumeRecord {
@@ -423,8 +550,12 @@ crate::import_codec::memory::heap_struct!(VolumeRecord {
 
 #[cfg(test)]
 mod tests {
-    use super::VolumeRecord;
+    use super::{Budget, UnresolvedReference, VolumeDiagnostics, VolumeRecord};
     use crate::import_codec::{CodecError, canonical_json};
+    use nt_epub::{
+        ReferenceCoverage, ReferenceDiagnostic as EpubReferenceDiagnostic, ReferenceIndex,
+        ReferenceIndexError, ReferenceKind, ReferenceLocation, ReferenceTarget, ResourceReference,
+    };
     use std::io::Cursor;
 
     #[test]
@@ -441,5 +572,115 @@ mod tests {
         assert_eq!(read(reserved).unwrap(), ["story", "note"]);
         assert_eq!(read(reserved + 1), Err(CodecError::ResourceLimit));
         assert_eq!(read(usize::MAX), Err(CodecError::ResourceLimit));
+    }
+
+    #[test]
+    fn only_the_exact_epub2_missing_cover_marker_is_removed_from_replayed_evidence() {
+        let package_path = "OEBPS/content.opf";
+        let marker = reference(
+            package_path,
+            ReferenceKind::Cover,
+            "content",
+            "",
+            ReferenceTarget::Invalid {
+                reason: ReferenceIndexError::UnsafeUri,
+            },
+            1,
+        );
+        let near_match = reference(
+            package_path,
+            ReferenceKind::Cover,
+            "content",
+            "publisher",
+            ReferenceTarget::Invalid {
+                reason: ReferenceIndexError::UnsafeUri,
+            },
+            2,
+        );
+        let other = reference(
+            "OEBPS/Text/chapter.xhtml",
+            ReferenceKind::XhtmlImageSrc,
+            "src",
+            "javascript:bad",
+            ReferenceTarget::Invalid {
+                reason: ReferenceIndexError::UnsafeUri,
+            },
+            3,
+        );
+        let references = ReferenceIndex {
+            diagnostics: vec![
+                diagnostic(&marker),
+                diagnostic(&near_match),
+                diagnostic(&other),
+            ],
+            references: vec![marker, near_match, other],
+            coverage: ReferenceCoverage::Incomplete,
+        };
+
+        assert_eq!(
+            VolumeDiagnostics::optional_missing_cover_marker_count(
+                &references,
+                Some(package_path),
+                Some("2.0"),
+            ),
+            1
+        );
+        let retained = VolumeDiagnostics::reference_issues(
+            &references,
+            Some(package_path),
+            Some("2.0"),
+            &mut Budget::new(0).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(retained.len(), 4);
+        assert!(matches!(retained[0], UnresolvedReference::Reference(_)));
+        assert!(matches!(retained[1], UnresolvedReference::Reference(_)));
+        assert!(matches!(retained[2], UnresolvedReference::Diagnostic(_)));
+        assert!(matches!(retained[3], UnresolvedReference::Diagnostic(_)));
+
+        let epub3 = VolumeDiagnostics::reference_issues(
+            &references,
+            Some(package_path),
+            Some("3.0"),
+            &mut Budget::new(0).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(epub3.len(), 6);
+    }
+
+    fn reference(
+        source_path: &str,
+        kind: ReferenceKind,
+        attribute: &str,
+        raw_reference: &str,
+        target: ReferenceTarget,
+        ordinal: u32,
+    ) -> ResourceReference {
+        ResourceReference {
+            source_path: source_path.to_owned(),
+            location: ReferenceLocation {
+                element_ordinals: vec![ordinal],
+                attribute_namespace: None,
+                attribute_local_name: Some(attribute.to_owned()),
+                candidate_ordinal: 0,
+                line: ordinal,
+                column: 1,
+                decoded_byte_range: None,
+            },
+            kind,
+            target,
+            raw_reference: raw_reference.to_owned(),
+            spine_positions: Vec::new(),
+            inventory_occurrence: None,
+            source_occurrences: Vec::new(),
+        }
+    }
+
+    fn diagnostic(reference: &ResourceReference) -> EpubReferenceDiagnostic {
+        EpubReferenceDiagnostic {
+            source_path: reference.source_path.clone(),
+            location: Some(reference.location.clone()),
+            code: ReferenceIndexError::UnsafeUri,
+        }
     }
 }

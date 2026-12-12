@@ -314,7 +314,22 @@ fn diagnose(error: &ImportCommandError) -> IssueDetails {
                 "retry",
             )
         }
-        Import(Flow::Storage(ImportWriteError::ResourceLimit) | Flow::Source(_)) => Issue::new(
+        Import(
+            Flow::Storage(ImportWriteError::ResourceLimit)
+            | Flow::Source(_)
+            | Flow::Codec(novel_translate::import_codec::CodecError::ResourceLimit)
+            | Flow::Scope(nt_application::source_scope::ScopeError::ResourceLimit)
+            | Flow::Stage(
+                novel_translate::import_codec::SnapshotStageError::Codec(
+                    novel_translate::import_codec::CodecError::ResourceLimit,
+                )
+                | novel_translate::import_codec::SnapshotStageError::Resources(
+                    novel_translate::import_codec::ResourceFileError::Codec(
+                        novel_translate::import_codec::CodecError::ResourceLimit,
+                    ),
+                ),
+            ),
+        ) => Issue::new(
             "volume.source_limits",
             "Nguồn vượt giới hạn xử lý hoặc không hợp lệ.",
             "check_epub",

@@ -13,9 +13,11 @@ mod text_runs;
 
 pub use text_runs::{ProjectedSpan, TextRun, TextUnit, TextUnits, ValidatedTextRun};
 
+pub(crate) use inventory_records::DiagnosticCode as InventoryCode;
 pub(crate) use inventory_records::Severity as InventorySeverity;
 pub use inventory_records::StoredInventory;
 pub(crate) use mapping_records::MapIssue as StoredMapIssue;
+pub(crate) use mapping_records::NavigationTarget as StoredNavigationTarget;
 pub use mapping_records::StoredMapping;
 pub use mapping_records::{
     BlockRange as StoredBlockRange, MainFlow as StoredMainFlow,
@@ -23,9 +25,10 @@ pub use mapping_records::{
 };
 pub(crate) use records::Budget;
 pub use records::{BlockLocator, Digest, ElementLocator, Span, TextLocator, UnitRange};
+pub(crate) use resource_records::ReferenceTarget;
 pub use resource_records::{
     ReferenceIssue, ResourceFileError, ResourceFiles, ResourceInput, ResourceRecord, ResourceRole,
-    ResourceUse,
+    ResourceUse, SourceImageLayout,
 };
 pub use scope_records::DecisionMatch as ScopeDecisionMatch;
 pub(crate) use scope_records::RelationTarget as ScopeTarget;
@@ -35,6 +38,7 @@ pub use scope_records::{
     RelatedText as ScopeRelatedText, ScopeRecord, StoredScope,
 };
 pub(crate) use snapshot_records::SourceIssue;
+pub(crate) use snapshot_records::UnresolvedReference;
 pub use snapshot_records::{
     CaptureEvidence, CaptureVerificationError, SnapshotDraft, SnapshotInputs, SnapshotStageError,
     StagedVolume, VolumeDiagnostics, VolumeFormat, VolumeRecord, VolumeSource,

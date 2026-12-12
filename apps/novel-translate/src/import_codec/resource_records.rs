@@ -5,9 +5,10 @@ use super::CodecError;
 use super::records::{Budget, Digest, safe_path};
 use nt_application::volume_import::{DetectedImageFormat, ImageInformation, ObjectReference};
 use nt_epub::ResourceReference;
+pub(crate) use references::ReferenceTarget;
 pub use references::{ReferenceDiagnostic, ReferenceIssue, ResourceUse};
 use serde::{Deserialize, Serialize};
-pub use staging::{ResourceFileError, ResourceFiles};
+pub use staging::{ResourceFileError, ResourceFiles, SourceImageLayout};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum ResourceRole {

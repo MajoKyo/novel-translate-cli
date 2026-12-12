@@ -1,5 +1,7 @@
 use std::collections::BTreeMap;
-use std::fs::{self, File, OpenOptions};
+#[cfg(not(target_os = "linux"))]
+use std::fs::File;
+use std::fs::{self, OpenOptions};
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -10,11 +12,14 @@ use nt_domain::workspace::{GenerationId, SeriesId, SeriesMetadata, VolumeId, Wor
 use rusqlite::types::Value;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 
+#[cfg(target_os = "linux")]
+mod linux;
+
 const DATABASE_FILE: &str = "series.sqlite3";
 const LEGACY_GO_MARKER: &str = "workspace.yaml";
 const BOOTSTRAP_MARKER: &str = ".nt-bootstrap-incomplete";
 const BOOTSTRAP_MARKER_CONTENT: &[u8] = b"NT-P02-M002-BOOTSTRAP-V1\n";
-pub(super) const SCHEMA_VERSION: u32 = 4;
+pub(super) const SCHEMA_VERSION: u32 = 5;
 pub(super) const APPLICATION_ID: i64 = 0x4E54_5253;
 const BOOTSTRAP_GENERATION: &str = "g0";
 const BUSY_TIMEOUT: Duration = Duration::from_secs(2);
@@ -70,6 +75,11 @@ pub struct SqliteWorkspaceRepository;
 impl WorkspaceRepository for SqliteWorkspaceRepository {
     fn create(&self, root: &Path) -> Result<WorkspaceMetadata, WorkspaceError> {
         let prepared = prepare_create_root(root)?;
+        #[cfg(target_os = "linux")]
+        if let Err(error) = linux::check_snapshot_support() {
+            remove_created_root_if_empty(&prepared);
+            return Err(map_linux_snapshot_error(error));
+        }
         let database_path = prepared.path.join(DATABASE_FILE);
         let marker_path = prepared.path.join(BOOTSTRAP_MARKER);
 
@@ -140,8 +150,8 @@ impl WorkspaceRepository for SqliteWorkspaceRepository {
             return Err(WorkspaceError::UnsupportedFormat);
         }
 
+        let snapshot = create_validation_snapshot(&database_path)?;
         let preflight_metadata = {
-            let snapshot = create_validation_snapshot(&database_path)?;
             let validation = Connection::open_with_flags(
                 &snapshot.database_path,
                 OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
@@ -157,19 +167,26 @@ impl WorkspaceRepository for SqliteWorkspaceRepository {
             verify_wal_mode(&validation)?;
             metadata
         };
+        #[cfg(target_os = "linux")]
+        let source = snapshot.source;
+        drop(snapshot);
 
-        // Check write access without changing the file before SQLite opens a writer connection.
-        OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(&database_path)
-            .map_err(map_io_error)?;
-
-        let mut connection = Connection::open_with_flags(
-            &database_path,
-            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )
-        .map_err(map_sqlite_error)?;
+        #[cfg(target_os = "linux")]
+        let mut connection = source.open_live_database(&database_path)?;
+        #[cfg(not(target_os = "linux"))]
+        let mut connection = {
+            // Check write access without changing the file before SQLite opens a writer connection.
+            OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(&database_path)
+                .map_err(map_io_error)?;
+            Connection::open_with_flags(
+                &database_path,
+                OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+            )
+            .map_err(map_sqlite_error)?
+        };
         configure_existing_database(&connection)?;
         if preflight_metadata.schema_version == 1 {
             super::migration::migrate_v1_to_v2(&root, &mut connection)?;
@@ -179,6 +196,9 @@ impl WorkspaceRepository for SqliteWorkspaceRepository {
         }
         if preflight_metadata.schema_version < 4 {
             super::migration::migrate_v3_to_v4(&root, &mut connection)?;
+        }
+        if preflight_metadata.schema_version < 5 {
+            super::migration::migrate_v4_to_v5(&root, &mut connection)?;
         }
         let metadata = validate_database(&connection)?;
         super::import::verify_import_integrity(&root, &connection, &metadata.series.id)?;
@@ -196,10 +216,31 @@ struct PreparedRoot {
 struct ValidationSnapshot {
     directory: PathBuf,
     database_path: PathBuf,
+    #[cfg(target_os = "linux")]
+    source: linux::SnapshotSource,
+    #[cfg(not(target_os = "linux"))]
     _source_files: Vec<(&'static str, File)>,
 }
 
 impl ValidationSnapshot {
+    #[cfg(target_os = "linux")]
+    fn create(database_path: &Path) -> Result<Self, WorkspaceError> {
+        let directory = create_validation_directory()?;
+        let source = match linux::copy_validation_inputs(database_path, &directory) {
+            Ok(source) => source,
+            Err(error) => {
+                let _ = fs::remove_dir_all(&directory);
+                return Err(map_linux_snapshot_error(error));
+            }
+        };
+        Ok(Self {
+            database_path: directory.join(DATABASE_FILE),
+            directory,
+            source,
+        })
+    }
+
+    #[cfg(not(target_os = "linux"))]
     fn create(database_path: &Path) -> Result<Self, WorkspaceError> {
         let mut source_files = Vec::new();
         for suffix in ["", "-wal", "-journal"] {
@@ -264,7 +305,14 @@ fn create_validation_directory() -> Result<PathBuf, WorkspaceError> {
             "novel-translate-open-{}-{sequence}",
             std::process::id()
         ));
-        match fs::create_dir(&directory) {
+        #[cfg(target_os = "linux")]
+        let result = {
+            use std::os::unix::fs::DirBuilderExt;
+            fs::DirBuilder::new().mode(0o700).create(&directory)
+        };
+        #[cfg(not(target_os = "linux"))]
+        let result = fs::create_dir(&directory);
+        match result {
             Ok(()) => return Ok(directory),
             Err(error) if error.kind() == ErrorKind::AlreadyExists => continue,
             Err(error) => return Err(map_io_error(error)),
@@ -273,6 +321,7 @@ fn create_validation_directory() -> Result<PathBuf, WorkspaceError> {
     Err(WorkspaceError::StorageFailure)
 }
 
+#[cfg(not(target_os = "linux"))]
 fn append_path_suffix(path: &Path, suffix: &str) -> PathBuf {
     let mut suffixed = path.as_os_str().to_os_string();
     suffixed.push(suffix);
@@ -291,7 +340,7 @@ fn open_snapshot_database(path: &Path) -> Result<File, WorkspaceError> {
         .map_err(map_io_error)
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 fn open_snapshot_database(_path: &Path) -> Result<File, WorkspaceError> {
     Err(WorkspaceError::UnsupportedFilesystem)
 }
@@ -540,7 +589,22 @@ fn ensure_local_volume(path: &Path) -> Result<(), WorkspaceError> {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+fn ensure_local_volume(path: &Path) -> Result<(), WorkspaceError> {
+    linux::ensure_local_volume(path).map_err(map_linux_snapshot_error)
+}
+
+#[cfg(target_os = "linux")]
+fn map_linux_snapshot_error(error: std::io::Error) -> WorkspaceError {
+    match error.kind() {
+        ErrorKind::Unsupported => WorkspaceError::UnsupportedFilesystem,
+        ErrorKind::InvalidData => WorkspaceError::UnsupportedFormat,
+        ErrorKind::WouldBlock => WorkspaceError::Busy,
+        _ => map_io_error(error),
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 fn ensure_local_volume(_path: &Path) -> Result<(), WorkspaceError> {
     Err(WorkspaceError::UnsupportedFilesystem)
 }
@@ -661,6 +725,7 @@ fn bootstrap_v2_with_hook(
         .map_err(map_sqlite_error)?;
     super::migration::apply_m003(&transaction)?;
     super::migration::apply_m004(&transaction)?;
+    super::migration::apply_m005(&transaction)?;
     transaction
         .execute_batch(&format!(
             "PRAGMA application_id = {APPLICATION_ID}; PRAGMA user_version = {SCHEMA_VERSION};"
@@ -750,6 +815,7 @@ fn validate_database_inner(
         2 => 6,
         3 => 9,
         4 => 10,
+        5 => 11,
         _ => return Err(WorkspaceError::CorruptWorkspace),
     };
     if table_count != expected_table_count {
@@ -764,6 +830,9 @@ fn validate_database_inner(
     }
     if version >= 4 {
         super::migration::validate_m004(connection)?;
+    }
+    if version >= 5 {
+        super::migration::validate_m005(connection)?;
     }
 
     if !has_foreign_key_group(

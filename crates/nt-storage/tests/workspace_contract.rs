@@ -1,5 +1,7 @@
 use std::collections::BTreeMap;
-use std::fs::{self, OpenOptions};
+use std::fs;
+#[cfg(windows)]
+use std::fs::OpenOptions;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -95,7 +97,7 @@ fn create_and_open_round_trip_series_schema_and_bootstrap_generation() {
     let repository = SqliteWorkspaceRepository;
 
     let created = create_workspace(&repository, &root).expect("create Rust workspace");
-    assert_eq!(created.schema_version, 4);
+    assert_eq!(created.schema_version, 5);
     assert_eq!(created.current_generation.as_str(), "g0");
     assert_eq!(created.series.id.as_str().len(), 32);
     assert!(created.series.created_at_utc_ms > 0);
@@ -130,7 +132,7 @@ fn create_and_open_round_trip_series_schema_and_bootstrap_generation() {
         )
         .expect("count current pointers");
     assert_eq!(application_id, APPLICATION_ID);
-    assert_eq!(schema_version, 4);
+    assert_eq!(schema_version, 5);
     assert_eq!(series_count, 1);
     assert_eq!(bootstrap_count, 1);
     assert_eq!(current_count, 1);
@@ -208,7 +210,7 @@ fn open_distinguishes_missing_legacy_corrupt_and_newer_workspaces_without_mutati
         .pragma_update(None, "application_id", APPLICATION_ID)
         .expect("set Rust marker");
     connection
-        .pragma_update(None, "user_version", 5)
+        .pragma_update(None, "user_version", 6)
         .expect("set future schema version");
     drop(connection);
     let newer_bytes = fs::read(&newer_path).expect("capture future schema bytes");
@@ -219,8 +221,8 @@ fn open_distinguishes_missing_legacy_corrupt_and_newer_workspaces_without_mutati
     assert_eq!(
         open_workspace(&repository, &newer).expect_err("newer schema must fail"),
         WorkspaceError::NewerSchema {
-            found: 5,
-            supported: 4,
+            found: 6,
+            supported: 5,
         }
     );
     assert_eq!(
@@ -230,7 +232,7 @@ fn open_distinguishes_missing_legacy_corrupt_and_newer_workspaces_without_mutati
     assert_eq!(directory_snapshot(&newer), newer_files);
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 #[test]
 fn rejected_newer_wal_workspace_preserves_every_source_file() {
     let temp = TestDirectory::new();
@@ -253,10 +255,10 @@ fn rejected_newer_wal_workspace_preserves_every_source_file() {
     let old_version: i64 = reader
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .expect("read version from reader snapshot");
-    assert_eq!(old_version, 4);
+    assert_eq!(old_version, 5);
 
     writer
-        .pragma_update(None, "user_version", 5)
+        .pragma_update(None, "user_version", 6)
         .expect("commit newer schema version into WAL");
     drop(writer);
     let wal_path = sidecar_path(&database_path, "-wal");
@@ -270,13 +272,13 @@ fn rejected_newer_wal_workspace_preserves_every_source_file() {
         open_workspace(&SqliteWorkspaceRepository, &root)
             .expect_err("Open must read the newer committed WAL state"),
         WorkspaceError::NewerSchema {
-            found: 5,
-            supported: 4,
+            found: 6,
+            supported: 5,
         }
     );
     assert_eq!(directory_snapshot(&root), before);
     drop(reader);
-    assert_eq!(created.schema_version, 4);
+    assert_eq!(created.schema_version, 5);
 }
 
 #[test]

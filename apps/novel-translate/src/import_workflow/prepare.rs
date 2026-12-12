@@ -4,7 +4,7 @@ use nt_application::chapter_map::build_candidate_map;
 use nt_application::source_scope::{ScopeWorking, evaluate_scope_within};
 use nt_application::volume_import::{
     CapturedSourceError, GenerationCommitError, ImportWriteError, MAX_IMPORT_WORKING_BYTES,
-    MAX_VOLUME_TITLE_BYTES, chapter_map::ConfirmedBoundary,
+    MAX_VOLUME_FOLDER_BYTES, MAX_VOLUME_TITLE_BYTES, chapter_map::ConfirmedBoundary,
 };
 use nt_epub::{
     EpubInventory, EpubZip, PARSER_VERSION, ReferenceIndexLimits, SourceExtraction,
@@ -12,7 +12,9 @@ use nt_epub::{
 };
 use nt_storage::{FileImportSourceStore, FileObjectStore};
 
-use crate::import_codec::{Digest, ResourceFiles, SnapshotDraft, SnapshotInputs, VolumeRecord};
+use crate::import_codec::{
+    Digest, ResourceFiles, SnapshotDraft, SnapshotInputs, SourceImageLayout, VolumeRecord,
+};
 
 use super::classification_history::PreviousClassifications;
 use super::eligibility::{check_dependencies, check_spine};
@@ -21,7 +23,7 @@ use super::mapping_edit::{
 };
 use super::persisted::read_scope;
 use super::prepare_source::SourceReservation;
-use super::publication::{prepare_staged_registration, registration_mode};
+use super::publication::{existing_volume_folder, prepare_staged_registration, registration_info};
 use super::scope::scope_input;
 use super::{
     ImportFlowError, ImportTarget, PreparedImport, capture_epub, prepare_staged_import,
@@ -73,14 +75,16 @@ fn prepare_from_source(
     target: ImportTarget,
 ) -> Result<PreparedImport, ImportFlowError> {
     let register = matches!(original_source, OriginalSource::NewVolume(_));
-    let (previous, mode) = if register {
-        (None, registration_mode(workspace, &target)?)
+    let (previous, mode, volume_folder) = if register {
+        let (mode, folder) = registration_info(workspace, &target)?;
+        (None, mode, Some(folder))
     } else {
         let before = read_saved_volume(workspace, &target.series, &target.volume, None)?;
         if before.generation != target.expected_parent {
             return Err(ImportWriteError::from(GenerationCommitError::StaleGeneration).into());
         }
-        (before.record, before.version.state.mode())
+        let folder = existing_volume_folder(workspace, &target)?;
+        (before.record, before.version.state.mode(), folder)
     };
     let objects = FileObjectStore::new(workspace).map_err(ImportFlowError::Files)?;
     let images = FileImportSourceStore::new(workspace).map_err(ImportFlowError::Files)?;
@@ -94,6 +98,13 @@ fn prepare_from_source(
         }
     };
     let epub = Digest(*original.hash.as_bytes());
+    let source_layout = match (volume_folder.as_deref(), previous.as_ref()) {
+        (Some(folder), Some(record)) if record.source.epub_sha256 != epub => {
+            SourceImageLayout::VolumeRevision(folder)
+        }
+        (Some(folder), _) => SourceImageLayout::VolumeFolder(folder),
+        (None, _) => SourceImageLayout::Legacy,
+    };
     let (confirmed, saved_mapping, history, previous_bytes) = match previous {
         Some(mut record) => {
             let previous_bytes = record.reimport_history_bytes()?;
@@ -127,20 +138,28 @@ fn prepare_from_source(
             Vec::new(),
             None,
             PreviousClassifications::default(),
-            if register { MAX_VOLUME_TITLE_BYTES } else { 0 },
+            if register {
+                MAX_VOLUME_TITLE_BYTES + MAX_VOLUME_FOLDER_BYTES
+            } else {
+                0
+            },
         ),
     };
 
     let file = objects
         .open_import_object(original)
         .map_err(ImportFlowError::Files)?;
-    let mut archive = EpubZip::new(file).map_err(ImportFlowError::Archive)?;
+    let available = MAX_IMPORT_WORKING_BYTES
+        .checked_sub(previous_bytes)
+        .ok_or(CapturedSourceError::ResourceLimit)?;
+    let (mut archive, comment_bytes) = EpubZip::with_comment_budget(file, available)
+        .map_err(ImportFlowError::Archive)?
+        .ok_or(CapturedSourceError::ResourceLimit)?;
+    let previous_bytes = previous_bytes + comment_bytes;
     archive
         .validate_windows_materialization()
         .map_err(ImportFlowError::Archive)?;
-    let inventory_memory = MAX_IMPORT_WORKING_BYTES
-        .checked_sub(previous_bytes)
-        .ok_or(CapturedSourceError::ResourceLimit)?;
+    let inventory_memory = available - comment_bytes;
     let inventory = EpubInventory::inspect_captured(&mut archive, inventory_memory)?;
     let display_title = register.then(|| import_title(&inventory)).flatten();
     check_spine(&inventory).map_err(ImportFlowError::Blocked)?;
@@ -225,6 +244,7 @@ fn prepare_from_source(
         &mut scope_space,
     )
     .map_err(ImportFlowError::Scope)?;
+    drop(navigation_labels);
     history.apply(&mut observed, &input, &mut scope_space)?;
     for (destination, source) in source.documents.iter_mut().zip(&mut input.documents) {
         destination.blocks = std::mem::take(&mut source.blocks);
@@ -232,7 +252,7 @@ fn prepare_from_source(
     let scope_bytes = observed
         .retained_working_bytes()
         .map_err(ImportFlowError::Scope)?;
-    let reserved = base_reservation
+    let reserved = live
         .checked_add(scope_bytes)
         .ok_or(CapturedSourceError::ResourceLimit)?;
     drop(measured);
@@ -241,6 +261,7 @@ fn prepare_from_source(
         source_images: &images,
         volume: &target.volume,
         epub,
+        source_layout,
     };
     let mut draft = SnapshotDraft::capture(
         SnapshotInputs {
@@ -265,6 +286,7 @@ fn prepare_from_source(
     drop(inventory);
     drop(mapping);
     drop(archive);
+    draft.release_inputs(scope_bytes)?;
 
     let mut evaluation = ScopeWorking::new(draft.remaining_working_bytes());
     let scope = evaluate_scope_within(
@@ -278,7 +300,8 @@ fn prepare_from_source(
         .map_err(ImportFlowError::Stage)?;
     drop(scope);
     if register {
-        prepare_staged_registration(workspace, target, staged, display_title)
+        let folder = volume_folder.ok_or(ImportFlowError::InvalidSnapshot)?;
+        prepare_staged_registration(workspace, target, staged, display_title, folder)
     } else {
         prepare_staged_import(workspace, target, staged)
     }

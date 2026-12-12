@@ -1,18 +1,16 @@
 .PHONY: build run test vet install
 
-APP_BINARY = bin/novel-translate-cli$(if $(filter Windows_NT,$(OS)),.exe,)
-
 build:
-	go build -trimpath -ldflags="-s -w" -o $(APP_BINARY) ./cmd/novel-translate-cli
+	cargo build --workspace --release --locked
 
 run:
-	go run -trimpath -ldflags="-s -w" ./cmd/novel-translate-cli tui
+	cargo run --locked -p novel-translate
 
 test:
-	go test -buildvcs=false -count=1 ./...
+	cargo test --workspace --all-features --locked
 
 vet:
-	go vet ./...
+	cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 
 install:
 	sh scripts/install.sh

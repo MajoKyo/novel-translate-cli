@@ -146,7 +146,30 @@ pub(super) fn check_dependencies(
         };
         let on_required_path = role.is_none_or(|path| required.contains(path));
         let optional_navigation = path.is_some_and(non_spine_nav);
-        if diagnostic_blocks(diagnostic.code, on_required_path, optional_navigation) {
+        let svg_resource = diagnostic
+            .related_resource
+            .as_deref()
+            .and_then(|name| {
+                inventory
+                    .resources
+                    .iter()
+                    .find(|resource| resource.id == name || resource.path.as_deref() == Some(name))
+            })
+            .or_else(|| {
+                path.and_then(|path| {
+                    inventory
+                        .resources
+                        .iter()
+                        .find(|resource| resource.path.as_deref() == Some(path))
+                })
+            })
+            .is_some_and(|resource| resource.media_type == "image/svg+xml");
+        if diagnostic_blocks(
+            diagnostic.code,
+            on_required_path,
+            optional_navigation,
+            svg_resource,
+        ) {
             return Err(BlockingSource::Inventory(diagnostic.clone()));
         }
     }
@@ -191,14 +214,18 @@ fn file_dependency(kind: ReferenceKind) -> bool {
             kind,
             ReferenceKind::StylesheetLink
                 | ReferenceKind::CssImport
-                | ReferenceKind::Cover
                 | ReferenceKind::Fallback
                 | ReferenceKind::MediaOverlay
                 | ReferenceKind::Spine
         )
 }
 
-fn diagnostic_blocks(code: DiagnosticCode, required: bool, optional_navigation: bool) -> bool {
+fn diagnostic_blocks(
+    code: DiagnosticCode,
+    required: bool,
+    optional_navigation: bool,
+    svg_resource: bool,
+) -> bool {
     use DiagnosticCode::*;
     match code {
         MetadataMissing
@@ -213,6 +240,10 @@ fn diagnostic_blocks(code: DiagnosticCode, required: bool, optional_navigation: 
         | ImageOnlyContentNeedsImageWorkflow
         | FontObfuscationDetected
         | ReferencedImageUnlisted => false,
+        // XHTML scripts are never executed and never enter visible text runs;
+        // keep them recorded in review issues so Kobo/reader-shim Light Novels
+        // remain importable while scripted SVG image assets stay blocked.
+        ScriptedContentUnsupported => svg_resource,
         NavigationInvalidXml | NavigationStructureUnsupported | XmlMalformed => {
             !optional_navigation
         }
@@ -253,7 +284,6 @@ fn diagnostic_blocks(code: DiagnosticCode, required: bool, optional_navigation: 
         | EncryptionMetadataInvalid
         | EncryptedResourceMissing
         | EncryptedResourceUnlisted
-        | ScriptedContentUnsupported
         | RemoteResourcesUnsupported
         | BaseResolutionLimitExceeded
         | XmlByteLimitExceeded

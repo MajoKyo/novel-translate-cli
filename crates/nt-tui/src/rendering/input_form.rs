@@ -1,3 +1,4 @@
+#[cfg(test)]
 use super::{layout_areas, terminal_size_supported};
 use crate::navigation::Screen;
 use crate::state::{AppState, FocusRegion};
@@ -44,6 +45,12 @@ pub(crate) struct InputForm {
     pub(crate) focused: InputControl,
 }
 
+impl InputForm {
+    pub(crate) fn text_input_active(&self) -> bool {
+        self.text.is_some() && self.focused == InputControl::Text
+    }
+}
+
 struct FormLayout {
     area: Rect,
     inner: Rect,
@@ -51,6 +58,7 @@ struct FormLayout {
     buttons: Vec<(InputControl, Rect, String)>,
 }
 
+#[cfg(test)]
 fn layout(area: Rect, state: &AppState, form: &InputForm) -> Option<FormLayout> {
     if !terminal_size_supported(area)
         || state.help_open()
@@ -59,7 +67,13 @@ fn layout(area: Rect, state: &AppState, form: &InputForm) -> Option<FormLayout> 
     {
         return None;
     }
-    let panel = layout_areas(area).2;
+    layout_in_panel(layout_areas(area).2, form)
+}
+
+fn layout_in_panel(panel: Rect, form: &InputForm) -> Option<FormLayout> {
+    if panel.is_empty() {
+        return None;
+    }
     let inner = Block::default().borders(Borders::ALL).inner(panel);
     let field = form
         .text
@@ -119,6 +133,7 @@ fn window(text: &str, width: u16) -> (String, u16) {
     (format!("‹{visible}"), used + 1)
 }
 
+#[cfg(test)]
 pub(crate) fn render(
     buffer: &mut Buffer,
     area: Rect,
@@ -126,6 +141,20 @@ pub(crate) fn render(
     form: &InputForm,
 ) -> Option<(u16, u16)> {
     let layout = layout(area, state, form)?;
+    let caret = render_form_layout(buffer, state, form, layout);
+    let footer = layout_areas(area).3;
+    Clear.render(footer, buffer);
+    Paragraph::new("Tab chọn ô/nút · Enter kích hoạt · Esc trở về · F1 trợ giúp")
+        .render(footer, buffer);
+    caret
+}
+
+fn render_form_layout(
+    buffer: &mut Buffer,
+    state: &AppState,
+    form: &InputForm,
+    layout: FormLayout,
+) -> Option<(u16, u16)> {
     Clear.render(layout.area, buffer);
     Block::default()
         .title(form.title)
@@ -183,13 +212,29 @@ pub(crate) fn render(
         };
         Paragraph::new(text).style(style).render(rect, buffer);
     }
-    let footer = layout_areas(area).3;
-    Clear.render(footer, buffer);
-    Paragraph::new("Tab chọn ô/nút · Enter kích hoạt · Esc trở về · F1 trợ giúp")
-        .render(footer, buffer);
     caret
 }
 
+pub(crate) fn render_in_panel(
+    buffer: &mut Buffer,
+    panel: Rect,
+    state: &AppState,
+    form: &InputForm,
+) -> Option<(u16, u16)> {
+    if state.help_open()
+        || !matches!(
+            state.current_screen(),
+            Screen::Overview | Screen::VolumesAndChapters
+        )
+        || state.focus_region() != FocusRegion::Workspace
+    {
+        return None;
+    }
+    let layout = layout_in_panel(panel, form)?;
+    render_form_layout(buffer, state, form, layout)
+}
+
+#[cfg(test)]
 pub(crate) fn hit(
     area: Rect,
     state: &AppState,
@@ -206,6 +251,33 @@ pub(crate) fn hit(
         .buttons
         .into_iter()
         .find_map(|(control, rect, _)| contains(rect).then_some(control))
+}
+
+pub(crate) fn hit_in_panel(panel: Rect, form: &InputForm, x: u16, y: u16) -> Option<InputControl> {
+    let layout = layout_in_panel(panel, form)?;
+    layout
+        .buttons
+        .into_iter()
+        .find_map(|(control, rect, _)| {
+            (x >= rect.x && x < rect.right() && y >= rect.y && y < rect.bottom()).then_some(control)
+        })
+        .or_else(|| {
+            layout
+                .field
+                .filter(|rect| x >= rect.x && x < rect.right() && y >= rect.y && y < rect.bottom())
+                .map(|_| InputControl::Text)
+        })
+}
+
+pub(crate) fn preview_contains_in_panel(panel: Rect, x: u16, y: u16) -> bool {
+    let inner = Block::default().borders(Borders::ALL).inner(panel);
+    let preview = Rect::new(
+        inner.x,
+        inner.y,
+        inner.width,
+        inner.height.saturating_sub(3),
+    );
+    x >= preview.x && x < preview.right() && y >= preview.y && y < preview.bottom()
 }
 
 #[cfg(test)]

@@ -6,7 +6,7 @@ pub use payload_io::{ImportDigestSink, stage_import_payload};
 #[path = "import_registration.rs"]
 mod volume_registration;
 pub(crate) use volume_registration::{
-    check_registration, register_volume, verify_registration_replay,
+    check_registration, register_volume, verify_registration_replay, volume_folder_for,
 };
 
 use std::collections::BTreeSet;
@@ -586,9 +586,48 @@ impl Budget {
 }
 #[derive(Default)]
 pub(crate) struct ActivePins {
+    #[cfg(not(target_os = "linux"))]
     objects: Vec<Box<dyn Read + Send>>,
     sources: Vec<PinnedImportSource>,
 }
+
+impl ActivePins {
+    pub(crate) fn retain_verified_object(
+        &mut self,
+        reader: Box<dyn Read + Send>,
+    ) -> Result<(), ImportWriteError> {
+        #[cfg(not(target_os = "linux"))]
+        {
+            self.objects
+                .try_reserve_exact(1)
+                .map_err(|_| ImportWriteError::ResourceLimit)?;
+            self.objects.push(reader);
+        }
+        // Linux descriptors do not prevent an object from being modified or
+        // unlinked. Close each after verification to bound snapshot descriptors.
+        #[cfg(target_os = "linux")]
+        drop(reader);
+        Ok(())
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl ActivePins {
+    pub(crate) fn require_sources_current(
+        &self,
+        connection: &Connection,
+        pending: &[PinnedImportSource],
+    ) -> Result<(), ImportWriteError> {
+        let root = Path::new(connection.path().ok_or_else(corrupt)?)
+            .parent()
+            .ok_or_else(corrupt)?;
+        for source in self.sources.iter().chain(pending) {
+            source.require_current(root).map_err(object_error)?;
+        }
+        Ok(())
+    }
+}
+
 pub(crate) fn pin_active(
     connection: &Connection,
     store: &impl ImmutableObjectStore,
@@ -648,31 +687,29 @@ pub(crate) fn pin_active_with_budget(
         if !original_present {
             return Err(corrupt());
         }
+        let folder = volume_folder_for(connection, series, &volume)?;
         for resource in read_resources(connection, series, &at, &volume, budget)? {
             if let Some(relative) = &resource.source_relative_path {
-                let expected = FileImportSourceStore::source_relative_path(
+                if !FileImportSourceStore::is_valid_source_relative_path(
                     &volume,
+                    folder.as_deref(),
                     state.epub_sha256,
                     &resource.canonical_path,
+                    relative,
                 )
-                .map_err(object_error)?;
-                if relative != &expected {
+                .map_err(object_error)?
+                {
                     return Err(corrupt());
                 }
                 budget.add(
-                    expected
+                    relative
                         .len()
                         .checked_mul(8)
                         .and_then(|bytes| bytes.checked_add(512))
                         .ok_or(ImportWriteError::ResourceLimit)?,
                 )?;
                 let pin = source_store
-                    .open_verified(
-                        &volume,
-                        state.epub_sha256,
-                        &resource.canonical_path,
-                        resource.object,
-                    )
+                    .open_verified_at(relative, resource.object)
                     .map_err(object_error)?;
                 pins.sources
                     .try_reserve_exact(1)
@@ -707,10 +744,7 @@ fn pin_generation_objects(
         if actual != expected {
             return Err(corrupt());
         }
-        pins.objects
-            .try_reserve_exact(1)
-            .map_err(|_| ImportWriteError::ResourceLimit)?;
-        pins.objects.push(reader);
+        pins.retain_verified_object(reader)?;
     }
     Ok(())
 }

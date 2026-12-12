@@ -133,6 +133,15 @@ pub(super) fn scan(
             && unqualified(node, "name").is_some_and(|name| name.eq_ignore_ascii_case("cover"))
         {
             if let Some(value) = unqualified(node, "content") {
+                if inventory.package_version.as_deref() == Some("2.0") && value.is_empty() {
+                    let (line, column) = node_position(node);
+                    return Err(at(
+                        path,
+                        Some(line),
+                        Some(column),
+                        ReferenceIndexError::Missing,
+                    ));
+                }
                 let target = id_resolution(value.trim(), &ids, inventory);
                 push(
                     &mut output,
@@ -144,6 +153,19 @@ pub(super) fn scan(
                     value,
                     value,
                     Some(target),
+                    None,
+                )?;
+            } else if inventory.package_version.as_deref() == Some("2.0") {
+                push(
+                    &mut output,
+                    budget,
+                    node,
+                    &element_path,
+                    "content",
+                    ReferenceKind::Cover,
+                    "",
+                    "",
+                    Some(Resolution::Invalid),
                     None,
                 )?;
             }

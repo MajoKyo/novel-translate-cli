@@ -576,7 +576,15 @@ pub fn inspect<R: Read + Seek>(archive: &mut EpubZip<R>) -> EpubInventory {
         .collect::<Vec<_>>();
     duplicate_paths.sort_by_key(|(path, _)| path.as_str());
     for (path, indices) in duplicate_paths {
-        if indices.len() > 1 {
+        let mut aliases = indices.iter().filter_map(|index| resources.get(*index));
+        let first = aliases.next();
+        let same_image_entry = first.is_some_and(|first| {
+            first.media_type.starts_with("image/")
+                && first.available
+                && aliases
+                    .all(|resource| resource.available && resource.media_type == first.media_type)
+        });
+        if indices.len() > 1 && !same_image_entry {
             inventory.issue(
                 DiagnosticCode::ResourcePathAmbiguous,
                 DiagnosticSeverity::Incomplete,
@@ -1468,6 +1476,7 @@ struct RawImageUse {
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct MarkupScan {
     scripted: bool,
+    remote_script: bool,
     expected_root: bool,
     has_readable_text: bool,
     image_uses: Vec<RawImageUse>,
@@ -1542,17 +1551,50 @@ fn inspect_spine_markup<R: Read + Seek>(archive: &mut EpubZip<R>, inventory: &mu
                     root.tag_name().name() == "html"
                         && root.tag_name().namespace() == Some(XHTML_NAMESPACE)
                 };
-                let scripted = document.descendants().any(|node| {
-                    node.is_element()
-                        && ((node.tag_name().name() == "script"
-                            && matches!(
-                                node.tag_name().namespace(),
-                                Some(XHTML_NAMESPACE | SVG_NAMESPACE)
-                            ))
-                            || node
-                                .attributes()
-                                .any(|attribute| is_event_handler_attribute(attribute.name())))
-                });
+                let mut scripted = false;
+                let mut remote_script = false;
+                for node in document.descendants().filter(|node| node.is_element()) {
+                    let is_script_element = node.tag_name().name() == "script"
+                        && matches!(
+                            node.tag_name().namespace(),
+                            Some(XHTML_NAMESPACE | SVG_NAMESPACE)
+                        );
+                    if is_script_element {
+                        scripted = true;
+                        let script_href = if node.tag_name().namespace() == Some(SVG_NAMESPACE) {
+                            crate::effective_base::unqualified_attribute(node, "href").or_else(
+                                || {
+                                    namespaced_attribute(
+                                        node,
+                                        "http://www.w3.org/1999/xlink",
+                                        "href",
+                                    )
+                                },
+                            )
+                        } else {
+                            crate::effective_base::unqualified_attribute(node, "src")
+                        };
+                        if let Some(href) = script_href {
+                            let kind = if node.tag_name().namespace() == Some(SVG_NAMESPACE) {
+                                ReferenceKind::Svg
+                            } else {
+                                ReferenceKind::Html
+                            };
+                            match base.resolve(node, href, kind) {
+                                Ok(resolved) if resolved.external => {
+                                    remote_script = true;
+                                }
+                                Err(error) if error.is_limit() => return Err(error),
+                                Ok(_) | Err(_) => {}
+                            }
+                        }
+                    } else if node
+                        .attributes()
+                        .any(|attribute| is_event_handler_attribute(attribute.name()))
+                    {
+                        scripted = true;
+                    }
+                }
                 let body = document
                     .descendants()
                     .find(|node| {
@@ -1644,6 +1686,7 @@ fn inspect_spine_markup<R: Read + Seek>(archive: &mut EpubZip<R>, inventory: &mu
                     .collect::<Result<Vec<_>, BaseError>>()?;
                 Ok::<_, BaseError>(MarkupScan {
                     scripted,
+                    remote_script,
                     expected_root,
                     has_readable_text,
                     image_uses,
@@ -1697,6 +1740,22 @@ fn inspect_spine_markup<R: Read + Seek>(archive: &mut EpubZip<R>, inventory: &mu
         {
             inventory.issue(
                 DiagnosticCode::ScriptedContentUnsupported,
+                DiagnosticSeverity::Warning,
+                Some(path.clone()),
+                None,
+                None,
+                Some(id.clone()),
+                true,
+            );
+        }
+        if scan.remote_script
+            && !inventory.diagnostics.iter().any(|diagnostic| {
+                diagnostic.code == DiagnosticCode::RemoteResourcesUnsupported
+                    && diagnostic.related_resource.as_deref() == Some(&id)
+            })
+        {
+            inventory.issue(
+                DiagnosticCode::RemoteResourcesUnsupported,
                 DiagnosticSeverity::Warning,
                 Some(path.clone()),
                 None,
@@ -1769,7 +1828,7 @@ fn inspect_spine_markup<R: Read + Seek>(archive: &mut EpubZip<R>, inventory: &mu
                                     );
                                 }
                             }
-                            match inventory
+                            let matching_resources = inventory
                                 .resources
                                 .iter()
                                 .enumerate()
@@ -1777,9 +1836,8 @@ fn inspect_spine_markup<R: Read + Seek>(archive: &mut EpubZip<R>, inventory: &mu
                                     resource.path.as_deref() == Some(target_path.as_str())
                                 })
                                 .map(|(index, _)| index)
-                                .collect::<Vec<_>>()
-                                .as_slice()
-                            {
+                                .collect::<Vec<_>>();
+                            match matching_resources.as_slice() {
                                 [] => inventory.issue(
                                     DiagnosticCode::ReferencedImageUnlisted,
                                     DiagnosticSeverity::Warning,
@@ -1790,6 +1848,21 @@ fn inspect_spine_markup<R: Read + Seek>(archive: &mut EpubZip<R>, inventory: &mu
                                     true,
                                 ),
                                 [index] => image_use.manifest_resource_index = Some(*index),
+                                [first, aliases @ ..]
+                                    if aliases.iter().all(|index| {
+                                        inventory.resources[*index].available
+                                            && inventory.resources[*index].media_type
+                                                == inventory.resources[*first].media_type
+                                            && inventory.resources[*index]
+                                                .media_type
+                                                .starts_with("image/")
+                                    }) && inventory.resources[*first].available
+                                        && inventory.resources[*first]
+                                            .media_type
+                                            .starts_with("image/") =>
+                                {
+                                    image_use.manifest_resource_index = Some(*first)
+                                }
                                 _ => inventory.issue(
                                     DiagnosticCode::ReferencedImageAmbiguous,
                                     DiagnosticSeverity::Incomplete,

@@ -302,7 +302,11 @@ fn draw(renderer: &mut FrameRenderer, screen: &mut Screen, buffer: &Buffer) -> C
 fn unchanged_frame_writes_nothing_and_selection_changes_use_one_batch() {
     let mut renderer = FrameRenderer::default();
     let mut state = crate::state::AppState::default();
-    let area = Rect::new(0, 0, 80, 24);
+    state.set_workspace_open(true);
+    state.set_terminal_size(120, 24);
+    state.navigate_to(crate::navigation::Screen::Overview);
+    state.set_shell_focus(crate::state::ShellFocus::Sidebar);
+    let area = Rect::new(0, 0, 120, 24);
     let first = super::super::render_shell_buffer(area, &state);
     let mut screen = Screen::new(area);
     let output = draw(&mut renderer, &mut screen, &first);
@@ -654,5 +658,83 @@ fn t15_form_focus_help_and_resize_replay_cells_and_the_actual_caret() {
                 assert_eq!((screen.x, screen.y), (usize::from(x), usize::from(y)));
             }
         }
+    }
+}
+
+#[test]
+fn overlay_removal_restores_background_and_wide_text() {
+    let mut renderer = FrameRenderer::default();
+    let mut buffer = Buffer::empty(Rect::new(0, 0, 20, 10));
+    let payload = b"\x1bP0;1q\"1;1;8;16#0;2;50;50;50#0~\x1b\\";
+    let overlay = SixelOverlay {
+        meta: SixelOverlayMeta {
+            x: 2,
+            y: 1,
+            width: 10,
+            height: 6,
+            draw_x: 6,
+            draw_y: 3,
+            serial: 42,
+            source_sha256: [42; 32],
+            source_len: payload.len(),
+            cell_width: 8,
+            cell_height: 16,
+        },
+        payload,
+    };
+    let mut out = Capture::default();
+    let style = ratatui::style::Style::default().bg(ratatui::style::Color::Rgb(20, 19, 33));
+    buffer.set_style(buffer.area, style);
+    buffer.set_string(1, 3, "章", style);
+    let mut screen = Screen::new(buffer.area);
+    draw(&mut renderer, &mut screen, &buffer);
+    renderer
+        .draw_with_cursor_and_sixel(&mut out, &buffer, None, Some(overlay))
+        .unwrap();
+    let restored = draw(&mut renderer, &mut screen, &buffer);
+    assert!(restored.bytes.iter().filter(|&&b| b == b' ').count() > 60);
+}
+
+#[test]
+fn centered_sixel_emits_at_draw_offset_and_clears_full_viewport() {
+    let mut renderer = FrameRenderer::default();
+    let buffer = Buffer::empty(Rect::new(0, 0, 20, 10));
+    let payload = b"\x1bP0;1q\"1;1;8;16#0;2;50;50;50#0~\x1b\\";
+    let overlay = SixelOverlay {
+        meta: SixelOverlayMeta {
+            x: 2,
+            y: 1,
+            width: 10,
+            height: 6,
+            draw_x: 6,
+            draw_y: 3,
+            serial: 42,
+            source_sha256: [42; 32],
+            source_len: payload.len(),
+            cell_width: 8,
+            cell_height: 16,
+        },
+        payload,
+    };
+    let mut out = Capture::default();
+    renderer
+        .draw_with_cursor_and_sixel(&mut out, &buffer, None, Some(overlay))
+        .expect("draw centered sixel");
+    let emitted = String::from_utf8_lossy(&out.bytes);
+    // Terminal MoveTo uses 1-based CSI row;col (draw_y + 1 = 4, draw_x + 1 = 7)
+    assert!(
+        emitted.contains("\x1b[4;7H\x1bP0;1q"),
+        "expected Sixel cursor at centered 1-based (4,7), got {emitted:?}"
+    );
+
+    let mut cleared = Capture::default();
+    renderer.clear_sixel(&mut cleared).expect("clear viewport");
+    let clear_str = String::from_utf8_lossy(&cleared.bytes);
+    let spaces = " ".repeat(10);
+    for row in 2..=7 {
+        assert!(
+            clear_str.contains(&format!("\x1b[{row};3H{spaces}")),
+            "expected full 10-col clear at 1-based row {row}, col 3"
+        );
     }
 }

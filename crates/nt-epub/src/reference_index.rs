@@ -1003,7 +1003,20 @@ impl<R: Read + Seek> Indexer<'_, R> {
             Resolution::Ambiguous => ReferenceTarget::Ambiguous,
             Resolution::External(scheme) => ReferenceTarget::External { scheme },
             Resolution::Internal(path, fragment) => {
-                if self.manifest_paths.get(&path).copied().unwrap_or(0) > 1 {
+                let mut aliases = self
+                    .inventory
+                    .resources
+                    .iter()
+                    .filter(|resource| resource.path.as_deref() == Some(path.as_str()));
+                let first = aliases.next();
+                let same_image_entry = first.is_some_and(|first| {
+                    first.available
+                        && first.media_type.starts_with("image/")
+                        && aliases.all(|resource| {
+                            resource.available && resource.media_type == first.media_type
+                        })
+                });
+                if self.manifest_paths.get(&path).copied().unwrap_or(0) > 1 && !same_image_entry {
                     ReferenceTarget::Ambiguous
                 } else if self
                     .archive

@@ -17,15 +17,196 @@ use nt_application::volume_import::{
 };
 use nt_storage::SqliteVolumeImportReader;
 use nt_tui::{
-    BookCatalog, BookChange, BookEdit, BookError, BookPosition, BookSource, BookSummary,
-    BookVersion, BookView, BookWorkspace, ClassificationTarget, VolumeCommands,
+    BookCatalog, BookChange, BookCoverData, BookCoverDeclaration, BookCoverFailure,
+    BookCoverResolution, BookEdit, BookError, BookPosition, BookSource, BookSummary, BookVersion,
+    BookView, BookWorkspace, ClassificationTarget, VolumeCommands,
 };
 
 use crate::{epub_dialog, import_commands};
 
-pub(crate) struct ImportService;
+#[path = "import_service/terminal_images.rs"]
+mod terminal_images;
+
+#[derive(Default)]
+pub(crate) struct ImportService {
+    reader: novel_translate::book_reading::BookReader,
+}
+
+impl nt_tui::image_actions::ImageCommands for ImportService {
+    fn execute(
+        &self,
+        request: &nt_tui::image_actions::ImageRequest,
+    ) -> Result<nt_tui::image_actions::ImageOutcome, nt_tui::image_actions::ImageActionError> {
+        #[cfg(not(target_os = "linux"))]
+        let platform = novel_translate::image_actions::WindowsImages;
+        #[cfg(target_os = "linux")]
+        let platform = epub_dialog::LinuxImages;
+        novel_translate::image_actions::execute(&self.reader, &platform, request)
+    }
+}
 
 impl VolumeCommands for ImportService {
+    fn has_book_browser(&self) -> bool {
+        true
+    }
+
+    fn resolve_declared_cover(
+        &self,
+        context: &nt_tui::book_reading::BookReadContext,
+    ) -> Result<BookCoverResolution, BookError> {
+        let catalog = self.reader.image_catalog(context)?;
+        if &catalog.context != context {
+            return Err(BookError::Stale);
+        }
+        let entry_id = match catalog.cover {
+            novel_translate::book_reading::CoverResolution::Declared { entry } => entry,
+            novel_translate::book_reading::CoverResolution::Unavailable(failure) => {
+                return Ok(BookCoverResolution::Unavailable(map_cover_failure(failure)));
+            }
+        };
+        let Some(entry) = catalog.entries.get(entry_id.0) else {
+            return Ok(BookCoverResolution::Unavailable(
+                BookCoverFailure::MissingTarget,
+            ));
+        };
+        if let Some(reason) = &entry.unavailable {
+            let mapped = match reason {
+                novel_translate::book_reading::ImageUnavailableReason::MissingPath => {
+                    BookCoverFailure::MissingTarget
+                }
+                novel_translate::book_reading::ImageUnavailableReason::SourceUnavailable => {
+                    BookCoverFailure::SourceUnavailable
+                }
+                novel_translate::book_reading::ImageUnavailableReason::ConflictingMediaTypes => {
+                    BookCoverFailure::AmbiguousDeclaration
+                }
+                novel_translate::book_reading::ImageUnavailableReason::ExceedsByteLimit => {
+                    BookCoverFailure::ExceedsByteLimit
+                }
+            };
+            return Ok(BookCoverResolution::Unavailable(mapped));
+        }
+        let Some(image) = entry.image else {
+            return Ok(BookCoverResolution::Unavailable(
+                BookCoverFailure::MissingTarget,
+            ));
+        };
+        let outline = self.reader.outline(&context.workspace, &context.volume)?;
+        if outline.context.as_ref() != Some(context) {
+            return Err(BookError::Stale);
+        }
+        let Some(book_image) = outline.images.get(image.0).filter(|item| item.id == image) else {
+            return Ok(BookCoverResolution::Unavailable(
+                BookCoverFailure::MissingTarget,
+            ));
+        };
+        Ok(BookCoverResolution::Declared(Box::new(
+            BookCoverDeclaration {
+                context: context.clone(),
+                image,
+                name: entry.name.clone(),
+                media_type: entry.media_types.first().cloned(),
+                byte_len: book_image.byte_len,
+                object_sha256: book_image.object_sha256,
+            },
+        )))
+    }
+
+    fn read_declared_cover_bytes(
+        &self,
+        context: &nt_tui::book_reading::BookReadContext,
+        image: nt_tui::book_reading::BookImageId,
+    ) -> Result<BookCoverData, BookError> {
+        let catalog = self.reader.image_catalog(context)?;
+        if &catalog.context != context {
+            return Err(BookError::Stale);
+        }
+        let novel_translate::book_reading::CoverResolution::Declared { entry } = catalog.cover
+        else {
+            return Err(BookError::InvalidSource);
+        };
+        let Some(entry) = catalog.entries.get(entry.0) else {
+            return Err(BookError::InvalidSource);
+        };
+        if entry.unavailable.is_some() || entry.image != Some(image) {
+            return Err(BookError::InvalidSource);
+        }
+        let media_type = entry
+            .media_types
+            .first()
+            .cloned()
+            .unwrap_or_else(|| "application/octet-stream".to_owned());
+        let name = entry.name.clone();
+        let data = self.reader.read_image_bytes(context, image, None)?;
+        if &data.context != context || data.image != image {
+            return Err(BookError::Stale);
+        }
+        Ok(BookCoverData {
+            context: data.context.clone(),
+            image: data.image,
+            name,
+            media_type,
+            bytes: data.into_bytes(),
+        })
+    }
+
+    fn terminal_image_catalog(
+        &self,
+        context: &nt_tui::book_reading::BookReadContext,
+    ) -> Result<Option<std::sync::Arc<nt_tui::image_viewer::ImageCatalog>>, BookError> {
+        terminal_images::catalog(&self.reader, context).map(Some)
+    }
+
+    fn read_terminal_image_bytes(
+        &self,
+        context: &nt_tui::book_reading::BookReadContext,
+        image: nt_tui::book_reading::BookImageId,
+    ) -> Result<nt_tui::image_viewer::ImageData, BookError> {
+        terminal_images::bytes(&self.reader, context, image)
+    }
+
+    fn edit_view(
+        &self,
+        context: &nt_tui::book_reading::BookReadContext,
+        entry: nt_tui::book_reading::BookEntryId,
+        source: Option<&nt_tui::book_reading::BookSourceLocation>,
+    ) -> Result<BookView, BookError> {
+        let position = self.reader.edit_position(context, entry, source)?;
+        let view = self.view(&context.workspace, &context.volume, position)?;
+        self.reader.edit_position(context, entry, source)?;
+        if view.version.as_ref() != Some(&context.version) {
+            return Err(BookError::Stale);
+        }
+        Ok(view)
+    }
+
+    fn outline(
+        &self,
+        workspace: &BookWorkspace,
+        volume: &VolumeId,
+    ) -> Result<std::sync::Arc<nt_tui::book_reading::BookOutline>, BookError> {
+        self.reader.outline(workspace, volume)
+    }
+
+    fn read_content(
+        &self,
+        context: &nt_tui::book_reading::BookReadContext,
+        entry: nt_tui::book_reading::BookEntryId,
+        start: u64,
+        limit: usize,
+    ) -> Result<nt_tui::book_reading::BookReadPage, BookError> {
+        self.reader.read_content(context, entry, start, limit)
+    }
+
+    fn review_issues(
+        &self,
+        context: &nt_tui::book_reading::BookReadContext,
+        start: usize,
+        limit: usize,
+    ) -> Result<nt_tui::book_reading::BookIssuePage, BookError> {
+        self.reader.review_issues(context, start, limit)
+    }
+
     fn choose_epub(&self) -> Result<Option<PathBuf>, BookError> {
         epub_dialog::choose_epub().map_err(|_| BookError::ChooserUnavailable)
     }
@@ -291,12 +472,23 @@ fn storage_error(error: ImportWriteError) -> BookError {
 }
 
 fn flow_error(error: ImportFlowError) -> BookError {
+    use novel_translate::import_codec::{CodecError, ResourceFileError, SnapshotStageError};
     match error {
         ImportFlowError::Storage(ImportWriteError::Generation(
             GenerationCommitError::StaleGeneration | GenerationCommitError::OperationConflict,
         ))
         | ImportFlowError::InvalidWorkspace => BookError::Stale,
         ImportFlowError::Capture(CaptureError::PermissionDenied) => BookError::SourcePermission,
+        ImportFlowError::Storage(ImportWriteError::ResourceLimit)
+        | ImportFlowError::Source(
+            nt_application::volume_import::CapturedSourceError::ResourceLimit,
+        )
+        | ImportFlowError::Codec(CodecError::ResourceLimit)
+        | ImportFlowError::Scope(nt_application::source_scope::ScopeError::ResourceLimit)
+        | ImportFlowError::Stage(
+            SnapshotStageError::Codec(CodecError::ResourceLimit)
+            | SnapshotStageError::Resources(ResourceFileError::Codec(CodecError::ResourceLimit)),
+        ) => BookError::ReadLimit,
         ImportFlowError::Archive(_)
         | ImportFlowError::Capture(_)
         | ImportFlowError::Blocked(_)
@@ -524,4 +716,19 @@ fn append_clean(result: &mut String, text: &str, characters: usize) {
             .filter(|character| !character.is_control())
             .take(characters),
     );
+}
+
+fn map_cover_failure(failure: novel_translate::book_reading::CoverFailure) -> BookCoverFailure {
+    use novel_translate::book_reading::CoverFailure;
+    match failure {
+        CoverFailure::NotDeclared => BookCoverFailure::NotDeclared,
+        CoverFailure::MalformedDeclaration => BookCoverFailure::MalformedDeclaration,
+        CoverFailure::AmbiguousDeclaration => BookCoverFailure::AmbiguousDeclaration,
+        CoverFailure::MissingTarget => BookCoverFailure::MissingTarget,
+        CoverFailure::NonImageTarget => BookCoverFailure::NonImageTarget,
+        CoverFailure::ExternalTarget => BookCoverFailure::ExternalTarget,
+        CoverFailure::SourceUnavailable => BookCoverFailure::SourceUnavailable,
+        CoverFailure::ExceedsByteLimit => BookCoverFailure::ExceedsByteLimit,
+        CoverFailure::UnsupportedPackageVersion => BookCoverFailure::UnsupportedPackageVersion,
+    }
 }

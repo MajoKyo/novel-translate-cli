@@ -2,12 +2,9 @@
 .github
 .vscode
 .idea
-go.work
-go.work.sum
 .DS_Store
 .env
 .env.*
-!.env.example
 config
 workspace
 dist
@@ -21,3 +18,13 @@ scratch
 .translation_work
 .novel-translate
 *.epub
+target
+.cargo
+PLAN.md
+PLAN.history.md
+.docs
+docs/roadmap/evidence
+.agents
+.specify
+
+.playwright-mcp

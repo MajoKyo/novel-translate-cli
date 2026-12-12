@@ -19,6 +19,8 @@ const FIXTURE_PRODUCT_PACKAGES: [&str; 5] = [
     "nt-tui",
 ];
 const ARCHITECTURE_TARGET: &str = "x86_64-pc-windows-msvc";
+const LINUX_TARGET: &str = "x86_64-unknown-linux-gnu";
+const LINUX_CONDITION: &str = "cfg(target_os = \"linux\")";
 
 const CRATES_IO: &str = "registry+https://github.com/rust-lang/crates.io-index";
 const TRACING_PACKAGE_ID: &str =
@@ -207,6 +209,7 @@ fn allowed_external_dependency(
     target: Option<&str>,
     kind: DependencyKind,
 ) -> bool {
+    let linux_runtime = target == Some(LINUX_CONDITION) && kind == DependencyKind::Normal;
     match owner {
         "nt-domain" => matches!(dependency, "thiserror"),
         "nt-application" => matches!(dependency, "thiserror" | "serde"),
@@ -219,6 +222,7 @@ fn allowed_external_dependency(
         }
         "nt-storage" => {
             dependency == "rusqlite"
+                || (dependency == "libc" && linux_runtime)
                 || (dependency == "sha2" && target.is_none() && kind == DependencyKind::Normal)
                 || (dependency == "windows-sys"
                     && target == Some("cfg(windows)")
@@ -228,9 +232,17 @@ fn allowed_external_dependency(
             matches!(
                 dependency,
                 "ratatui" | "crossterm" | "thiserror" | "unicode-segmentation"
-            ) || (dependency == "crossterm_winapi"
-                && target == Some("cfg(windows)")
+            ) || (matches!(
+                dependency,
+                "zune-jpeg" | "png" | "gif" | "image-webp" | "resvg" | "usvg" | "roxmltree"
+            ) && target.is_none()
                 && kind == DependencyKind::Normal)
+                || (matches!(dependency, "serde" | "serde_json")
+                    && target.is_none()
+                    && kind == DependencyKind::Normal)
+                || (dependency == "crossterm_winapi"
+                    && target == Some("cfg(windows)")
+                    && kind == DependencyKind::Normal)
         }
         "novel-translate" => {
             matches!(
@@ -245,6 +257,7 @@ fn allowed_external_dependency(
             ) || (dependency == "winapi"
                 && target == Some("cfg(windows)")
                 && kind == DependencyKind::Normal)
+                || (matches!(dependency, "libc" | "dbus") && linux_runtime)
         }
         _ => false,
     }
@@ -310,6 +323,36 @@ fn allows_epub_source_dependencies_only_as_exact_normal_runtime_edges() {
         None,
         DependencyKind::Normal,
     ));
+}
+
+#[test]
+fn tui_preferences_allow_only_unconditional_serde_runtime_dependencies() {
+    for dependency in ["serde", "serde_json"] {
+        assert!(allowed_external_dependency(
+            "nt-tui",
+            dependency,
+            None,
+            DependencyKind::Normal,
+        ));
+        assert!(!allowed_external_dependency(
+            "nt-tui",
+            dependency,
+            Some("cfg(windows)"),
+            DependencyKind::Normal,
+        ));
+        assert!(!allowed_external_dependency(
+            "nt-tui",
+            dependency,
+            None,
+            DependencyKind::Build,
+        ));
+        assert!(!allowed_external_dependency(
+            "nt-tui",
+            dependency,
+            None,
+            DependencyKind::Dev,
+        ));
+    }
 }
 
 #[test]
@@ -386,9 +429,11 @@ fn analyze_metadata_with_packages(
         .map(|package| {
             (
                 package.name.clone(),
-                normalize_path(&package.manifest_path)
-                    .trim_end_matches("/cargo.toml")
-                    .to_owned(),
+                Path::new(&package.manifest_path)
+                    .parent()
+                    .and_then(Path::to_str)
+                    .map(normalize_path)
+                    .unwrap_or_default(),
             )
         })
         .collect();
@@ -808,6 +853,8 @@ fn real_cargo_metadata_obeys_product_boundaries() {
             "--all-features",
             "--filter-platform",
             ARCHITECTURE_TARGET,
+            "--filter-platform",
+            LINUX_TARGET,
             "--manifest-path",
         ])
         .arg(workspace_root.join("Cargo.toml"))
@@ -875,7 +922,7 @@ fn real_cargo_metadata_obeys_product_boundaries() {
         .iter()
         .find(|package| package.name == "sha2")
         .expect("the exact SHA-256 package must be resolved");
-    assert_eq!(sha2_package.version, "0.11.1");
+    assert_eq!(sha2_package.version, "0.11.3");
     assert_eq!(sha2_package.source.as_deref(), Some(CRATES_IO));
     let unicode_package = full_metadata
         .packages
@@ -884,6 +931,53 @@ fn real_cargo_metadata_obeys_product_boundaries() {
         .expect("the exact grapheme segmentation package must be resolved");
     assert_eq!(unicode_package.version, "1.13.3");
     assert_eq!(unicode_package.source.as_deref(), Some(CRATES_IO));
+}
+
+#[test]
+fn real_linux_metadata_resolves_desktop_and_filesystem_adapters() {
+    let output = Command::new("cargo")
+        .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .args([
+            "metadata",
+            "--format-version",
+            "1",
+            "--locked",
+            "--offline",
+            "--all-features",
+            "--filter-platform",
+            LINUX_TARGET,
+        ])
+        .output()
+        .expect("run Cargo metadata for the Linux target");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let metadata = String::from_utf8(output.stdout).unwrap();
+    let graph: CargoMetadata = serde_json::from_str(&metadata).unwrap();
+    for (owner, name, version) in [
+        ("novel-translate", "dbus", "0.9.12"),
+        ("novel-translate", "libc", "0.2.191"),
+        ("nt-storage", "libc", "0.2.191"),
+    ] {
+        let package = graph
+            .packages
+            .iter()
+            .find(|package| package.name == owner)
+            .unwrap();
+        let declaration = package
+            .dependencies
+            .iter()
+            .find(|dependency| dependency.name == name)
+            .unwrap();
+        assert_eq!(declaration.target.as_deref(), Some(LINUX_CONDITION));
+        assert!(declaration.kind.is_none() && !declaration.optional);
+        let resolved = resolved_packages_for_declaration(&graph, package, declaration);
+        assert_eq!(resolved.len(), 1);
+        assert_eq!(resolved[0].version, version);
+        assert_eq!(resolved[0].source.as_deref(), Some(CRATES_IO));
+    }
 }
 
 #[test]
@@ -1519,6 +1613,8 @@ mod phase02_import_dependency {
                 "--all-features",
                 "--filter-platform",
                 ARCHITECTURE_TARGET,
+                "--filter-platform",
+                LINUX_TARGET,
             ])
             .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
             .output()

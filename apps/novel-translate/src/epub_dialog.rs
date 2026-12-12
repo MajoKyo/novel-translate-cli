@@ -5,12 +5,69 @@ use nt_tui::FolderPickerError;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct DialogUnavailable;
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+#[path = "epub_dialog/linux.rs"]
+mod linux;
+
+#[cfg(target_os = "linux")]
+pub(crate) fn choose_epub() -> Result<Option<PathBuf>, DialogUnavailable> {
+    linux::choose_epub().map_err(|_| DialogUnavailable)
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn choose_folder() -> Result<Option<PathBuf>, FolderPickerError> {
+    linux::choose_folder().map_err(|_| FolderPickerError::Unavailable)
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) struct LinuxImages;
+
+#[cfg(target_os = "linux")]
+impl novel_translate::image_actions::ImagePlatform for LinuxImages {
+    fn reveal(
+        &self,
+        source: &std::path::Path,
+    ) -> Result<(), nt_tui::image_actions::ImageActionError> {
+        linux::reveal(source).map_err(|_| nt_tui::image_actions::ImageActionError::Unavailable)
+    }
+
+    fn choose_save(
+        &self,
+        name: &str,
+    ) -> Result<
+        Option<novel_translate::image_actions::SaveDestination>,
+        nt_tui::image_actions::ImageActionError,
+    > {
+        use novel_translate::image_actions::SaveDestination;
+        use nt_tui::image_actions::ImageActionError as Error;
+
+        let Some(path) = linux::choose_save_path(name).map_err(|_| Error::Unavailable)? else {
+            return Ok(None);
+        };
+        match std::fs::symlink_metadata(&path) {
+            Ok(metadata) if metadata.is_file() => {
+                SaveDestination::confirm_linux_replacement(path, |path| {
+                    linux::confirm_replacement(path).map_err(|_| Error::Unavailable)
+                })
+            }
+            Ok(_) => Err(Error::UnsafeDestination),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                Ok(Some(SaveDestination::new_file(path)))
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+                Err(Error::PermissionDenied)
+            }
+            Err(_) => Err(Error::Io),
+        }
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 pub(crate) fn choose_epub() -> Result<Option<PathBuf>, DialogUnavailable> {
     Err(DialogUnavailable)
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub(crate) fn choose_folder() -> Result<Option<PathBuf>, FolderPickerError> {
     Err(FolderPickerError::Unavailable)
 }

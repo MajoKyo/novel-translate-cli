@@ -5,14 +5,10 @@ services:
       context: .
     volumes:
       - ./workspace:/workspace
-      - translation-user-data:/root/.novel-translate
-      - ./config/provider.json:/root/.novel-translate/config.json:ro
-      - ./tools/epubcheck:/tools/epubcheck:ro
     working_dir: /workspace
     stdin_open: true
     tty: true
-    environment:
-      NOVEL_TRANSLATE_API_KEY: ${NOVEL_TRANSLATE_API_KEY:-}
 
+# Retain the legacy volume declaration so existing Docker data is left in place.
 volumes:
   translation-user-data:

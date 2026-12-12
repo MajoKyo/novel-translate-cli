@@ -417,7 +417,7 @@ fn epub2_and_epub3_cover_roles_fallback_and_package_links_are_distinct() {
 }
 
 #[test]
-fn missing_ambiguous_external_and_unsafe_references_have_distinct_safe_outcomes() {
+fn missing_external_and_unsafe_references_have_distinct_safe_outcomes() {
     let chapter = r#"<html xmlns="http://www.w3.org/1999/xhtml"><head/><body><p>Story<a href="absent.xhtml">missing</a><a href="https://example.invalid/sensitive">external</a><a href="../../../escape">unsafe</a><a href="../Images/a.png">ambiguous</a><a href="..%2fImages/b.png">encoded separator</a></p></body></html>"#;
     let mut book = Book::new(chapter);
     book.manifest = r#"<item id="alias" href="Images/./a.png" media-type="image/png"/>"#.into();
@@ -443,7 +443,13 @@ fn missing_ambiguous_external_and_unsafe_references_have_distinct_safe_outcomes(
             reason: ReferenceIndexError::UnsafeUri
         }
     );
-    assert_eq!(links[3].target, ReferenceTarget::Ambiguous);
+    assert_eq!(
+        links[3].target,
+        ReferenceTarget::Internal {
+            path: "OPS/Images/a.png".into(),
+            fragment: None
+        }
+    );
     assert_eq!(
         links[4].target,
         ReferenceTarget::Invalid {
@@ -455,7 +461,6 @@ fn missing_ambiguous_external_and_unsafe_references_have_distinct_safe_outcomes(
         ReferenceIndexError::Missing,
         ReferenceIndexError::External,
         ReferenceIndexError::UnsafeUri,
-        ReferenceIndexError::Ambiguous,
     ] {
         assert!(
             result
@@ -464,6 +469,17 @@ fn missing_ambiguous_external_and_unsafe_references_have_distinct_safe_outcomes(
                 .any(|d| d.code == code && d.location.is_some())
         );
     }
+}
+
+#[test]
+fn different_media_type_aliases_remain_ambiguous() {
+    let chapter = r#"<html xmlns="http://www.w3.org/1999/xhtml"><head/><body><img src="../Images/a.png"/></body></html>"#;
+    let mut book = Book::new(chapter);
+    book.manifest = r#"<item id="alias" href="Images/./a.png" media-type="image/jpeg"/>"#.into();
+    let result = all(&book);
+    let image = uses(&result, ReferenceKind::XhtmlImageSrc, "OPS/Text/ch.xhtml");
+    assert_eq!(image.len(), 1);
+    assert_eq!(image[0].target, ReferenceTarget::Ambiguous);
 }
 
 #[test]
