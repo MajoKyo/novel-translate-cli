@@ -67,7 +67,7 @@ pub(crate) fn migrate_v4_to_v5(
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(map_sqlite_error)?;
     let before = validate_database(&transaction)?;
-    if before.schema_version == 5 {
+    if before.schema_version >= 5 {
         return Ok(());
     }
     if before.schema_version != 4 {

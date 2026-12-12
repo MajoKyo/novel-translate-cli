@@ -293,7 +293,7 @@ mod recovery_tests {
         let fixture = Fixture(parent);
         let root = fixture.0.join("series");
         let metadata = create_workspace(&SqliteWorkspaceRepository, &root).unwrap();
-        assert_eq!(metadata.schema_version, 5);
+        assert_eq!(metadata.schema_version, crate::workspace::SCHEMA_VERSION);
 
         let content = b"schema three object fixture";
         let store = FileObjectStore::new(&root).unwrap();
@@ -318,6 +318,14 @@ mod recovery_tests {
         database
             .execute_batch(
                 "BEGIN IMMEDIATE;
+             DROP TABLE IF EXISTS p03_markdown_outbox;
+             DROP TABLE IF EXISTS p03_projection_units;
+             DROP TABLE IF EXISTS p03_projections;
+             DROP TABLE IF EXISTS p03_state_events;
+             DROP TABLE IF EXISTS p03_unit_states;
+             DROP TABLE IF EXISTS p03_revisions;
+             DROP TABLE IF EXISTS p03_unit_source_ranges;
+             DROP TABLE IF EXISTS p03_translation_units;
              DROP TABLE volume_folders;
              DROP TABLE cp06_volume_registrations;
              PRAGMA user_version = 3;
@@ -439,7 +447,7 @@ mod recovery_tests {
         }
 
         let upgraded = SqliteWorkspaceRepository.open(&root).unwrap();
-        assert_eq!(upgraded.schema_version, 5);
+        assert_eq!(upgraded.schema_version, crate::workspace::SCHEMA_VERSION);
         assert_eq!(upgraded.current_generation, generation);
         let mut after_retry = Vec::new();
         std::io::Read::read_to_end(&mut store.open_verified(hash).unwrap(), &mut after_retry)

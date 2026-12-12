@@ -2,6 +2,10 @@ mod generation;
 mod immutable_store;
 mod import;
 mod migration;
+mod outbox;
+mod revision_codec;
+mod revision_reader;
+mod revision_writer;
 mod workspace;
 
 pub use generation::{CurrentGenerationSnapshot, SqliteGenerationReader, SqliteGenerationWriter};
@@ -9,5 +13,9 @@ pub use immutable_store::{FileImportSourceStore, FileObjectStore, PinnedImportSo
 pub use import::{
     ImportDigestSink, SqliteVolumeImportReader, VerifiedImportPayload, VolumeImportSnapshot,
     stage_import_payload,
+};
+pub use revision_reader::{
+    RevisionSnapshot, SqliteRevisionReader, SqliteRevisionRepository, read_unit_history_at,
+    read_unit_snapshot_at,
 };
 pub use workspace::SqliteWorkspaceRepository;

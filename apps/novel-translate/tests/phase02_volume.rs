@@ -310,12 +310,20 @@ fn schema_three_with_an_import_preserves_legacy_history_and_backs_up_the_source(
     let database = Connection::open(fx.workspace.join("series.sqlite3")).unwrap();
     database
         .execute_batch(
-            "DROP TABLE volume_folders; DROP TABLE cp06_volume_registrations; PRAGMA user_version=3;",
+            "DROP TABLE p03_markdown_outbox;
+             DROP TABLE p03_projection_units;
+             DROP TABLE p03_projections;
+             DROP TABLE p03_state_events;
+             DROP TABLE p03_unit_states;
+             DROP TABLE p03_revisions;
+             DROP TABLE p03_unit_source_ranges;
+             DROP TABLE p03_translation_units;
+             DROP TABLE volume_folders; DROP TABLE cp06_volume_registrations; PRAGMA user_version=3;",
         )
         .unwrap();
     drop(database);
     let opened = SqliteWorkspaceRepository.open(&fx.workspace).unwrap();
-    assert_eq!(opened.schema_version, 5);
+    assert_eq!(opened.schema_version, 6);
     assert_eq!(fx.version(), before);
     let id = VolumeId::parse(V1).unwrap();
     assert!(

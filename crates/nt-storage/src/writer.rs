@@ -9,7 +9,13 @@ use std::thread::{self, JoinHandle};
 
 use nt_application::generation::GenerationRepository;
 use nt_application::object_store::ImmutableObjectStore;
+use nt_application::revision::{
+    OutboxJobSnapshot, OutboxJobStatus, RevisionCommitError, RevisionCommitOutcome,
+    StateTransitionOutcome, StateTransitionWriteRequest,
+};
 use nt_application::workspace::{WorkspaceError, WorkspaceRepository};
+use nt_domain::object::ObjectReference;
+use nt_domain::revision::{OutboxJobId, RevisionValidationError, RevisionWriteRequest};
 use nt_domain::workspace::{
     GenerationCommitError, GenerationCommitResult, GenerationWriteRequest, OperationId, SeriesId,
 };
@@ -17,6 +23,11 @@ use rusqlite::{Connection, OpenFlags};
 
 use crate::FileObjectStore;
 use crate::generation::{commit_request, fingerprint_request, lookup_operation};
+use crate::revision_writer::{
+    commit_revision_request, commit_state_transition_request, fingerprint_revision_request,
+    fingerprint_state_transition, lookup_revision_operation, lookup_state_operation,
+    record_outbox_status_tx, stage_rendered_markdown, verify_utf8_body_object,
+};
 use crate::workspace::{
     SCHEMA_VERSION, SqliteWorkspaceRepository, configure_existing_database,
     open_read_only_workspace,
@@ -37,6 +48,23 @@ enum WriterMessage {
         reply: SyncSender<
             Result<GenerationCommitResult, nt_application::volume_import::ImportWriteError>,
         >,
+    },
+    CommitRevision {
+        request: Box<RevisionWriteRequest>,
+        fingerprint: [u8; 32],
+        rendered_object: Option<ObjectReference>,
+        reply: SyncSender<Result<RevisionCommitOutcome, RevisionCommitError>>,
+    },
+    CommitStateTransition {
+        request: StateTransitionWriteRequest,
+        fingerprint: [u8; 32],
+        reply: SyncSender<Result<StateTransitionOutcome, RevisionCommitError>>,
+    },
+    RecordOutboxResult {
+        job_id: OutboxJobId,
+        status: OutboxJobStatus,
+        last_error: Option<String>,
+        reply: SyncSender<Result<OutboxJobSnapshot, RevisionCommitError>>,
     },
     Shutdown,
 }
@@ -154,6 +182,221 @@ impl SqliteGenerationWriter {
             })?
             .ok_or(GenerationCommitError::CommitOutcomeUnknown)
     }
+
+    pub(crate) fn commit_revision(
+        &self,
+        request: RevisionWriteRequest,
+        body_utf8: &str,
+    ) -> Result<RevisionCommitOutcome, RevisionCommitError> {
+        if request.unit_key.scope.series_id != self.inner.series_id {
+            return Err(RevisionCommitError::VolumeScopeMismatch);
+        }
+        request.validate()?;
+        verify_utf8_body_object(body_utf8, request.body_object)?;
+        if let Some(outbox) = &request.outbox {
+            crate::revision_writer::verify_rendered_markdown_digest(outbox)?;
+        }
+
+        let root = self
+            .inner
+            .database_path
+            .parent()
+            .ok_or(RevisionCommitError::StorageFailure)?;
+        let store = FileObjectStore::new(root)?;
+        let mut body_cursor = body_utf8.as_bytes();
+        let stored_body = store.put(&mut body_cursor)?;
+        if stored_body != request.body_object {
+            return Err(RevisionCommitError::BodyObjectMismatch);
+        }
+        let rendered_object = match &request.outbox {
+            Some(outbox) => Some(stage_rendered_markdown(&store, outbox)?),
+            None => None,
+        };
+
+        let fingerprint =
+            fingerprint_revision_request(&self.inner.series_id, &request, rendered_object);
+        let operation_id = request.operation_id.clone();
+        let request_box = Box::new(request);
+        let (reply_sender, reply_receiver) = mpsc::sync_channel(1);
+        let message = WriterMessage::CommitRevision {
+            request: request_box.clone(),
+            fingerprint,
+            rendered_object,
+            reply: reply_sender,
+        };
+        match self.inner.sender.try_send(message) {
+            Ok(()) => {}
+            Err(TrySendError::Full(_)) => {
+                return Err(RevisionCommitError::Commit(GenerationCommitError::Busy));
+            }
+            Err(TrySendError::Disconnected(_)) => {
+                return Err(RevisionCommitError::Commit(
+                    GenerationCommitError::WorkerUnavailable,
+                ));
+            }
+        }
+        match reply_receiver.recv() {
+            Ok(result) => result,
+            Err(_) => Self::reconcile_revision_unknown(
+                &self.inner,
+                &operation_id,
+                fingerprint,
+                &request_box,
+                rendered_object,
+            ),
+        }
+    }
+
+    pub(crate) fn reconcile_revision_request(
+        &self,
+        operation_id: &OperationId,
+        request: &RevisionWriteRequest,
+    ) -> Result<RevisionCommitOutcome, RevisionCommitError> {
+        let rendered_object = request.outbox.as_ref().map(|o| ObjectReference {
+            hash: nt_domain::object::ObjectHash::from_bytes(o.target_content_sha256),
+            byte_len: o.rendered_markdown.len() as u64,
+        });
+        let fingerprint =
+            fingerprint_revision_request(&self.inner.series_id, request, rendered_object);
+        Self::reconcile_revision_unknown(
+            &self.inner,
+            operation_id,
+            fingerprint,
+            request,
+            rendered_object,
+        )
+    }
+
+    fn reconcile_revision_unknown(
+        inner: &WriterInner,
+        operation_id: &OperationId,
+        fingerprint: [u8; 32],
+        request: &RevisionWriteRequest,
+        rendered_object: Option<ObjectReference>,
+    ) -> Result<RevisionCommitOutcome, RevisionCommitError> {
+        let connection = Connection::open_with_flags(
+            &inner.database_path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .map_err(|_| RevisionCommitError::Commit(GenerationCommitError::CommitOutcomeUnknown))?;
+        connection
+            .busy_timeout(std::time::Duration::from_secs(2))
+            .map_err(|_| {
+                RevisionCommitError::Commit(GenerationCommitError::CommitOutcomeUnknown)
+            })?;
+        lookup_revision_operation(
+            &connection,
+            &inner.series_id,
+            operation_id,
+            fingerprint,
+            Some((request, rendered_object)),
+        )
+        .map_err(|error| match error {
+            RevisionCommitError::Commit(GenerationCommitError::OperationConflict)
+            | RevisionCommitError::Commit(GenerationCommitError::CorruptWorkspace) => error,
+            _ => RevisionCommitError::Commit(GenerationCommitError::CommitOutcomeUnknown),
+        })?
+        .ok_or(RevisionCommitError::Commit(
+            GenerationCommitError::CommitOutcomeUnknown,
+        ))
+    }
+
+    pub(crate) fn commit_state_transition(
+        &self,
+        request: StateTransitionWriteRequest,
+    ) -> Result<StateTransitionOutcome, RevisionCommitError> {
+        if request.expected_parent_generation == request.result_generation
+            || request.result_generation.as_str() == "g0"
+        {
+            return Err(RevisionCommitError::Validation(
+                RevisionValidationError::InvalidGenerationPair,
+            ));
+        }
+        let fingerprint = fingerprint_state_transition(&self.inner.series_id, &request);
+        let reconcile_request = request.clone();
+        let (reply_sender, reply_receiver) = mpsc::sync_channel(1);
+        let message = WriterMessage::CommitStateTransition {
+            request,
+            fingerprint,
+            reply: reply_sender,
+        };
+        match self.inner.sender.try_send(message) {
+            Ok(()) => {}
+            Err(TrySendError::Full(_)) => {
+                return Err(RevisionCommitError::Commit(GenerationCommitError::Busy));
+            }
+            Err(TrySendError::Disconnected(_)) => {
+                return Err(RevisionCommitError::Commit(
+                    GenerationCommitError::WorkerUnavailable,
+                ));
+            }
+        }
+        match reply_receiver.recv() {
+            Ok(result) => result,
+            Err(_) => Self::reconcile_state_unknown(&self.inner, &reconcile_request, fingerprint),
+        }
+    }
+
+    fn reconcile_state_unknown(
+        inner: &WriterInner,
+        request: &StateTransitionWriteRequest,
+        fingerprint: [u8; 32],
+    ) -> Result<StateTransitionOutcome, RevisionCommitError> {
+        let connection = Connection::open_with_flags(
+            &inner.database_path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .map_err(|_| RevisionCommitError::Commit(GenerationCommitError::CommitOutcomeUnknown))?;
+        connection
+            .busy_timeout(std::time::Duration::from_secs(2))
+            .map_err(|_| {
+                RevisionCommitError::Commit(GenerationCommitError::CommitOutcomeUnknown)
+            })?;
+        lookup_state_operation(
+            &connection,
+            &inner.series_id,
+            &request.operation_id,
+            fingerprint,
+            request,
+        )
+        .map_err(|error| match error {
+            RevisionCommitError::Commit(GenerationCommitError::OperationConflict)
+            | RevisionCommitError::Commit(GenerationCommitError::CorruptWorkspace) => error,
+            _ => RevisionCommitError::Commit(GenerationCommitError::CommitOutcomeUnknown),
+        })?
+        .ok_or(RevisionCommitError::Commit(
+            GenerationCommitError::CommitOutcomeUnknown,
+        ))
+    }
+
+    pub(crate) fn record_outbox_result(
+        &self,
+        job_id: OutboxJobId,
+        status: OutboxJobStatus,
+        last_error: Option<String>,
+    ) -> Result<OutboxJobSnapshot, RevisionCommitError> {
+        let (reply_sender, reply_receiver) = mpsc::sync_channel(1);
+        let message = WriterMessage::RecordOutboxResult {
+            job_id,
+            status,
+            last_error,
+            reply: reply_sender,
+        };
+        match self.inner.sender.try_send(message) {
+            Ok(()) => {}
+            Err(TrySendError::Full(_)) => {
+                return Err(RevisionCommitError::Commit(GenerationCommitError::Busy));
+            }
+            Err(TrySendError::Disconnected(_)) => {
+                return Err(RevisionCommitError::Commit(
+                    GenerationCommitError::WorkerUnavailable,
+                ));
+            }
+        }
+        reply_receiver
+            .recv()
+            .unwrap_or(Err(RevisionCommitError::StorageFailure))
+    }
 }
 
 impl GenerationRepository for SqliteGenerationWriter {
@@ -236,6 +479,51 @@ fn writer_loop(
                     series_id,
                     *request,
                     fingerprint,
+                );
+                let _ = reply.send(result);
+            }
+            WriterMessage::CommitRevision {
+                request,
+                fingerprint,
+                rendered_object,
+                reply,
+            } => {
+                let result = commit_revision_request(
+                    connection,
+                    store,
+                    series_id,
+                    *request,
+                    fingerprint,
+                    rendered_object,
+                );
+                let _ = reply.send(result);
+            }
+            WriterMessage::CommitStateTransition {
+                request,
+                fingerprint,
+                reply,
+            } => {
+                let result = commit_state_transition_request(
+                    connection,
+                    store,
+                    series_id,
+                    request,
+                    fingerprint,
+                );
+                let _ = reply.send(result);
+            }
+            WriterMessage::RecordOutboxResult {
+                job_id,
+                status,
+                last_error,
+                reply,
+            } => {
+                let result = record_outbox_status_tx(
+                    connection,
+                    series_id,
+                    &job_id,
+                    status,
+                    last_error.as_deref(),
                 );
                 let _ = reply.send(result);
             }

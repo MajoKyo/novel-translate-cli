@@ -321,7 +321,7 @@ pub(super) fn lookup_operation(
     }))
 }
 
-fn verify_objects(
+pub(super) fn verify_objects(
     store: &impl ImmutableObjectStore,
     references: &[ObjectReference],
 ) -> Result<(), GenerationCommitError> {
