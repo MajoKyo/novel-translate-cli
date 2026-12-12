@@ -922,7 +922,7 @@ fn real_cargo_metadata_obeys_product_boundaries() {
         .iter()
         .find(|package| package.name == "sha2")
         .expect("the exact SHA-256 package must be resolved");
-    assert_eq!(sha2_package.version, "0.11.1");
+    assert_eq!(sha2_package.version, "0.11.3");
     assert_eq!(sha2_package.source.as_deref(), Some(CRATES_IO));
     let unicode_package = full_metadata
         .packages
@@ -957,7 +957,7 @@ fn real_linux_metadata_resolves_desktop_and_filesystem_adapters() {
     let metadata = String::from_utf8(output.stdout).unwrap();
     let graph: CargoMetadata = serde_json::from_str(&metadata).unwrap();
     for (owner, name, version) in [
-        ("novel-translate", "dbus", "0.9.11"),
+        ("novel-translate", "dbus", "0.9.12"),
         ("novel-translate", "libc", "0.2.191"),
         ("nt-storage", "libc", "0.2.191"),
     ] {

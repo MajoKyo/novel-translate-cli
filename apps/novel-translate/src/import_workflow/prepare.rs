@@ -149,13 +149,17 @@ fn prepare_from_source(
     let file = objects
         .open_import_object(original)
         .map_err(ImportFlowError::Files)?;
-    let mut archive = EpubZip::new(file).map_err(ImportFlowError::Archive)?;
+    let available = MAX_IMPORT_WORKING_BYTES
+        .checked_sub(previous_bytes)
+        .ok_or(CapturedSourceError::ResourceLimit)?;
+    let (mut archive, comment_bytes) = EpubZip::with_comment_budget(file, available)
+        .map_err(ImportFlowError::Archive)?
+        .ok_or(CapturedSourceError::ResourceLimit)?;
+    let previous_bytes = previous_bytes + comment_bytes;
     archive
         .validate_windows_materialization()
         .map_err(ImportFlowError::Archive)?;
-    let inventory_memory = MAX_IMPORT_WORKING_BYTES
-        .checked_sub(previous_bytes)
-        .ok_or(CapturedSourceError::ResourceLimit)?;
+    let inventory_memory = available - comment_bytes;
     let inventory = EpubInventory::inspect_captured(&mut archive, inventory_memory)?;
     let display_title = register.then(|| import_title(&inventory)).flatten();
     check_spine(&inventory).map_err(ImportFlowError::Blocked)?;

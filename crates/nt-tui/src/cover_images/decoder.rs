@@ -56,8 +56,9 @@ const SOURCE_ID_PNG: &str =
 const CRATE_GRAPH_GIF: &str = "gif@0.14.2, weezl@0.1.12";
 const SOURCE_ID_GIF: &str = "gif-0.14.2/src/reader/{decoder.rs,converter.rs,mod.rs}; weezl-0.1.12";
 
-const CRATE_GRAPH_WEBP_VP8: &str = "image-webp@0.2.4 (pub mod vp8 only)";
-const SOURCE_ID_WEBP_VP8: &str = "image-webp-0.2.4/src/{lib.rs:29,vp8.rs}; task decoder.rs";
+const CRATE_GRAPH_WEBP_VP8: &str = "image-webp@0.2.5 (pub mod vp8 only)";
+const SOURCE_ID_WEBP_VP8: &str =
+    "image-webp-0.2.5/src/{lib.rs:34,lossy/mod.rs,lossy/arithmetic_decoder.rs}; task decoder.rs";
 
 const CRATE_GRAPH_WEBP_VP8L: &str = "task-owned (decoder.rs bounded VP8L/ALPH/ANMF)";
 const SOURCE_ID_WEBP_VP8L: &str = "crates/nt-tui/src/cover_images/decoder.rs::vp8l";
@@ -704,7 +705,7 @@ fn build_decoder_bound(
                     .checked_add(target_bytes)
                     .ok_or(DecodeError::BudgetOverflow)?;
                 let crate_graph = if webp.alph_slice.is_some() {
-                    "image-webp@0.2.4 (pub mod vp8 only), task-owned ALPH"
+                    "image-webp@0.2.5 (pub mod vp8 only), task-owned ALPH"
                 } else {
                     CRATE_GRAPH_WEBP_VP8
                 };
@@ -1361,7 +1362,7 @@ fn parse_vp8_dimensions(payload: &[u8]) -> Result<CoverDimensions, DecodeError> 
     Ok(dims)
 }
 
-// image-webp 0.2.4 keeps padded planes, one top macroblock row, the decoded
+// image-webp 0.2.5 keeps padded planes, one top macroblock row, the decoded
 // macroblock vector, and the prediction borders. Include both vector buffers
 // at growth and both old/new left border rows at replacement.
 fn vp8_frame_storage_bound(dimensions: CoverDimensions) -> Option<usize> {

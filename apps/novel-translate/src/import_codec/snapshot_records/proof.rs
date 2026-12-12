@@ -63,15 +63,20 @@ impl VolumeRecord {
                 byte_len: self.source.original_object_byte_len,
             })
             .map_err(CaptureVerificationError::Object)?;
-        let mut archive = EpubZip::new(original).map_err(CaptureVerificationError::Archive)?;
+        let mut budget = Budget::new(record_working)?;
+        let (mut archive, comment_bytes) =
+            EpubZip::with_comment_budget(original, budget.remaining_bytes())
+                .map_err(CaptureVerificationError::Archive)?
+                .ok_or(CodecError::ResourceLimit)?;
+        budget.charge(comment_bytes, 0)?;
+        let record_working = budget.used_bytes();
         archive
             .validate_windows_materialization()
             .map_err(CaptureVerificationError::Archive)?;
-        let inventory = EpubInventory::inspect_captured(
-            &mut archive,
-            Budget::new(record_working)?.remaining_bytes(),
-        )
-        .map_err(|error| CaptureVerificationError::Source(ArchiveSourceError::XmlProof(error)))?;
+        let inventory = EpubInventory::inspect_captured(&mut archive, budget.remaining_bytes())
+            .map_err(|error| {
+                CaptureVerificationError::Source(ArchiveSourceError::XmlProof(error))
+            })?;
         let inventory_working = working(&inventory, record_working)?;
         let actual = StoredInventory::capture(&inventory, inventory_working)?;
         if self.inventory != actual {
