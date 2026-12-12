@@ -80,7 +80,7 @@ fn migrate_with_hook(
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(map_sqlite_error)?;
     let before = validate_database(&transaction)?;
-    if before.schema_version == 4 {
+    if before.schema_version >= 4 {
         return Ok(());
     }
     if before.schema_version != 3 {

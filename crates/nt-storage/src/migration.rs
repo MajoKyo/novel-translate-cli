@@ -286,6 +286,26 @@ mod tests {
     }
 
     #[test]
+    fn delayed_opener_accepts_completed_upgrades_without_new_backups() {
+        let temp = TestDirectory::new();
+        let mut delayed = create_v1(temp.path());
+        migrate_v1_to_v2(temp.path(), &mut delayed).unwrap();
+        // Another opener finishes while the first still has a v2 preflight.
+        let mut other = Connection::open(temp.path().join("series.sqlite3")).unwrap();
+        let upgrades = [migrate_v2_to_v3, migrate_v3_to_v4, super::migrate_v4_to_v5];
+        for upgrade in upgrades {
+            upgrade(temp.path(), &mut other).unwrap();
+        }
+        let entries = || fs::read_dir(temp.path()).unwrap().count();
+        let before = entries();
+        for upgrade in upgrades {
+            upgrade(temp.path(), &mut delayed).unwrap();
+            assert_eq!(user_version(&delayed), 5);
+            assert_eq!(entries(), before);
+        }
+    }
+
+    #[test]
     fn an_active_writer_prevents_backup_before_every_schema_upgrade() {
         let temp = TestDirectory::new();
         let mut connection = create_v1(temp.path());

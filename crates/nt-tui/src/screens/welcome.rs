@@ -354,10 +354,11 @@ mod tests {
         assert!(medium.artwork.height < large.artwork.height);
         assert_eq!(medium.artwork.width, medium.artwork.height * 2);
 
+        let parent = PathBuf::from("workspace-parent");
         let recent = vec![
-            PathBuf::from("C:\\tmp\\my-novel-ws"),
-            PathBuf::from("C:\\tmp\\second-ws"),
-            PathBuf::from("C:\\tmp\\third-ws"),
+            parent.join("my-novel-ws"),
+            parent.join("second-ws"),
+            parent.join("third-ws"),
         ];
         let mut buf = Buffer::empty(area);
         render_with_size(
@@ -375,7 +376,7 @@ mod tests {
             .map(|x| buf[(x, medium.recent_y)].symbol())
             .collect();
         assert!(row.contains("Gần đây · my-novel-ws (+2)"));
-        assert!(!row.contains("C:\\tmp"));
+        assert!(!row.contains("workspace-parent"));
         if medium.recent_y + 1 < area.bottom() {
             let next_row: String = (0..area.width)
                 .map(|x| buf[(x, medium.recent_y + 1)].symbol())

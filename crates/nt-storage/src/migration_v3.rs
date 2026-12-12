@@ -167,7 +167,7 @@ fn migrate_with_hook(
     let version: i64 = transaction
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .map_err(map_sqlite_error)?;
-    if matches!(version, 3 | 4) {
+    if (3..=i64::from(super::SCHEMA_VERSION)).contains(&version) {
         return validate_database(&transaction).map(|_| ());
     }
     if version != 2 {
