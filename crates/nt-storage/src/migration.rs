@@ -11,6 +11,10 @@ pub(super) use migration_v4::{apply_m004, migrate_v3_to_v4, validate_m004};
 mod migration_v5;
 pub(super) use migration_v5::{apply_m005, migrate_v4_to_v5, validate_m005};
 
+#[path = "migration_v6.rs"]
+mod migration_v6;
+pub(super) use migration_v6::{apply_m006, migrate_v5_to_v6, validate_m006};
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -292,7 +296,12 @@ mod tests {
         migrate_v1_to_v2(temp.path(), &mut delayed).unwrap();
         // Another opener finishes while the first still has a v2 preflight.
         let mut other = Connection::open(temp.path().join("series.sqlite3")).unwrap();
-        let upgrades = [migrate_v2_to_v3, migrate_v3_to_v4, super::migrate_v4_to_v5];
+        let upgrades = [
+            migrate_v2_to_v3,
+            migrate_v3_to_v4,
+            super::migrate_v4_to_v5,
+            super::migrate_v5_to_v6,
+        ];
         for upgrade in upgrades {
             upgrade(temp.path(), &mut other).unwrap();
         }
@@ -300,7 +309,7 @@ mod tests {
         let before = entries();
         for upgrade in upgrades {
             upgrade(temp.path(), &mut delayed).unwrap();
-            assert_eq!(user_version(&delayed), 5);
+            assert_eq!(user_version(&delayed), 6);
             assert_eq!(entries(), before);
         }
     }

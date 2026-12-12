@@ -434,7 +434,15 @@ mod tests {
         let connection = Connection::open(root.join("series.sqlite3")).unwrap();
         connection
             .execute_batch(
-                "DROP TABLE volume_folders;
+                "DROP TABLE IF EXISTS p03_markdown_outbox;
+             DROP TABLE IF EXISTS p03_projection_units;
+             DROP TABLE IF EXISTS p03_projections;
+             DROP TABLE IF EXISTS p03_state_events;
+             DROP TABLE IF EXISTS p03_unit_states;
+             DROP TABLE IF EXISTS p03_revisions;
+             DROP TABLE IF EXISTS p03_unit_source_ranges;
+             DROP TABLE IF EXISTS p03_translation_units;
+             DROP TABLE volume_folders;
              DROP TABLE cp06_volume_registrations;
              DROP TABLE cp05_resource_refs;
              DROP TABLE cp05_volume_versions;
@@ -549,6 +557,6 @@ mod tests {
         assert_v2(&connection);
         drop(connection);
         let reopened = SqliteWorkspaceRepository.open(&root).unwrap();
-        assert_eq!(reopened.schema_version, 5);
+        assert_eq!(reopened.schema_version, crate::workspace::SCHEMA_VERSION);
     }
 }
