@@ -152,6 +152,13 @@ impl ThemeTokens {
         if no_color { Color::Reset } else { color }
     }
 
+    pub(crate) const fn color_rgb(color: Color) -> (u8, u8, u8) {
+        match color {
+            Color::Rgb(r, g, b) => (r, g, b),
+            _ => (0, 0, 0),
+        }
+    }
+
     #[cfg(test)]
     pub(crate) const fn rgb_tokens(self) -> [Color; 22] {
         [
@@ -191,6 +198,66 @@ pub(crate) enum SymbolMode {
     #[default]
     Unicode,
     Ascii,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ImageSizePreset {
+    Small,
+    #[default]
+    Medium,
+    Large,
+}
+
+impl ImageSizePreset {
+    #[cfg(test)]
+    pub(crate) const ALL: [Self; 3] = [Self::Small, Self::Medium, Self::Large];
+
+    pub(crate) const fn label(self) -> &'static str {
+        match self {
+            Self::Small => "Nhỏ",
+            Self::Medium => "Vừa",
+            Self::Large => "Lớn",
+        }
+    }
+
+    pub(crate) const fn ascii_label(self) -> &'static str {
+        match self {
+            Self::Small => "Nho",
+            Self::Medium => "Vua",
+            Self::Large => "Lon",
+        }
+    }
+
+    pub(crate) const fn next(self) -> Self {
+        match self {
+            Self::Small => Self::Medium,
+            Self::Medium => Self::Large,
+            Self::Large => Self::Small,
+        }
+    }
+
+    pub(crate) const fn previous(self) -> Self {
+        match self {
+            Self::Small => Self::Large,
+            Self::Medium => Self::Small,
+            Self::Large => Self::Medium,
+        }
+    }
+
+    pub(crate) const fn shrink(self) -> Self {
+        match self {
+            Self::Small | Self::Medium => Self::Small,
+            Self::Large => Self::Medium,
+        }
+    }
+
+    pub(crate) const fn grow(self) -> Self {
+        match self {
+            Self::Small => Self::Medium,
+            Self::Medium | Self::Large => Self::Large,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

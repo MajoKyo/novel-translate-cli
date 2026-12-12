@@ -124,6 +124,7 @@ fn viewer_shell_layout(
     symbol_mode: crate::theme::SymbolMode,
     total_images: usize,
     current_index: usize,
+    image_size: crate::theme::ImageSizePreset,
 ) -> ShellLayout {
     let empty = ShellLayout {
         container: Rect::default(),
@@ -181,8 +182,25 @@ fn viewer_shell_layout(
     let reserved_bottom = if body_h >= 12 { 7 } else { 6 };
     let stage_h = body_h.saturating_sub(reserved_bottom).max(3);
     let stage = Rect::new(right_x, body_y, right_w, stage_h);
-    let viewport = if stage.width >= 8 && stage.height >= 2 {
-        crate::cover_images::ViewportRect::new(stage.x, stage.y, stage.width, stage.height)
+    let (vp_w, vp_h) = match image_size {
+        crate::theme::ImageSizePreset::Small => (
+            (u32::from(stage.width) * 60 / 100).max(8) as u16,
+            (u32::from(stage.height) * 60 / 100).max(3) as u16,
+        ),
+        crate::theme::ImageSizePreset::Medium => (
+            (u32::from(stage.width) * 82 / 100).max(8) as u16,
+            (u32::from(stage.height) * 82 / 100).max(3) as u16,
+        ),
+        crate::theme::ImageSizePreset::Large => (stage.width, stage.height),
+    };
+    let vp_w = vp_w.min(stage.width);
+    let vp_h = vp_h.min(stage.height);
+    let vp_x = stage.x.saturating_add(stage.width.saturating_sub(vp_w) / 2);
+    let vp_y = stage
+        .y
+        .saturating_add(stage.height.saturating_sub(vp_h) / 2);
+    let viewport = if vp_w >= 8 && vp_h >= 2 {
+        crate::cover_images::ViewportRect::new(vp_x, vp_y, vp_w, vp_h)
     } else {
         None
     };
@@ -248,8 +266,18 @@ fn viewer_shell_layout(
     }
 }
 
-pub(crate) fn shell_viewport(main_area: Rect) -> Option<crate::cover_images::ViewportRect> {
-    viewer_shell_layout(main_area, crate::theme::SymbolMode::Unicode, 1, 0).viewport
+pub(crate) fn shell_viewport_with(
+    main_area: Rect,
+    image_size: crate::theme::ImageSizePreset,
+) -> Option<crate::cover_images::ViewportRect> {
+    viewer_shell_layout(
+        main_area,
+        crate::theme::SymbolMode::Unicode,
+        1,
+        0,
+        image_size,
+    )
+    .viewport
 }
 
 pub(crate) struct ViewerFrame {
@@ -261,6 +289,7 @@ pub(crate) struct ViewerFrame {
     pub(crate) status: String,
     pub(crate) notice: String,
     pub(crate) title: String,
+    pub(crate) image_size: crate::theme::ImageSizePreset,
 }
 
 impl ViewerFrame {
@@ -405,23 +434,76 @@ impl ViewerFrame {
         if let Some(occ) = self.occurrence {
             items.push((Action::Occurrence(occ), "Đến vị trí (G)"));
         }
+        let size_label = match (symbols.ascii, self.image_size) {
+            (false, crate::theme::ImageSizePreset::Small) => "Cỡ: Nhỏ",
+            (false, crate::theme::ImageSizePreset::Medium) => "Cỡ: Vừa",
+            (false, crate::theme::ImageSizePreset::Large) => "Cỡ: Lớn",
+            (true, crate::theme::ImageSizePreset::Small) => "Co: Nho",
+            (true, crate::theme::ImageSizePreset::Medium) => "Co: Vua",
+            (true, crate::theme::ImageSizePreset::Large) => "Co: Lon",
+        };
+        items.push((Action::CycleImageSize, size_label));
         items.push((Action::Back, "Quay lại (Esc)"));
 
-        let sep_w = 3_u16;
-        let mut fitted_items = Vec::new();
-        let mut total_w = 0_u16;
-        for (action, label) in items {
-            let w = label.cell_width();
-            let add_w = if fitted_items.is_empty() {
-                w
-            } else {
-                w.saturating_add(sep_w)
-            };
-            if total_w.saturating_add(add_w) <= layout.stage.width {
-                total_w = total_w.saturating_add(add_w);
-                fitted_items.push((action, label, w));
+        if items.iter().map(|(_, s)| s.cell_width()).sum::<u16>() + items.len() as u16 - 1
+            > layout.stage.width
+        {
+            for (action, label) in &mut items {
+                *label = match action {
+                    Action::ImageAction(ImageAction::Reveal) => "O Mở",
+                    Action::ImageAction(ImageAction::SaveCopy) => "S Lưu",
+                    Action::Uses(_) => "U Vị trí",
+                    Action::Occurrence(_) => "G Đến",
+                    Action::Back => "Esc Lùi",
+                    _ => *label,
+                };
             }
         }
+        type FittedControls = (Vec<(Action, &'static str, u16)>, u16);
+
+        let fit_with_sep = |sep: u16| -> Option<FittedControls> {
+            let mut fitted = Vec::new();
+            let mut total_w = 0_u16;
+            for (action, label) in &items {
+                let w = label.cell_width();
+                let add_w = if fitted.is_empty() {
+                    w
+                } else {
+                    w.saturating_add(sep)
+                };
+                if total_w.saturating_add(add_w) <= layout.stage.width {
+                    total_w = total_w.saturating_add(add_w);
+                    fitted.push((action.clone(), *label, w));
+                } else {
+                    return None;
+                }
+            }
+            Some((fitted, total_w))
+        };
+
+        let (sep_w, fitted_items, total_w) = fit_with_sep(3)
+            .map(|(f, w)| (3_u16, f, w))
+            .or_else(|| fit_with_sep(2).map(|(f, w)| (2_u16, f, w)))
+            .or_else(|| fit_with_sep(1).map(|(f, w)| (1_u16, f, w)))
+            .unwrap_or_else(|| {
+                let sep = 2_u16;
+                let mut fitted = Vec::new();
+                let mut total_w = 0_u16;
+                for (action, label) in items {
+                    let w = label.cell_width();
+                    let add_w = if fitted.is_empty() {
+                        w
+                    } else {
+                        w.saturating_add(sep)
+                    };
+                    if total_w.saturating_add(add_w) <= layout.stage.width {
+                        total_w = total_w.saturating_add(add_w);
+                        fitted.push((action, label, w));
+                    }
+                }
+                (sep, fitted, total_w)
+            });
+
         let mut x = layout
             .stage
             .x
@@ -441,7 +523,13 @@ impl ViewerFrame {
         y: u16,
     ) -> Option<crate::book_browser::Action> {
         let symbols = SymbolSet::for_mode(symbol_mode);
-        let layout = viewer_shell_layout(main_area, symbol_mode, self.total, self.index);
+        let layout = viewer_shell_layout(
+            main_area,
+            symbol_mode,
+            self.total,
+            self.index,
+            self.image_size,
+        );
         if layout.container.is_empty() {
             return None;
         }
@@ -483,6 +571,7 @@ impl ViewerFrame {
             },
             self.total,
             self.index,
+            self.image_size,
         );
         if layout.container.is_empty() {
             return;
@@ -583,7 +672,25 @@ impl ViewerFrame {
                 1,
             );
             buffer.set_style(row_rect, style);
-            Paragraph::new(Span::styled(format!(" {marker} {label}"), style))
+            let title = if label.cell_width() + 3 > row_rect.width && label.starts_with("Ảnh bìa (")
+            {
+                "Ảnh bìa"
+            } else {
+                label.as_str()
+            };
+            let text = if title.cell_width() + 3 > row_rect.width {
+                let mut short = String::new();
+                for ch in title.chars() {
+                    if short.cell_width() + ch.to_string().cell_width() + 6 > row_rect.width {
+                        break;
+                    }
+                    short.push(ch);
+                }
+                format!("{short}...")
+            } else {
+                title.to_string()
+            };
+            Paragraph::new(Span::styled(format!(" {marker} {text}"), style))
                 .render(row_rect, buffer);
         }
 
@@ -687,15 +794,12 @@ impl ViewerFrame {
             );
 
         for (rect, action, label) in self.shell_controls(layout, symbols) {
-            let color = if matches!(
-                action,
+            let color = match action {
                 crate::book_browser::Action::GoLibrary
-                    | crate::book_browser::Action::GoExport
-                    | crate::book_browser::Action::Back
-            ) {
-                tokens.text_muted
-            } else {
-                tokens.accent_primary
+                | crate::book_browser::Action::GoExport
+                | crate::book_browser::Action::Back => tokens.text_muted,
+                crate::book_browser::Action::CycleImageSize => tokens.text_secondary,
+                _ => tokens.accent_primary,
             };
             Paragraph::new(Span::styled(
                 label,

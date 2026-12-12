@@ -684,6 +684,64 @@ unsafe extern "system" {
     fn GetAsyncKeyState(virtual_key: i32) -> i16;
 }
 
+// A double-clicked exe may be delegated to Windows Terminal without WT_SESSION.
+// Only address the foreground host that owns this console.
+pub(crate) fn toggle_terminal_fullscreen() -> bool {
+    type Hwnd = *mut std::ffi::c_void;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetConsoleWindow() -> Hwnd;
+    }
+    #[repr(C)]
+    struct GuiThreadInfo {
+        size: u32,
+        flags: u32,
+        active: Hwnd,
+        focus: Hwnd,
+        other_windows: [Hwnd; 4],
+        caret: [i32; 4],
+    }
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn GetGUIThreadInfo(thread: u32, info: *mut GuiThreadInfo) -> i32;
+        fn GetClassNameW(window: Hwnd, name: *mut u16, capacity: i32) -> i32;
+        fn GetAncestor(window: Hwnd, flags: u32) -> Hwnd;
+        fn PostMessageW(window: Hwnd, message: u32, key: usize, data: isize) -> i32;
+    }
+    // SAFETY: GUITHREADINFO is a C record of integers and nullable handles.
+    // All buffers live through their calls. Posted key messages contain no pointers.
+    unsafe {
+        let mut info: GuiThreadInfo = std::mem::zeroed();
+        info.size = std::mem::size_of::<GuiThreadInfo>() as u32;
+        if GetGUIThreadInfo(0, &mut info) == 0
+            || info.focus.is_null()
+            || info.active.is_null()
+            || GetAncestor(info.focus, 2) != info.active
+        {
+            return false;
+        }
+        let console = GetConsoleWindow();
+        const GA_ROOTOWNER: u32 = 3;
+        if console.is_null() || GetAncestor(console, GA_ROOTOWNER) != info.active {
+            return false;
+        }
+        let mut name = [0u16; 64];
+        let len = GetClassNameW(info.active, name.as_mut_ptr(), name.len() as i32);
+        if len <= 0 {
+            return false;
+        }
+        let class = String::from_utf16_lossy(&name[..len as usize]);
+        if class != "CASCADIA_HOSTING_WINDOW_CLASS"
+            && !(class == "ConsoleWindowClass" && console == info.active)
+        {
+            return false;
+        }
+        const VK_F11: usize = 0x7a;
+        PostMessageW(info.focus, 0x0100, VK_F11, 0x0057_0001) != 0
+            && PostMessageW(info.focus, 0x0101, VK_F11, 0xc057_0001u32 as i32 as isize) != 0
+    }
+}
+
 fn is_virtual_key_down(virtual_key: u16) -> bool {
     // The high bit reports the key's current down state. The low bit is deliberately ignored.
     unsafe { GetAsyncKeyState(virtual_key as i32) & i16::MIN != 0 }
@@ -756,6 +814,14 @@ fn map_mouse_record(
             };
             Some(Event::Mouse(MouseEvent {
                 kind,
+                column,
+                row,
+                modifiers: KeyModifiers::NONE,
+            }))
+        }
+        EventFlags::MouseMoved if !left_button && !shift_pressed && !ctrl_or_alt_pressed => {
+            Some(Event::Mouse(MouseEvent {
+                kind: MouseEventKind::Moved,
                 column,
                 row,
                 modifiers: KeyModifiers::NONE,
@@ -1357,7 +1423,12 @@ mod tests {
                 40,
                 15,
             ),
-            None
+            Some(Event::Mouse(MouseEvent {
+                kind: MouseEventKind::Moved,
+                column: 40,
+                row: 15,
+                modifiers: KeyModifiers::NONE
+            }))
         );
     }
 }

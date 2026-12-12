@@ -555,18 +555,20 @@ fn test_key(seed: u8) -> CoverRequestKey {
         source_len: usize::from(seed) + 1,
         viewport: test_viewport(),
         cell_pixel_size: CellPixelSize::new(8, 16).expect("positive cell size"),
+        matte_rgb: (0, 0, 0),
         serial: u64::from(seed),
     }
 }
 
 fn test_frame(key: CoverRequestKey) -> SixelFrame {
+    let dims = CoverDimensions::new(2, 2);
     SixelFrame::new(
         key,
         test_viewport(),
+        dims,
         vec![0x90, 0x9c],
         2 * super::MIB,
-        QuantizerStorage::for_dimensions(CoverDimensions::new(2, 2))
-            .expect("small quantizer canvas"),
+        QuantizerStorage::for_dimensions(dims).expect("small quantizer canvas"),
     )
     .expect("valid bounded frame")
 }
@@ -837,6 +839,7 @@ fn t003_sixel_metadata_accounts_quantizer_and_cache_capacity() {
         SixelFrame::new(
             test_key(1),
             test_viewport(),
+            CoverDimensions::new(2, 2),
             vec![0],
             MAX_RGBA_BYTES + 1,
             quantizer,
@@ -847,6 +850,7 @@ fn t003_sixel_metadata_accounts_quantizer_and_cache_capacity() {
         SixelFrame::new(
             test_key(1),
             test_viewport(),
+            CoverDimensions::new(2, 2),
             vec![0],
             1,
             QuantizerStorage {

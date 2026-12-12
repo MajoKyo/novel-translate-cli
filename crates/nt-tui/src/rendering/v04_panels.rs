@@ -16,7 +16,7 @@ use crate::screens::{
     ShortcutStatus, WorkspaceFormSnapshot, filter_shortcuts, help_summary_with_symbols,
 };
 use crate::state::AppState;
-use crate::theme::{SymbolMode, SymbolSet, ThemeId, ThemeTokens};
+use crate::theme::{ImageSizePreset, SymbolMode, SymbolSet, ThemeId, ThemeTokens};
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(crate) struct WorkspaceReportStats {
@@ -171,6 +171,7 @@ pub(crate) fn settings_hit(area: Rect, state: &AppState, x: u16, y: u16) -> Opti
             0 => match rel_y {
                 2..=4 => return Some(SettingsHit::Option(0, (rel_y - 2) as u8)),
                 6 => return Some(SettingsHit::Option(0, 3)),
+                7 => return Some(SettingsHit::Option(0, 4)),
                 _ => {}
             },
             1 => {
@@ -337,8 +338,8 @@ pub(crate) fn render_settings_v04(
             );
             let ascii_focused = state.settings_options_focused() && state.settings_selection() == 3;
             let symbol_text = match state.symbol_mode() {
-                SymbolMode::Unicode => "Bộ ký tự: Unicode (◆ ✓)  [Chuyển]".to_owned(),
-                SymbolMode::Ascii => "Bo ky tu: ASCII (+-|)  [Chuyen]".to_owned(),
+                SymbolMode::Unicode => "Bộ ký tự: Unicode (◆ ✓)  · Đổi".to_owned(),
+                SymbolMode::Ascii => "Bo ky tu: ASCII (+-|)  | Doi".to_owned(),
             };
             draw_single_row(
                 buffer,
@@ -346,6 +347,112 @@ pub(crate) fn render_settings_v04(
                 symbol_text,
                 settings_option_style(true, ascii_focused, tokens, no_color),
             );
+            let size_focused = state.settings_options_focused() && state.settings_selection() == 4;
+            let size_row_y = detail.y.saturating_add(7);
+            if size_row_y < max_body_y {
+                let row_rect = Rect::new(detail.x, size_row_y, detail.width, 1);
+                let active_size = state.image_size();
+                if size_focused {
+                    let row_style = selection_style(tokens, no_color);
+                    buffer.set_style(row_rect, row_style);
+                    let mut spans = vec![Span::styled(
+                        if symbols.ascii {
+                            "Kich thuoc anh: "
+                        } else {
+                            "Kích thước ảnh: "
+                        },
+                        row_style,
+                    )];
+                    for (idx, preset) in [
+                        ImageSizePreset::Small,
+                        ImageSizePreset::Medium,
+                        ImageSizePreset::Large,
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    {
+                        if idx > 0 {
+                            spans.push(Span::styled("  ", row_style));
+                        }
+                        let mark = if preset == active_size {
+                            symbols.active
+                        } else {
+                            symbols.inactive
+                        };
+                        let name = if symbols.ascii {
+                            preset.ascii_label()
+                        } else {
+                            preset.label()
+                        };
+                        spans.push(Span::styled(format!("{mark} {name}"), row_style));
+                    }
+                    spans.push(Span::styled(
+                        if symbols.ascii {
+                            "  | Doi"
+                        } else {
+                            "  · Đổi"
+                        },
+                        row_style,
+                    ));
+                    Paragraph::new(Line::from(spans)).render(row_rect, buffer);
+                } else {
+                    let base = Style::default()
+                        .fg(tokens.color(tokens.text_secondary, no_color))
+                        .bg(tokens.color(tokens.surface, no_color));
+                    let muted = Style::default()
+                        .fg(tokens.color(tokens.text_muted, no_color))
+                        .bg(tokens.color(tokens.surface, no_color));
+                    let active_style = Style::default()
+                        .fg(tokens.color(tokens.accent_primary, no_color))
+                        .bg(tokens.color(tokens.surface, no_color))
+                        .add_modifier(Modifier::BOLD);
+                    buffer.set_style(row_rect, base);
+                    let mut spans = vec![Span::styled(
+                        if symbols.ascii {
+                            "Kich thuoc anh: "
+                        } else {
+                            "Kích thước ảnh: "
+                        },
+                        base,
+                    )];
+                    for (idx, preset) in [
+                        ImageSizePreset::Small,
+                        ImageSizePreset::Medium,
+                        ImageSizePreset::Large,
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    {
+                        if idx > 0 {
+                            spans.push(Span::styled("  ", muted));
+                        }
+                        let is_sel = preset == active_size;
+                        let mark = if is_sel {
+                            symbols.active
+                        } else {
+                            symbols.inactive
+                        };
+                        let name = if symbols.ascii {
+                            preset.ascii_label()
+                        } else {
+                            preset.label()
+                        };
+                        spans.push(Span::styled(
+                            format!("{mark} {name}"),
+                            if is_sel { active_style } else { muted },
+                        ));
+                    }
+                    spans.push(Span::styled(
+                        if symbols.ascii {
+                            "  | Doi"
+                        } else {
+                            "  · Đổi"
+                        },
+                        muted,
+                    ));
+                    Paragraph::new(Line::from(spans)).render(row_rect, buffer);
+                }
+            }
         }
         1 => {
             draw_single_row(
@@ -512,10 +619,10 @@ fn reports_filter_rects(area: Rect, state: &AppState) -> [(DiagnosticFilter, Rec
         } else {
             "◇"
         };
-        let label = format!("[{marker} {}]", filter.label());
+        let label = format!("{marker} {}", filter.label());
         let width = label.cell_width().min(area.right().saturating_sub(x));
         out[idx] = (filter, Rect::new(x, row_y, width, 1));
-        x = x.saturating_add(width).saturating_add(1);
+        x = x.saturating_add(width).saturating_add(2);
     }
     out
 }
@@ -591,11 +698,18 @@ pub(crate) fn render_reports_v04(
             } else {
                 symbols.inactive
             };
-            let text = format!("[{marker} {}]", filter.label());
+            let text = format!("{marker} {}", filter.label());
             let style = if active {
-                selection_style(tokens, no_color)
+                if no_color {
+                    Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD)
+                } else {
+                    Style::default()
+                        .fg(tokens.color(tokens.accent_primary, false))
+                        .bg(tokens.color(tokens.surface, false))
+                        .add_modifier(Modifier::BOLD)
+                }
             } else {
-                Style::default().fg(tokens.color(tokens.text_secondary, no_color))
+                Style::default().fg(tokens.color(tokens.text_muted, no_color))
             };
             Paragraph::new(text).style(style).render(rect, buffer);
             right_edge = rect.right().saturating_add(2);

@@ -2435,10 +2435,11 @@ impl StreamingRowDownsampler {
             let slot = &mut self.accum_rgba_cnt[dst_x];
             for src_x in x0..x1 {
                 let p = &row_rgba[src_x * 4..src_x * 4 + 4];
-                slot[0] += u64::from(p[0]);
-                slot[1] += u64::from(p[1]);
-                slot[2] += u64::from(p[2]);
-                slot[3] += u64::from(p[3]);
+                let a = u64::from(p[3]);
+                slot[0] += u64::from(p[0]) * a;
+                slot[1] += u64::from(p[1]) * a;
+                slot[2] += u64::from(p[2]) * a;
+                slot[3] += a;
                 slot[4] += 1;
             }
         }
@@ -2460,11 +2461,13 @@ impl StreamingRowDownsampler {
         let row_offset = dst_y * self.dst_w * 4;
         for (dst_x, slot) in self.accum_rgba_cnt.iter_mut().enumerate() {
             let cnt = slot[4].max(1);
+            let sum_a = slot[3];
+            let half_a = sum_a / 2;
             let out_px = &mut self.out[row_offset + dst_x * 4..row_offset + dst_x * 4 + 4];
-            out_px[0] = ((slot[0] + cnt / 2) / cnt) as u8;
-            out_px[1] = ((slot[1] + cnt / 2) / cnt) as u8;
-            out_px[2] = ((slot[2] + cnt / 2) / cnt) as u8;
-            out_px[3] = ((slot[3] + cnt / 2) / cnt) as u8;
+            for ch in 0..3 {
+                out_px[ch] = (slot[ch] + half_a).checked_div(sum_a).unwrap_or(0).min(255) as u8;
+            }
+            out_px[3] = ((sum_a + cnt / 2) / cnt).min(255) as u8;
             *slot = [0; 5];
         }
     }
@@ -4303,5 +4306,37 @@ mod tests {
             bw.push_bits(val, 8);
         }
         bw.finish()
+    }
+
+    #[test]
+    fn streaming_downsampler_uses_premultiplied_alpha_without_dark_fringes() {
+        // 2x2 source downsampled to 1x1: 3 transparent black pixels + 1 white opaque pixel.
+        // Un-premultiplied averaging would yield gray RGB=(64,64,64), causing dark halo edges.
+        // Premultiplied box averaging preserves pure RGB=(255,255,255) with averaged alpha=64.
+        let src = [
+            0, 0, 0, 0, // transparent
+            0, 0, 0, 0, // transparent
+            0, 0, 0, 0, // transparent
+            255, 255, 255, 255, // opaque white
+        ];
+        let mut ds =
+            StreamingRowDownsampler::new(CoverDimensions::new(2, 2), CoverDimensions::new(1, 1))
+                .expect("downsampler");
+        ds.push_row(&src[0..8]);
+        ds.push_row(&src[8..16]);
+        let out = ds.finish_exact().expect("finish");
+        assert_eq!(out, vec![255, 255, 255, 64]);
+
+        // All-transparent block remains [0, 0, 0, 0].
+        let mut ds_empty =
+            StreamingRowDownsampler::new(CoverDimensions::new(2, 2), CoverDimensions::new(1, 1))
+                .expect("downsampler empty");
+        let empty = [0u8; 8];
+        ds_empty.push_row(&empty);
+        ds_empty.push_row(&empty);
+        assert_eq!(
+            ds_empty.finish_exact().expect("finish empty"),
+            vec![0, 0, 0, 0]
+        );
     }
 }

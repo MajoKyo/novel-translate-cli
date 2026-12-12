@@ -15,6 +15,8 @@ pub(crate) struct SixelOverlayMeta {
     pub(crate) y: u16,
     pub(crate) width: u16,
     pub(crate) height: u16,
+    pub(crate) draw_x: u16,
+    pub(crate) draw_y: u16,
     pub(crate) serial: u64,
     pub(crate) source_sha256: [u8; 32],
     pub(crate) source_len: usize,
@@ -101,7 +103,7 @@ impl FrameRenderer {
             }
         };
         let full_frame = previous.as_ref().is_none_or(|old| old.area != next.area);
-        let changes = prior.diff(next);
+        let mut changes = prior.diff(next);
         let sixel_unchanged = match (previous_sixel, sixel) {
             (None, None) => true,
             (Some(prev), Some(curr)) => prev == curr.meta,
@@ -126,6 +128,21 @@ impl FrameRenderer {
             previous_sixel.filter(|_| !sixel_unchanged || full_frame || diff_hits_prev_sixel);
         let emit_next_sixel =
             sixel.filter(|_| !sixel_unchanged || full_frame || clear_prev_sixel.is_some());
+        // Clearing graphics resets even unchanged styled spaces. Repaint whole
+        // affected rows so wide glyphs straddling the boundary stay intact.
+        if !full_frame && let Some(prev) = clear_prev_sixel {
+            let rows =
+                prev.y.max(next.area.y)..prev.y.saturating_add(prev.height).min(next.area.bottom());
+            changes.retain(|(_, y, _)| !rows.contains(y));
+            for y in rows {
+                for x in next.area.x..next.area.right() {
+                    let cell = &next[(x, y)];
+                    if cell.diff_option != ratatui::buffer::CellDiffOption::Skip {
+                        changes.push((x, y, cell));
+                    }
+                }
+            }
+        }
 
         let mut output = String::new();
         if self.abort_partial_sixel {
@@ -165,27 +182,6 @@ impl FrameRenderer {
             encode(&mut output, Print(cell.symbol()))?;
             cursor = Some((x.saturating_add(cell.symbol().cell_width().max(1)), y));
         }
-        if !full_frame && let Some(prev) = clear_prev_sixel {
-            // Repaint any non-blank cells inside the cleared overlay rectangle
-            // even if their text buffer value already matched `prior`.
-            for row in prev.y..prev.y.saturating_add(prev.height).min(next.area.bottom()) {
-                for col in prev.x..prev.x.saturating_add(prev.width).min(next.area.right()) {
-                    let cell = &next[(col, row)];
-                    if cell.symbol() != " " {
-                        encode(&mut output, MoveTo(col, row))?;
-                        encode(&mut output, SetAttribute(Attribute::Reset))?;
-                        let mut style: ContentStyle = cell.style().into_crossterm();
-                        if Colored::ansi_color_disabled_memoized() {
-                            style.foreground_color = None;
-                            style.background_color = None;
-                            style.underline_color = None;
-                        }
-                        encode_style(&mut output, style)?;
-                        encode(&mut output, Print(cell.symbol()))?;
-                    }
-                }
-            }
-        }
         encode(&mut output, SetAttribute(Attribute::Reset))?;
         let mut trailer = String::new();
         match caret {
@@ -202,7 +198,7 @@ impl FrameRenderer {
             (|| {
                 writer.write_all(output.as_bytes())?;
                 let mut position = String::new();
-                encode(&mut position, MoveTo(ov.meta.x, ov.meta.y))?;
+                encode(&mut position, MoveTo(ov.meta.draw_x, ov.meta.draw_y))?;
                 writer.write_all(position.as_bytes())?;
                 writer.write_all(ov.payload)?;
                 writer.write_all(trailer.as_bytes())?;
@@ -339,6 +335,8 @@ mod recovery_tests {
                 y: 1,
                 width: 3,
                 height: 2,
+                draw_x: 2,
+                draw_y: 1,
                 serial,
                 source_sha256: [serial as u8; 32],
                 source_len: payload.len(),

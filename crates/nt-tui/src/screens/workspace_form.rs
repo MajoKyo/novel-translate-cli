@@ -19,6 +19,8 @@ enum WorkspaceOperation {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum FormControl {
+    Name,
+    Recent(usize),
     Choose,
     Path,
     Confirm,
@@ -94,12 +96,15 @@ pub(crate) struct WorkspaceForm {
     status: FormStatus,
     path: Option<PathBuf>,
     path_text: String,
+    display_name: String,
+    history: Vec<(PathBuf, String)>,
     chooser_error: Option<FolderPickerError>,
     companion_event: Option<CompanionEvent>,
     panel_focus: bool,
     entry: OverviewAction,
     import_available: bool,
     control: FormControl,
+    pub(crate) forget: Option<PathBuf>,
     next_request_id: u64,
     result_sender: SyncSender<Reply>,
     result_receiver: Receiver<Reply>,
@@ -112,6 +117,8 @@ pub(crate) struct WorkspaceFormSnapshot {
     current_workspace_path: Option<PathBuf>,
     path: Option<PathBuf>,
     path_text: String,
+    display_name: String,
+    history: Vec<(PathBuf, String)>,
     chooser_error: Option<FolderPickerError>,
     panel_focus: bool,
     entry: OverviewAction,
@@ -127,6 +134,9 @@ impl WorkspaceForm {
             status: FormStatus::Idle,
             path: None,
             path_text: String::new(),
+            display_name: String::new(),
+            history: Vec::new(),
+            forget: None,
             chooser_error: None,
             companion_event: None,
             panel_focus: false,
@@ -202,7 +212,7 @@ impl WorkspaceForm {
     }
 
     pub(crate) fn text_input_focused(&self) -> bool {
-        self.is_active_form() && self.control == FormControl::Path
+        self.is_active_form() && matches!(self.control, FormControl::Path | FormControl::Name)
     }
 
     pub(crate) fn open_recent(&mut self, path: &Path) {
@@ -306,6 +316,8 @@ impl WorkspaceForm {
             current_workspace_path: self.opened.as_ref().map(|(_, path, _)| path.clone()),
             path: self.path.clone(),
             path_text: self.path_text.clone(),
+            display_name: self.display_name.clone(),
+            history: self.history.clone(),
             chooser_error: self.chooser_error,
             panel_focus: self.panel_focus,
             entry: self.entry,
@@ -320,6 +332,7 @@ impl WorkspaceForm {
     }
 
     fn begin(&mut self, operation: WorkspaceOperation) {
+        self.display_name.clear();
         self.entry = operation.into();
         self.path = None;
         self.path_text.clear();
@@ -441,10 +454,44 @@ impl WorkspaceForm {
         match key.code {
             KeyCode::Esc => self.dismiss(),
             KeyCode::Tab | KeyCode::BackTab | KeyCode::Up | KeyCode::Down => {
-                self.control = next_form_control(
-                    self.control,
-                    key.code == KeyCode::BackTab || key.modifiers.contains(KeyModifiers::SHIFT),
-                );
+                let reverse = matches!(key.code, KeyCode::BackTab | KeyCode::Up)
+                    || key.modifiers.contains(KeyModifiers::SHIFT);
+                let mut controls =
+                    vec![FormControl::Choose, FormControl::Path, FormControl::Confirm];
+                if operation == WorkspaceOperation::Create {
+                    controls.push(FormControl::Name);
+                } else {
+                    controls.extend((0..self.history.len()).map(FormControl::Recent));
+                }
+
+                let index = controls
+                    .iter()
+                    .position(|c| *c == self.control)
+                    .unwrap_or(0);
+                self.control = controls
+                    [(index + if reverse { controls.len() - 1 } else { 1 }) % controls.len()];
+            }
+            KeyCode::Enter | KeyCode::Delete if matches!(self.control, FormControl::Recent(_)) => {
+                if let FormControl::Recent(i) = self.control {
+                    self.history_action(i, key.code == KeyCode::Delete);
+                }
+            }
+            KeyCode::Enter if self.control == FormControl::Name => {
+                self.control = if self.path_text.trim().is_empty() {
+                    FormControl::Choose
+                } else {
+                    FormControl::Confirm
+                }
+            }
+            KeyCode::Char(c)
+                if self.control == FormControl::Name
+                    && !c.is_control()
+                    && self.display_name.chars().count() < 80 =>
+            {
+                self.display_name.push(c)
+            }
+            KeyCode::Backspace if self.control == FormControl::Name => {
+                self.display_name.pop();
             }
             KeyCode::Enter if self.control == FormControl::Choose => self.choose(operation),
             KeyCode::Enter if self.control == FormControl::Path => {
@@ -456,6 +503,7 @@ impl WorkspaceForm {
                 self.submit(operation);
             }
             KeyCode::Backspace if self.control == FormControl::Path => {
+                self.status = FormStatus::Editing(operation);
                 self.path_text.pop();
                 self.path = (!self.path_text.is_empty()).then(|| PathBuf::from(&self.path_text));
             }
@@ -464,6 +512,7 @@ impl WorkspaceForm {
                     && matches!(key.modifiers, KeyModifiers::NONE | KeyModifiers::SHIFT)
                     && !character.is_control() =>
             {
+                self.status = FormStatus::Editing(operation);
                 self.path_text.push(character);
                 self.path = Some(PathBuf::from(&self.path_text));
             }
@@ -473,15 +522,31 @@ impl WorkspaceForm {
 
     fn accept_direct_path(&mut self) {
         let path = self.path_text.trim();
-        if !path.is_empty() {
-            self.path = Some(PathBuf::from(path));
-        }
+        self.path = (!path.is_empty()).then(|| PathBuf::from(path));
     }
 }
 
 impl EventLayer for WorkspaceForm {
     fn handle_event(&mut self, event: &Event) -> bool {
         let active = self.is_active_form();
+        if let Event::Paste(value) = event
+            && let FormStatus::Editing(op) | FormStatus::Failed { operation: op, .. } = self.status
+        {
+            if self.text_input_focused() && !value.chars().any(char::is_control) {
+                self.status = FormStatus::Editing(op);
+                if self.control == FormControl::Name {
+                    self.display_name.extend(
+                        value
+                            .chars()
+                            .take(80usize.saturating_sub(self.display_name.chars().count())),
+                    );
+                } else {
+                    self.path_text.push_str(value.trim().trim_matches('"'));
+                    self.accept_direct_path();
+                }
+            }
+            return true;
+        }
         let Event::Key(key) = *event else {
             return active;
         };
@@ -561,10 +626,11 @@ impl WorkspaceFormSnapshot {
     }
 
     pub(crate) fn workspace_label(&self) -> Option<&str> {
-        self.current_workspace_path
-            .as_deref()?
-            .file_name()?
-            .to_str()
+        let path = self.current_workspace_path.as_deref()?;
+        if let Some((_, label)) = self.history.iter().find(|(p, _)| p == path) {
+            return Some(label);
+        }
+        path.file_name()?.to_str()
     }
 
     pub(crate) fn workspace_series_id(&self) -> Option<&str> {
@@ -782,16 +848,8 @@ fn button(label: &str, focused: bool, symbols: crate::theme::SymbolSet) -> Strin
     format!("{marker} [{label}]")
 }
 
-fn next_form_control(control: FormControl, reverse: bool) -> FormControl {
-    match (control, reverse) {
-        (FormControl::Choose, false) => FormControl::Path,
-        (FormControl::Path, false) => FormControl::Confirm,
-        (FormControl::Confirm, false) => FormControl::Choose,
-        (FormControl::Choose, true) => FormControl::Confirm,
-        (FormControl::Confirm, true) => FormControl::Path,
-        (FormControl::Path, true) => FormControl::Choose,
-    }
-}
+#[path = "workspace_fields.rs"]
+mod fields;
 
 fn in_button(column: u16, label: &str) -> bool {
     column < label.cell_width().saturating_add(4)

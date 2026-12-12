@@ -5,7 +5,7 @@ use std::sync::atomic::AtomicU64;
 use serde::{Deserialize, Serialize};
 
 use crate::companion::CompanionMode;
-use crate::theme::ThemeId;
+use crate::theme::{ImageSizePreset, ThemeId};
 
 const MAX_RECENT_WORKSPACES: usize = 8;
 #[cfg(test)]
@@ -17,6 +17,8 @@ pub(crate) struct UiPreferences {
     pub(crate) theme: ThemeId,
     pub(crate) companion_mode: CompanionMode,
     pub(crate) ascii_mode: bool,
+    pub(crate) image_size: ImageSizePreset,
+    pub(crate) display_names: std::collections::BTreeMap<PathBuf, String>,
     pub(crate) recent_workspaces: Vec<PathBuf>,
 }
 
@@ -90,6 +92,8 @@ impl UiPreferences {
         self.recent_workspaces.retain(|entry| entry != &cleaned);
         self.recent_workspaces.insert(0, cleaned);
         self.recent_workspaces.truncate(MAX_RECENT_WORKSPACES);
+        self.display_names
+            .retain(|path, _| self.recent_workspaces.contains(path));
     }
 
     pub(crate) fn recent_workspaces(&self) -> &[PathBuf] {
@@ -108,6 +112,8 @@ impl UiPreferences {
                 break;
             }
         }
+        self.display_names
+            .retain(|p, n| recent.contains(p) && !n.chars().any(char::is_control));
         self.recent_workspaces = recent;
     }
 }
@@ -143,7 +149,7 @@ pub(crate) fn user_config_path() -> Option<PathBuf> {
 mod tests {
     use super::{PrefsError, UiPreferences};
     use crate::companion::CompanionMode;
-    use crate::theme::ThemeId;
+    use crate::theme::{ImageSizePreset, ThemeId};
     use std::path::PathBuf;
     use std::sync::atomic::Ordering;
 
@@ -161,17 +167,39 @@ mod tests {
             theme: ThemeId::SakuraDream,
             companion_mode: CompanionMode::Expanded,
             ascii_mode: true,
+            image_size: ImageSizePreset::Large,
             ..UiPreferences::default()
         };
         prefs.remember_workspace(PathBuf::from("C:\\fictional\\series").as_path());
+        prefs
+            .display_names
+            .insert(prefs.recent_workspaces[0].clone(), "Tên bộ truyện".into());
         prefs.save_to(&path).expect("write preferences");
         let serialized = std::fs::read_to_string(&path).expect("read serialized preferences");
         assert!(serialized.contains("\"ascii_mode\": true"));
+        assert!(serialized.contains("\"image_size\": \"large\""));
         assert!(!serialized.contains("symbol_mode"));
         let loaded = UiPreferences::load_from(&path).expect("read preferences");
         assert_eq!(loaded, prefs);
         assert!(!path.to_string_lossy().contains("workspace\\"));
         std::fs::remove_file(&path).expect("remove preference file");
+        std::fs::remove_dir(path.parent().expect("parent")).expect("remove temporary directory");
+    }
+
+    #[test]
+    fn tc23_legacy_preferences_without_image_size_default_to_medium() {
+        let path = test_path("legacy.json");
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("make temp dir");
+        std::fs::write(
+            &path,
+            br#"{"theme":"moonlight_archive","companion_mode":"compact","ascii_mode":false,"recent_workspaces":[]}"#,
+        )
+        .expect("write legacy json");
+        let (loaded, error) = UiPreferences::load_or_default(Some(&path));
+        assert_eq!(error, None);
+        assert_eq!(loaded.theme, ThemeId::MoonlightArchive);
+        assert_eq!(loaded.image_size, ImageSizePreset::Medium);
+        std::fs::remove_file(&path).expect("remove legacy preference file");
         std::fs::remove_dir(path.parent().expect("parent")).expect("remove temporary directory");
     }
 

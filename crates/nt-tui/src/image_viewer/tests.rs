@@ -43,6 +43,7 @@ fn cp14_p3_left_image_list_scrolls_to_keep_selected_item_visible_and_clickable()
         status: "Sẵn sàng".into(),
         notice: String::new(),
         title: "Tap 01".into(),
+        image_size: crate::theme::ImageSizePreset::Medium,
     };
 
     let main_area = Rect::new(0, 3, 80, 19);
@@ -72,5 +73,67 @@ fn cp14_p3_left_image_list_scrolls_to_keep_selected_item_visible_and_clickable()
             Some(Action::CatalogImage(CatalogImageKey(20)))
         ),
         "clicking visible scrolled row must resolve to CatalogImage(20)"
+    );
+}
+
+#[test]
+fn image_viewer_presets_scale_centered_stage_and_render_clickable_size_indicator() {
+    use crate::book_browser::Action;
+    use crate::theme::{ImageSizePreset, SymbolMode, SymbolSet, ThemeId, ThemeTokens};
+    use ratatui::buffer::Buffer;
+
+    let main_area = Rect::new(4, 3, 116, 35);
+    let vp_small = shell_viewport_with(main_area, ImageSizePreset::Small).expect("small");
+    let vp_medium = shell_viewport_with(main_area, ImageSizePreset::Medium).expect("medium");
+    let vp_large = shell_viewport_with(main_area, ImageSizePreset::Large).expect("large");
+    assert!(vp_small.width() < vp_medium.width() && vp_medium.width() < vp_large.width());
+    assert!(vp_small.height() < vp_medium.height() && vp_medium.height() < vp_large.height());
+    assert!(vp_small.x() > vp_medium.x() && vp_medium.x() > vp_large.x());
+
+    let frame = ViewerFrame {
+        index: 0,
+        total: 1,
+        resource: ImageResource {
+            key: CatalogImageKey(0),
+            image: Some(BookImageId(0)),
+            name: "cover.png".into(),
+            canonical_path: Some("images/cover.png".into()),
+            occurrences: vec![],
+            media_type: Some("image/png".into()),
+            byte_len: Some(64),
+            object_sha256: None,
+            unavailable: None,
+        },
+        entries: vec![(CatalogImageKey(0), "cover.png".into(), false)],
+        occurrence: None,
+        status: "Sẵn sàng".into(),
+        notice: String::new(),
+        title: "Tap 01".into(),
+        image_size: ImageSizePreset::Medium,
+    };
+    let mut buf = Buffer::empty(Rect::new(0, 0, 120, 40));
+    frame.render_in_shell(
+        &mut buf,
+        main_area,
+        ThemeTokens::for_theme(ThemeId::StarlightLibrary),
+        SymbolSet::for_mode(SymbolMode::Unicode),
+        false,
+    );
+    let mut size_pos = None;
+    for y in main_area.y..main_area.bottom() {
+        let line: String = (0..120).map(|x| buf[(x, y)].symbol()).collect();
+        if let Some(byte) = line.find("Cỡ: Vừa") {
+            let col = line[..byte].chars().count() as u16;
+            size_pos = Some((col, y));
+            break;
+        }
+    }
+    let (sx, sy) = size_pos.expect("`Cỡ: Vừa` must appear in 120x40 Image Viewer action bar");
+    assert!(
+        matches!(
+            frame.hit_in_shell(main_area, SymbolMode::Unicode, sx + 1, sy),
+            Some(Action::CycleImageSize)
+        ),
+        "clicking `Cỡ: Vừa` must emit Action::CycleImageSize"
     );
 }
