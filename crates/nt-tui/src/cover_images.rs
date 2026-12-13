@@ -1414,6 +1414,7 @@ impl WelcomeArtwork {
     }
 }
 
+#[cfg(any(windows, test))]
 impl Drop for WelcomeArtwork {
     fn drop(&mut self) {
         self.clear();
