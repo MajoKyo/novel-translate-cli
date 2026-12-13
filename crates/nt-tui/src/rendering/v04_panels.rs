@@ -55,6 +55,7 @@ pub(crate) struct ReportContext<'a> {
     pub(crate) diagnostics: Option<&'a DiagnosticSnapshot>,
     pub(crate) stats: Option<&'a WorkspaceReportStats>,
     pub(crate) sidebar: Option<&'a SidebarCatalog>,
+    pub(crate) editor: Option<&'a crate::editor::EditorController>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -677,9 +678,11 @@ pub(crate) fn render_reports_v04(
     }
 
     if area.height > 2 {
-        Paragraph::new("Dịch / Review / Tác vụ: Đang phát triển (Phase 03-04 & 05)")
-            .style(Style::default().fg(tokens.color(tokens.text_muted, no_color)))
-            .render(Rect::new(area.x, area.y + 2, area.width, 1), buffer);
+        Paragraph::new(format!(
+            "Editor UI-04 (Phase 03): Sẵn sàng {dot} Review / Tác vụ: Đang phát triển (Phase 04 & 05)"
+        ))
+        .style(Style::default().fg(tokens.color(tokens.text_muted, no_color)))
+        .render(Rect::new(area.x, area.y + 2, area.width, 1), buffer);
     }
 
     if area.height > 3 {
@@ -849,9 +852,21 @@ fn status_labels(
         "No Workspace"
     };
     let attention = reports.diagnostics.map_or(0, count_attention_records);
+    let has_dirty = reports
+        .editor
+        .is_some_and(crate::editor::EditorController::has_any_dirty_draft);
+    let saved_label = if has_dirty {
+        if symbols.ascii {
+            "* Unsaved".to_owned()
+        } else {
+            "• Unsaved".to_owned()
+        }
+    } else {
+        format!("{} Saved", symbols.check)
+    };
     (
         format!("{} {ready_word}", symbols.star),
-        format!("{} Saved", symbols.check),
+        saved_label,
         "Tasks: 0".to_owned(),
         format!("{warn_icon} {attention}"),
         "Thông báo".to_owned(),

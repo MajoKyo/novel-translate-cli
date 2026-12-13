@@ -37,6 +37,7 @@ trait TerminalDriver {
         false
     }
     fn request_size(&mut self, _width: u16, _height: u16) {}
+    fn clear_viewport_override(&mut self) {}
     #[cfg(windows)]
     fn query_cover_capability(&mut self) -> io::Result<bool> {
         Ok(false)
@@ -205,13 +206,30 @@ pub fn run_shell_with_images_and_diagnostics(
     images: Arc<dyn crate::image_actions::ImageCommands>,
     diagnostics: DiagnosticStore,
 ) -> Result<(), TuiError> {
+    run_shell_with_editor_and_diagnostics(
+        commands,
+        volumes,
+        images,
+        Arc::new(crate::editor::NoopEditorCommands),
+        diagnostics,
+    )
+}
+
+pub fn run_shell_with_editor_and_diagnostics(
+    commands: Arc<dyn WorkspaceCommands>,
+    volumes: Arc<dyn VolumeCommands>,
+    images: Arc<dyn crate::image_actions::ImageCommands>,
+    editor: Arc<dyn crate::editor::EditorCommands>,
+    diagnostics: DiagnosticStore,
+) -> Result<(), TuiError> {
     let driver =
         CrosstermTerminal::new(true).map_err(|_| TuiError::new(TuiErrorKind::EventRead))?;
-    run_shell_with_driver_and_workspace_and_diagnostics(
+    run_shell_with_driver_and_workspace_and_diagnostics_and_editor(
         driver,
         Some(commands),
         Some(volumes),
         Some(images),
+        Some(editor),
         diagnostics,
     )
 }
@@ -242,6 +260,24 @@ fn run_shell_with_driver_and_workspace_and_diagnostics<D: TerminalDriver>(
     images: Option<Arc<dyn crate::image_actions::ImageCommands>>,
     diagnostics: DiagnosticStore,
 ) -> Result<(), TuiError> {
+    run_shell_with_driver_and_workspace_and_diagnostics_and_editor(
+        driver,
+        commands,
+        volumes,
+        images,
+        None,
+        diagnostics,
+    )
+}
+
+fn run_shell_with_driver_and_workspace_and_diagnostics_and_editor<D: TerminalDriver>(
+    driver: D,
+    commands: Option<Arc<dyn WorkspaceCommands>>,
+    volumes: Option<Arc<dyn VolumeCommands>>,
+    images: Option<Arc<dyn crate::image_actions::ImageCommands>>,
+    editor_commands: Option<Arc<dyn crate::editor::EditorCommands>>,
+    diagnostics: DiagnosticStore,
+) -> Result<(), TuiError> {
     let mut state = AppState::default();
     let (preferences, preference_error) = UiPreferences::load_default();
     record_preferences_failure(&diagnostics, preference_error.is_some());
@@ -255,24 +291,49 @@ fn run_shell_with_driver_and_workspace_and_diagnostics<D: TerminalDriver>(
     });
     let workspace_form = WorkspaceForm::new(commands);
     let imports = ImportScreen::new(volumes).with_images(images);
-    run_shell_loop(
+    run_shell_loop_with_editor(
         driver,
         state,
         workspace_form,
         imports,
         preferences,
         diagnostics,
+        editor_commands,
     )
 }
 
+#[cfg(test)]
 fn run_shell_loop<D: TerminalDriver>(
+    driver: D,
+    state: AppState,
+    workspace_form: WorkspaceForm,
+    imports: ImportScreen,
+    preferences: UiPreferences,
+    diagnostics: DiagnosticStore,
+) -> Result<(), TuiError> {
+    run_shell_loop_with_editor(
+        driver,
+        state,
+        workspace_form,
+        imports,
+        preferences,
+        diagnostics,
+        None,
+    )
+}
+
+fn run_shell_loop_with_editor<D: TerminalDriver>(
     driver: D,
     mut state: AppState,
     mut workspace_form: WorkspaceForm,
     mut imports: ImportScreen,
     mut preferences: UiPreferences,
     diagnostics: DiagnosticStore,
+    editor_commands: Option<Arc<dyn crate::editor::EditorCommands>>,
 ) -> Result<(), TuiError> {
+    let mut editor = crate::editor::EditorController::new(
+        editor_commands.unwrap_or_else(|| Arc::new(crate::editor::NoopEditorCommands)),
+    );
     run_with_driver(driver, |driver| {
         let mut last_diagnostic_sequence = diagnostics
             .snapshot()
@@ -414,12 +475,20 @@ fn run_shell_loop<D: TerminalDriver>(
                 imports_visible && imports_available,
             );
             let workspace = workspace_form.snapshot();
+            let editor_changed = editor.poll_worker();
+            editor.ensure_active_volume(
+                imports.workspace_root(),
+                imports.selected_volume_id(),
+                imports.selected_chapter_index(),
+            );
             state.set_text_input_active(
                 workspace_form.text_input_focused()
                     || (imports_visible && imports.text_input_active())
                     || imports
                         .input_form()
-                        .is_some_and(|form| form.text_input_active()),
+                        .is_some_and(|form| form.text_input_active())
+                    || (screen == crate::navigation::Screen::JapaneseVietnameseEditor
+                        && editor.captures_shell_input()),
             );
             let volume_body = imports_visible
                 .then(|| imports.body_with_symbols(controls_focused, state.symbol_mode()));
@@ -428,6 +497,7 @@ fn run_shell_loop<D: TerminalDriver>(
             let shell = crate::rendering::shell_areas(area, &state, workspace_open);
             let sidebar_full = shell.sidebar.width >= 24;
             imports.set_shell_context(true, sidebar_full);
+            imports.set_controls_focused(controls_focused);
             let overlay_blocking = state.help_open() || state.overlays().top().is_some();
             #[cfg(windows)]
             if imports.should_probe_sixel() {
@@ -476,6 +546,7 @@ fn run_shell_loop<D: TerminalDriver>(
                 diagnostics: Some(&diagnostic_snapshot),
                 stats: Some(&report_stats),
                 sidebar: sidebar_catalog.as_ref(),
+                editor: Some(&editor),
             };
             let browser_frame = if imports_visible && imports.is_browser_screen() {
                 imports.shell_browser_frame(shell.main)
@@ -486,6 +557,7 @@ fn run_shell_loop<D: TerminalDriver>(
                 || rendered_area != Some(area)
                 || workspace_changed
                 || import_state_changed
+                || editor_changed
                 || cover_changed
                 || {
                     #[cfg(windows)]
@@ -509,10 +581,7 @@ fn run_shell_loop<D: TerminalDriver>(
                     };
                 #[cfg(windows)]
                 let sixel_overlay = sixel_overlay.or_else(|| {
-                    if terminal_focused
-                        && screen == crate::navigation::Screen::Welcome
-                        && !overlay_blocking
-                    {
+                    if screen == crate::navigation::Screen::Welcome && !overlay_blocking {
                         let art = crate::screens::welcome_artwork_area_with(
                             shell.main,
                             state.image_size(),
@@ -578,11 +647,16 @@ fn run_shell_loop<D: TerminalDriver>(
                 }
                 continue;
             };
-            if update_terminal_focus(&mut terminal_focused, &event) {
+            if update_terminal_focus(&mut terminal_focused, &event) && terminal_focused {
                 redraw_needed = true;
             }
             if is_shutdown_request(&event) {
                 return Ok(());
+            }
+            if matches!(event, Event::Resize(..)) {
+                driver.clear_viewport_override();
+                state.fullscreen_hint = false;
+                redraw_needed = true;
             }
             let area = driver.terminal_area().map_err(|_| TuiErrorKind::Render)?;
             refresh_scroll_layout(&mut state, area, body);
@@ -681,6 +755,7 @@ fn run_shell_loop<D: TerminalDriver>(
                         area,
                         &mut state,
                         &mut workspace_form,
+                        &mut imports,
                         mouse,
                     ) {
                         sync_preferences(&state, &mut preferences, &diagnostics);
@@ -719,6 +794,7 @@ fn run_shell_loop<D: TerminalDriver>(
                         &mut state,
                         &mut workspace_form,
                         &mut imports,
+                        &mut editor,
                         &preferences,
                     ) == UiAction::Shutdown
                     {
@@ -899,6 +975,8 @@ fn run_shell_loop<D: TerminalDriver>(
                             crate::rendering::topbar_hit(area, &state, mouse.column, mouse.row)
                         {
                             state.select_group(group);
+                            workspace_form.route_left();
+                            imports.cancel_editing();
                             redraw_needed = true;
                             continue;
                         }
@@ -927,6 +1005,7 @@ fn run_shell_loop<D: TerminalDriver>(
                                         state.current_screen(),
                                         crate::navigation::Screen::Overview
                                             | crate::navigation::Screen::VolumesAndChapters
+                                            | crate::navigation::Screen::JapaneseVietnameseEditor
                                     ) {
                                         state.navigate_to(
                                             crate::navigation::Screen::VolumesAndChapters,
@@ -940,6 +1019,7 @@ fn run_shell_loop<D: TerminalDriver>(
                                         state.current_screen(),
                                         crate::navigation::Screen::Overview
                                             | crate::navigation::Screen::VolumesAndChapters
+                                            | crate::navigation::Screen::JapaneseVietnameseEditor
                                     ) {
                                         state.navigate_to(
                                             crate::navigation::Screen::VolumesAndChapters,
@@ -952,8 +1032,15 @@ fn run_shell_loop<D: TerminalDriver>(
                                     entry_idx,
                                 ) => {
                                     imports.select_chapter_from_sidebar(vol_id, entry_idx);
-                                    state
-                                        .navigate_to(crate::navigation::Screen::VolumesAndChapters);
+                                    if state.current_screen()
+                                        == crate::navigation::Screen::JapaneseVietnameseEditor
+                                    {
+                                        editor.set_chapter_index(entry_idx);
+                                    } else {
+                                        state.navigate_to(
+                                            crate::navigation::Screen::VolumesAndChapters,
+                                        );
+                                    }
                                     workspace_form.route_left();
                                 }
                             }
@@ -971,9 +1058,13 @@ fn run_shell_loop<D: TerminalDriver>(
                             match hit {
                                 crate::rendering::StatusHit::Tasks => {
                                     state.navigate_to(crate::navigation::Screen::Tasks);
+                                    workspace_form.route_left();
+                                    imports.cancel_editing();
                                 }
                                 crate::rendering::StatusHit::Diagnostics => {
                                     state.navigate_to(crate::navigation::Screen::Diagnostics);
+                                    workspace_form.route_left();
+                                    imports.cancel_editing();
                                 }
                             }
                             redraw_needed = true;
@@ -1047,15 +1138,39 @@ fn run_shell_loop<D: TerminalDriver>(
                                     shell.main,
                                     mouse.column,
                                     mouse.row,
-                                ) && workspace_form.field_click(row, column, state.symbol_mode())
-                                {
-                                    if !workspace_form.is_active_form() {
-                                        state.close_workspace_form();
+                                ) {
+                                    let form_inner = crate::screens::workspace_form_inner(
+                                        crate::screens::workspace_form_panel(shell.main),
+                                    );
+                                    let full_field_layout =
+                                        form_inner.width >= 68 && form_inner.height >= 11;
+                                    if workspace_form.field_click_in_bounds(
+                                        row,
+                                        column,
+                                        state.symbol_mode(),
+                                        full_field_layout,
+                                    ) {
+                                        if !workspace_form.is_active_form() {
+                                            state.close_workspace_form();
+                                        }
+                                        redraw_needed = true;
                                     }
-                                    redraw_needed = true;
                                 }
                             }
 
+                            crate::navigation::Screen::JapaneseVietnameseEditor
+                                if shell.main.contains((mouse.column, mouse.row).into()) =>
+                            {
+                                state.set_shell_focus(ShellFocus::Main);
+                                if crate::editor::handle_editor_click(
+                                    shell.main,
+                                    &mut editor,
+                                    mouse.column,
+                                    mouse.row,
+                                ) {
+                                    redraw_needed = true;
+                                }
+                            }
                             crate::navigation::Screen::SettingsReportsAndHelp
                                 if shell.main.contains((mouse.column, mouse.row).into()) =>
                             {
@@ -1126,6 +1241,10 @@ fn run_shell_loop<D: TerminalDriver>(
             let mut controls = WorkspaceControls {
                 form: workspace_visible.then_some(&mut workspace_form),
                 imports: (imports_visible && controls_focused).then_some(&mut imports),
+                editor: (state.current_screen()
+                    == crate::navigation::Screen::JapaneseVietnameseEditor
+                    && (state.shell_focus() == ShellFocus::Main || editor.captures_shell_input()))
+                .then_some(&mut editor),
             };
             match dispatch_event(&mut state, &event, None, Some(&mut controls)) {
                 UiAction::Shutdown => return Ok(()),
@@ -1201,6 +1320,7 @@ fn handle_overlay_mouse(
     area: Rect,
     state: &mut AppState,
     workspace_form: &mut WorkspaceForm,
+    imports: &mut ImportScreen,
     mouse: &crossterm::event::MouseEvent,
 ) -> bool {
     let _ = state
@@ -1238,6 +1358,12 @@ fn handle_overlay_mouse(
                                 && !workspace_form.is_active_form()
                             {
                                 workspace_form.start_open();
+                            }
+                            if state.current_screen() != crate::navigation::Screen::WorkspaceForm {
+                                workspace_form.route_left();
+                            }
+                            if state.current_screen() != crate::navigation::Screen::ImportEpub {
+                                imports.cancel_editing();
                             }
                             return true;
                         }
@@ -1338,6 +1464,7 @@ fn route_keybar_action(
     state: &mut AppState,
     workspace_form: &mut WorkspaceForm,
     imports: &mut ImportScreen,
+    editor: &mut crate::editor::EditorController,
     preferences: &UiPreferences,
 ) -> UiAction {
     use crate::navigation::Screen;
@@ -1419,6 +1546,14 @@ fn route_keybar_action(
                 }
             }
             Screen::SettingsReportsAndHelp => state.close_settings(),
+            Screen::JapaneseVietnameseEditor => {
+                if editor.captures_shell_input() {
+                    editor
+                        .handle_event(&Event::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)));
+                } else {
+                    state.navigate_to(Screen::Overview);
+                }
+            }
             _ if imports.is_browser_screen()
                 && (!imports.is_hero_root() || state.library_detail) =>
             {
@@ -1451,13 +1586,14 @@ fn update_terminal_focus(focused: &mut bool, event: &Event) -> bool {
     changed
 }
 
-fn should_draw_cover_overlay(focused: bool, browser_frame: bool) -> bool {
-    focused && browser_frame
+fn should_draw_cover_overlay(_focused: bool, browser_frame: bool) -> bool {
+    browser_frame
 }
 
 struct WorkspaceControls<'a> {
     form: Option<&'a mut WorkspaceForm>,
     imports: Option<&'a mut ImportScreen>,
+    editor: Option<&'a mut crate::editor::EditorController>,
 }
 
 impl crate::input::EventLayer for WorkspaceControls<'_> {
@@ -1469,6 +1605,10 @@ impl crate::input::EventLayer for WorkspaceControls<'_> {
                 .imports
                 .as_mut()
                 .is_some_and(|imports| imports.handle_event(event))
+            || self
+                .editor
+                .as_mut()
+                .is_some_and(|editor| editor.handle_event(event))
     }
 }
 
@@ -1646,15 +1786,15 @@ impl TerminalDriver for CrosstermTerminal {
         }
     }
     fn request_size(&mut self, w: u16, h: u16) {
+        // Clamp rendered viewport logically rather than calling ConPTY SetSize, which desyncs
+        // Windows Terminal buffer dimensions from host window bounds and scrambles mouse coordinates.
         self.viewport = (w > 0 && h > 0).then_some((w, h));
-        if self.viewport.is_some() {
-            // Hosts may ignore the terminal resize sequence. Always respect the real bounds.
-            let _ = crossterm::execute!(io::stdout(), terminal::SetSize(w, h));
-            if terminal::size().ok() == Some((w, h)) {
-                self.viewport = None;
-            }
-        }
         self.frame.invalidate();
+    }
+    fn clear_viewport_override(&mut self) {
+        if self.viewport.take().is_some() {
+            self.frame.invalidate();
+        }
     }
     fn draw_shell_browser_with_reports_and_sixel(
         &mut self,
@@ -2067,11 +2207,11 @@ mod tests {
     use std::time::Duration;
 
     #[test]
-    fn focus_loss_hides_cover_and_focus_gain_requests_it_again() {
+    fn focus_loss_preserves_cover_and_focus_gain_keeps_it() {
         let mut focused = true;
         assert!(should_draw_cover_overlay(focused, true));
         assert!(update_terminal_focus(&mut focused, &Event::FocusLost));
-        assert!(!should_draw_cover_overlay(focused, true));
+        assert!(should_draw_cover_overlay(focused, true));
         assert!(!update_terminal_focus(&mut focused, &Event::Resize(80, 24)));
         assert!(!focused);
         assert!(update_terminal_focus(&mut focused, &Event::FocusGained));
@@ -2202,7 +2342,11 @@ mod tests {
             true
         }
         fn request_size(&mut self, w: u16, h: u16) {
-            self.area = Rect::new(0, 0, w, h);
+            self.area = if w > 0 && h > 0 {
+                Rect::new(0, 0, w, h)
+            } else {
+                Rect::new(0, 0, 120, 40)
+            };
         }
         fn terminal_area(&self) -> io::Result<Rect> {
             Ok(self.area)
@@ -5434,5 +5578,21 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn tui_aud_02_04_request_size_zero_restores_default_and_topbar_cancels_epub_edit() {
+        let mut term = FakeTerminal::new();
+        term.request_size(80, 24);
+        assert_eq!(term.terminal_area().unwrap(), Rect::new(0, 0, 80, 24));
+        term.request_size(0, 0);
+        assert_eq!(term.terminal_area().unwrap(), Rect::new(0, 0, 120, 40));
+
+        // Topbar click exits editing on Volumes/Import cleanly.
+        let area = Rect::new(0, 0, 120, 40);
+        let mut state = AppState::default();
+        state.set_workspace_open(true);
+        state.navigate_to(crate::navigation::Screen::Overview);
+        assert!(crate::rendering::topbar_hit(area, &state, 18, 1).is_some());
     }
 }

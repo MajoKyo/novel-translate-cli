@@ -334,7 +334,7 @@ fn render_hybrid_with_color_mode(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn render_hybrid_with_reports_and_color_mode(
+pub(crate) fn render_hybrid_with_reports_and_color_mode(
     buffer: &mut Buffer,
     area: Rect,
     state: &AppState,
@@ -519,7 +519,7 @@ fn render_hybrid_with_main_reports_and_color_mode(
     }
     render_center(buffer, areas.main, tokens, symbols, no_color);
     if !areas.inspector.is_empty() {
-        render_inspector(buffer, areas.inspector, state, tokens, no_color);
+        render_inspector(buffer, areas.inspector, state, reports, tokens, no_color);
     }
     if !areas.status.is_empty() {
         render_status_v04(
@@ -563,9 +563,10 @@ fn size_button(inner: Rect, welcome: bool) -> Rect {
     let end = inner.right().saturating_sub(if welcome {
         0
     } else {
-        "Cài đặt".cell_width() + 2
+        ("Cài đặt".cell_width() + 2).min(inner.width)
     });
-    Rect::new(end.saturating_sub(15), inner.y, 15, 1)
+    let width = 15_u16.min(end.saturating_sub(inner.x));
+    Rect::new(end.saturating_sub(width), inner.y, width, 1)
 }
 fn header_action_rects(
     area: Rect,
@@ -1162,10 +1163,27 @@ pub(crate) fn sidebar_hit(
     let rel_y = y.checked_sub(shell.sidebar.y.saturating_add(1))?;
     let symbols = SymbolSet::for_mode(state.symbol_mode());
     let inner_w = shell.sidebar.width.saturating_sub(3);
-    sidebar_entries(state, reports.sidebar, symbols, inner_w)
-        .into_iter()
+    let visible_rows = usize::from(shell.sidebar.height.saturating_sub(1));
+    let rows = sidebar_entries(state, reports.sidebar, symbols, inner_w);
+    let start = sidebar_scroll_start(&rows, visible_rows);
+    rows.into_iter()
+        .skip(start)
         .nth(usize::from(rel_y))
         .and_then(|row| row.action)
+}
+
+fn sidebar_scroll_start(rows: &[SidebarRow], visible_rows: usize) -> usize {
+    if visible_rows == 0 || rows.len() <= visible_rows {
+        return 0;
+    }
+    let anchor = rows
+        .iter()
+        .position(|row| row.focused_cursor)
+        .or_else(|| rows.iter().rposition(|row| row.active))
+        .unwrap_or(0);
+    let half = visible_rows / 2;
+    let max_start = rows.len().saturating_sub(visible_rows);
+    anchor.saturating_sub(half).min(max_start)
 }
 
 pub(crate) fn welcome_hit(
@@ -1272,7 +1290,11 @@ fn render_header(
             .fg(tokens.color(tokens.text_muted, no_color))
             .bg(bg)
             .add_modifier(Modifier::DIM);
-        Paragraph::new(Span::styled(line, dim_style)).render(inner, buffer);
+        let text_w = button.x.saturating_sub(inner.x + 1);
+        if text_w > 0 {
+            Paragraph::new(Span::styled(line, dim_style))
+                .render(Rect::new(inner.x, inner.y, text_w, 1), buffer);
+        }
         return;
     }
 
@@ -1684,8 +1706,10 @@ fn render_sidebar(
     let inner_x = area.x.saturating_add(1);
     let inner_w = content_w.saturating_sub(2);
     let start_y = area.y.saturating_add(1);
+    let visible_rows = usize::from(area.height.saturating_sub(1));
     let rows = sidebar_entries(state, reports.sidebar, symbols, inner_w);
-    for (idx, row) in rows.into_iter().enumerate() {
+    let start = sidebar_scroll_start(&rows, visible_rows);
+    for (idx, row) in rows.into_iter().skip(start).enumerate() {
         let y = start_y.saturating_add(idx as u16);
         if y >= area.bottom() {
             break;
@@ -1787,6 +1811,12 @@ fn render_main(
         return;
     }
     let screen = state.current_screen();
+    if screen == Screen::JapaneseVietnameseEditor
+        && let Some(editor) = reports.editor
+    {
+        crate::editor::render_editor_main(buffer, area, state, editor, tokens, symbols, no_color);
+        return;
+    }
     let heading = screen.title();
     if let Some(info) = coming_soon_info(screen) {
         let padded = main_padded_area(area);
@@ -1958,6 +1988,7 @@ fn render_inspector(
     buffer: &mut Buffer,
     area: Rect,
     state: &AppState,
+    reports: ReportContext<'_>,
     tokens: ThemeTokens,
     no_color: bool,
 ) {
@@ -1981,6 +2012,13 @@ fn render_inspector(
         area.width.saturating_sub(3),
         area.height.saturating_sub(1),
     );
+    if state.current_screen() == Screen::JapaneseVietnameseEditor
+        && let Some(editor) = reports.editor
+    {
+        let symbols = SymbolSet::for_mode(state.symbol_mode());
+        crate::editor::render_editor_inspector(buffer, inner, editor, tokens, symbols, no_color);
+        return;
+    }
     let text = coming_soon_info(state.current_screen())
         .map_or("Chưa có ngữ cảnh bổ trợ cho màn này.", |info| {
             info.phase
@@ -2768,13 +2806,16 @@ mod tests {
     fn tc24_future_screens_remain_truthful_without_translation_or_review_data() {
         let mut state = AppState::default();
         state.set_workspace_open(true);
-        for screen in [
-            Screen::JapaneseVietnameseEditor,
-            Screen::Reviewer,
-            Screen::Export,
-        ] {
+        state.navigate_to(Screen::JapaneseVietnameseEditor);
+        let area = Rect::new(0, 0, 120, 40);
+        let mut buffer = Buffer::empty(area);
+        render_hybrid(&mut buffer, area, &state, None, &[], None);
+        let rendered = text(&buffer, area);
+        assert!(rendered.contains("Editor Nhật–Việt"));
+        assert!(!rendered.contains("87%"));
+
+        for screen in [Screen::Reviewer, Screen::Export] {
             state.navigate_to(screen);
-            let area = Rect::new(0, 0, 120, 40);
             let mut buffer = Buffer::empty(area);
             render_hybrid(&mut buffer, area, &state, None, &[], None);
             let rendered = text(&buffer, area);
@@ -3340,6 +3381,7 @@ mod tests {
             diagnostics: Some(&snapshot),
             stats: Some(&stats),
             sidebar: None,
+            editor: None,
         };
 
         let area = Rect::new(0, 0, 120, 40);
@@ -3360,7 +3402,7 @@ mod tests {
         assert!(diag_out.contains("Tập: 2"));
         assert!(diag_out.contains("Tập 01"));
         assert!(diag_out.contains("Ảnh nguồn: 5"));
-        assert!(diag_out.contains("Đang phát triển (Phase 03-04"));
+        assert!(diag_out.contains("Editor UI-04 (Phase 03): Sẵn sàng"));
         assert!(diag_out.contains("tui.config_failed"));
         assert!(diag_out.contains("▲ 1   Thông báo"));
 
@@ -3654,7 +3696,7 @@ mod tests {
         let mut state = AppState::default();
         state.set_workspace_open(true);
         state.set_terminal_size(120, 40);
-        state.navigate_to(Screen::JapaneseVietnameseEditor);
+        state.navigate_to(Screen::Reviewer);
         let tokens = ThemeTokens::for_theme(ThemeId::StarlightLibrary);
         let vol_id = VolumeId::parse("00000000000000000000000000000001").unwrap();
         let vol2_id = VolumeId::parse("00000000000000000000000000000002").unwrap();
@@ -3695,6 +3737,7 @@ mod tests {
             diagnostics: None,
             stats: None,
             sidebar: Some(&sidebar_catalog),
+            editor: None,
         };
         let mut buf = Buffer::empty(area);
         let areas = render_hybrid_with_reports_and_color_mode(
@@ -3729,7 +3772,7 @@ mod tests {
             buf[(areas.sidebar.right() - 1, areas.sidebar.y)].symbol(),
             "│"
         );
-        assert!(out.contains("Editor Nhật–Việt"));
+        assert!(out.contains("Reviewer"));
         assert!(out.contains("‹ Về Thư viện (Esc)"));
         let (bx, by) = find_text_in_buffer(&buf, areas.main, "‹ Về Thư viện (Esc)").unwrap();
         assert!(super::coming_soon_back_hit(area, &state, bx, by));
@@ -3814,5 +3857,204 @@ mod tests {
             super::truncate_sidebar("Chuong 01: Khoi hanh toi thanh pho", 10, true),
             "Chuong ..."
         );
+    }
+
+    #[test]
+    fn tui_aud_02_03_04_welcome_clipping_sidebar_scroll_and_unsaved_status() {
+        use crate::editor::{
+            EditorChapterSeed, EditorCommands, EditorConfirmSyncRequest, EditorSaveError,
+            EditorSaveOutcome, EditorSaveRequest, EditorUnitView, EditorVolumeData,
+        };
+        use crate::input::EventLayer;
+        use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
+        use nt_application::revision::{
+            BlockUnitRange, GenerationId, SeriesId, SourceScopeAnchor, TranslationUnitKey,
+            TranslationUnitKind, VolumeId,
+        };
+
+        // TUI-AUD-02: Welcome header text clips safely before `[120×40 ▾]` at narrow width.
+        let mut narrow_state = AppState::default();
+        narrow_state.set_terminal_size(80, 24);
+        let narrow = Rect::new(0, 0, 80, 24);
+        let mut wbuf = Buffer::empty(narrow);
+        render_hybrid(&mut wbuf, narrow, &narrow_state, None, &[], None);
+        let top_row = text(&wbuf, Rect::new(0, 0, 80, 1));
+        assert!(
+            top_row.contains("80×24 ▾"),
+            "top row missing size btn: {top_row}"
+        );
+
+        // TUI-AUD-04: Sidebar with 35 chapters scrolls deep active chapter into view and keeps click valid.
+        let area = Rect::new(0, 0, 120, 24);
+        let mut state = AppState::default();
+        state.set_workspace_open(true);
+        state.set_terminal_size(120, 24);
+        state.navigate_to(Screen::Overview);
+        let vol_id = VolumeId::parse("1".repeat(32)).unwrap();
+        let chapters: Vec<crate::rendering::SidebarChapterItem> = (0..35)
+            .map(|i| crate::rendering::SidebarChapterItem {
+                title: format!("Chuong {:02}", i + 1),
+                entry_index: i,
+                selected: i == 30,
+                issues: 0,
+            })
+            .collect();
+        let catalog = crate::rendering::SidebarCatalog {
+            volumes: vec![crate::rendering::SidebarVolumeItem {
+                volume_id: vol_id.clone(),
+                title: "Tap 01".to_owned(),
+                active: true,
+                expanded: true,
+                chapter_count: Some(35),
+                chapters,
+            }],
+        };
+        let reports = crate::rendering::ReportContext {
+            sidebar: Some(&catalog),
+            ..Default::default()
+        };
+        let mut sbuf = Buffer::empty(area);
+        let areas = super::render_hybrid_with_reports_and_color_mode(
+            &mut sbuf,
+            area,
+            &state,
+            None,
+            &[],
+            None,
+            reports,
+            false,
+        );
+        let (cx, cy) = find_text_in_buffer(&sbuf, areas.sidebar, "Chuong 31")
+            .expect("deep active Chuong 31 must scroll into 80x24 sidebar");
+        assert_eq!(
+            super::sidebar_hit(area, &state, reports, cx, cy),
+            Some(super::SidebarAction::SelectChapter(vol_id.clone(), 30))
+        );
+
+        // TUI-AUD-04: Status bar reflects `Unsaved` when EditorController has an unsaved dirty draft.
+        struct StubBackend(EditorVolumeData);
+        impl EditorCommands for StubBackend {
+            fn load_volume(
+                &self,
+                _: &std::path::Path,
+                _: &VolumeId,
+            ) -> Result<EditorVolumeData, String> {
+                Ok(self.0.clone())
+            }
+            fn load_history(
+                &self,
+                _: &std::path::Path,
+                _: &VolumeId,
+                _: &nt_application::revision::TranslationUnitId,
+            ) -> Result<Vec<nt_application::revision::RevisionHistoryEntry>, String> {
+                Ok(Vec::new())
+            }
+            fn save_revision(
+                &self,
+                _: EditorSaveRequest,
+            ) -> Result<EditorSaveOutcome, EditorSaveError> {
+                Err(EditorSaveError::Other("stub".to_owned()))
+            }
+            fn preview_markdown_sync(
+                &self,
+                _: &std::path::Path,
+                _: &VolumeId,
+                _: &str,
+            ) -> Result<nt_application::revision::SyncMarkdownPreviewOutcome, String> {
+                Err("stub".to_owned())
+            }
+            fn confirm_markdown_sync(
+                &self,
+                _: EditorConfirmSyncRequest,
+            ) -> Result<nt_application::revision::SyncMarkdownConfirmOutcome, String> {
+                Err("stub".to_owned())
+            }
+        }
+        let series = SeriesId::parse("0".repeat(31) + "1").unwrap();
+        let scope = SourceScopeAnchor {
+            series_id: series.clone(),
+            volume_id: vol_id.clone(),
+            epub_sha256: [1; 32],
+            parser_version: "p".to_owned(),
+            mapping_version: [2; 32],
+        };
+        let key = TranslationUnitKey {
+            scope,
+            kind: TranslationUnitKind::Body,
+            unit_ranges: vec![BlockUnitRange {
+                canonical_path: "a.xhtml".to_owned(),
+                block_id: nt_application::volume_import::source_range::SourceBlockId::from_bytes(
+                    [1; 32],
+                ),
+                start: 0,
+                end: 5,
+            }],
+        };
+        let uid = key.derive_unit_id().unwrap();
+        let data = EditorVolumeData {
+            workspace_root: PathBuf::from("/tmp/ws"),
+            series_id: series,
+            generation_id: GenerationId::parse("d".repeat(32)).unwrap(),
+            volume_id: vol_id.clone(),
+            volume_title: "Tap".to_owned(),
+            chapters: vec![EditorChapterSeed {
+                volume_id: vol_id.clone(),
+                chapter_anchor: "ch-0001".to_owned(),
+                chapter_title: "Ch1".to_owned(),
+                document_id: "doc1".to_owned(),
+                default_markdown_path: None,
+                units: vec![EditorUnitView {
+                    unit_key: Some(key),
+                    unit_id: Some(uid),
+                    order_label: "Đoạn 1".to_owned(),
+                    source_jp: "JP".to_owned(),
+                    ruby_spans: Vec::new(),
+                    current_revision_id: None,
+                    current_vi: None,
+                    state: None,
+                    outbox_notice: None,
+                    edit_blocked_reason: None,
+                }],
+            }],
+        };
+        let mut editor =
+            crate::editor::EditorController::new(std::sync::Arc::new(StubBackend(data)));
+        editor.ensure_active_volume(
+            Some(std::path::Path::new("/tmp/ws")),
+            Some(&vol_id),
+            Some(0),
+        );
+        for _ in 0..40 {
+            if editor.poll_worker() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(editor.enter_compose());
+        editor.handle_event(&Event::Key(KeyEvent::new(
+            KeyCode::Char('A'),
+            KeyModifiers::NONE,
+        )));
+        assert!(editor.has_any_dirty_draft());
+
+        let dirty_reports = crate::rendering::ReportContext {
+            editor: Some(&editor),
+            ..reports
+        };
+        let mut dbuf = Buffer::empty(area);
+        let d_areas = super::render_hybrid_with_reports_and_color_mode(
+            &mut dbuf,
+            area,
+            &state,
+            None,
+            &[],
+            None,
+            dirty_reports,
+            false,
+        );
+        let status_line: String = (d_areas.status.x..d_areas.status.right())
+            .map(|x| dbuf[(x, d_areas.status.y)].symbol())
+            .collect();
+        assert!(status_line.contains("Unsaved"), "STATUS:\n{status_line}");
     }
 }

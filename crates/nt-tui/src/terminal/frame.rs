@@ -35,14 +35,16 @@ pub(super) struct FrameRenderer {
     previous: Option<Buffer>,
     previous_cursor: Option<Option<(u16, u16)>>,
     active_sixel: Option<SixelOverlayMeta>,
+    pending_sixel_clear: Option<SixelOverlayMeta>,
     abort_partial_sixel: bool,
 }
 
 impl FrameRenderer {
     pub(super) fn invalidate(&mut self) {
+        self.pending_sixel_clear =
+            union_sixel_region(self.active_sixel.take(), self.pending_sixel_clear);
         self.previous = None;
         self.previous_cursor = None;
-        self.active_sixel = None;
         self.abort_partial_sixel = false;
     }
 
@@ -93,7 +95,7 @@ impl FrameRenderer {
         let previous_cursor = self.previous_cursor.take();
         // Only a completely flushed frame may become the next comparison basis.
         let previous = self.previous.take();
-        let previous_sixel = self.active_sixel;
+        let previous_sixel = union_sixel_region(self.active_sixel, self.pending_sixel_clear.take());
         let empty;
         let prior = match previous.as_ref().filter(|old| old.area == next.area) {
             Some(prior) => prior,
@@ -425,6 +427,32 @@ mod recovery_tests {
                 .windows(payload.len())
                 .any(|window| window == payload)
         );
+    }
+
+    #[test]
+    fn tui_aud_03_invalidate_preserves_pending_sixel_clear_until_next_draw() {
+        let mut renderer = FrameRenderer::default();
+        let buffer = Buffer::empty(ratatui::layout::Rect::new(0, 0, 16, 8));
+        let payload = b"\x1bPq#0;2;0;0;0~-\x1b\\";
+        renderer
+            .draw_with_cursor_and_sixel(
+                &mut FaultWriter::default(),
+                &buffer,
+                None,
+                Some(overlay(payload, 3)),
+            )
+            .unwrap();
+        renderer.invalidate();
+        assert!(renderer.active_sixel.is_none());
+        assert!(renderer.pending_sixel_clear.is_some());
+
+        let mut writer = FaultWriter::default();
+        renderer
+            .draw_with_cursor_and_sixel(&mut writer, &buffer, None, None)
+            .unwrap();
+        assert!(renderer.pending_sixel_clear.is_none());
+        // Clearing Sixel emits spaces over the old rect on the next draw:
+        assert!(writer.bytes.windows(3).any(|w| w == b"   "));
     }
 }
 

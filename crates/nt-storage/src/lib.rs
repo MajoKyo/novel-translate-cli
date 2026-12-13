@@ -1,6 +1,7 @@
 mod generation;
 mod immutable_store;
 mod import;
+mod markdown_sync;
 mod migration;
 mod outbox;
 mod revision_codec;

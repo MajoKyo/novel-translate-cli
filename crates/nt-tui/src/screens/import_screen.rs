@@ -217,7 +217,12 @@ impl ImportScreen {
             && !self.editing
             && (self.screen == Screen::VolumesAndChapters
                 || (self.screen == Screen::Overview && !self.catalog.is_empty())
-                || (self.screen == Screen::ImagesAndExport && !self.catalog.is_empty()))
+                || (self.screen == Screen::ImagesAndExport && self.browser.is_viewer_active()))
+    }
+
+    pub(crate) fn cancel_editing(&mut self) {
+        self.editing = false;
+        self.picker_focused = false;
     }
 
     pub(crate) fn text_input_active(&self) -> bool {
@@ -264,6 +269,10 @@ impl ImportScreen {
 
     pub(crate) fn set_shell_context(&mut self, in_shell: bool, sidebar_full: bool) {
         self.browser.set_shell_context(in_shell, sidebar_full);
+    }
+
+    pub(crate) fn set_controls_focused(&mut self, focused: bool) {
+        self.browser.set_controls_focused(focused);
     }
 
     fn sync_browser_volumes(&mut self) {
@@ -681,6 +690,18 @@ impl ImportScreen {
             0,
         ));
         self.browser_effect(effect);
+    }
+
+    pub(crate) fn workspace_root(&self) -> Option<&std::path::Path> {
+        self.workspace.as_ref().map(|(_, ws)| ws.path.as_path())
+    }
+
+    pub(crate) fn selected_volume_id(&self) -> Option<&VolumeId> {
+        self.selected.as_ref()
+    }
+
+    pub(crate) fn selected_chapter_index(&self) -> Option<usize> {
+        self.browser.selected_entry_index()
     }
 
     pub(crate) fn available(&self, screen: Screen) -> bool {

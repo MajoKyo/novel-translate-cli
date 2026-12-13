@@ -189,6 +189,7 @@ pub(crate) struct Browser {
     area_width: u16,
     in_shell: bool,
     sidebar_full: bool,
+    controls_focused: bool,
     overview_mode: bool,
     overview_chapters_expanded: bool,
     library_chapters_collapsed: bool,
@@ -271,6 +272,10 @@ impl Browser {
     pub(crate) fn set_shell_context(&mut self, in_shell: bool, sidebar_full: bool) {
         self.in_shell = in_shell;
         self.sidebar_full = sidebar_full;
+    }
+
+    pub(crate) fn set_controls_focused(&mut self, focused: bool) {
+        self.controls_focused = focused;
     }
 
     pub(crate) fn set_overview_mode(&mut self, overview: bool) {
@@ -422,6 +427,7 @@ impl Browser {
                 sidebar_full,
                 self.chapters_expanded(),
                 self.image_size,
+                self.place.cover_focus && self.controls_focused,
             )
         }
     }

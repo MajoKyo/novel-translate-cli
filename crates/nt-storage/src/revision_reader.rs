@@ -87,6 +87,21 @@ impl RevisionSnapshot<'_> {
         &self.series_id
     }
 
+    pub(crate) fn transaction(&self) -> &Transaction<'_> {
+        &self.transaction
+    }
+
+    pub(crate) fn store(&self) -> &FileObjectStore {
+        &self.store
+    }
+
+    pub fn read_volume_units(
+        &self,
+        volume_id: &VolumeId,
+    ) -> Result<Vec<TranslationUnitSnapshot>, RevisionReadError> {
+        read_volume_units_tx(&self.transaction, &self.store, &self.series_id, volume_id)
+    }
+
     pub fn read_unit_snapshot(
         &self,
         volume_id: &VolumeId,
@@ -139,6 +154,10 @@ impl SqliteRevisionRepository {
             root: root_path,
             writer,
         })
+    }
+
+    pub(crate) fn root(&self) -> &Path {
+        &self.root
     }
 
     pub fn writer(&self) -> &SqliteGenerationWriter {
@@ -312,7 +331,38 @@ pub fn read_unit_snapshot_at(
     Ok(value)
 }
 
-fn read_unit_snapshot_tx(
+fn read_volume_units_tx(
+    connection: &Connection,
+    store: &FileObjectStore,
+    series_id: &SeriesId,
+    volume_id: &VolumeId,
+) -> Result<Vec<TranslationUnitSnapshot>, RevisionReadError> {
+    let mut stmt = connection
+        .prepare(
+            "SELECT unit_id FROM p03_translation_units \
+             WHERE series_id = ?1 AND volume_id = ?2 ORDER BY rowid ASC",
+        )
+        .map_err(|_| RevisionReadError::StorageFailure)?;
+    let rows = stmt
+        .query_map((series_id.as_str(), volume_id.as_str()), |row| {
+            row.get::<_, String>(0)
+        })
+        .map_err(|_| RevisionReadError::StorageFailure)?;
+    let mut units = Vec::new();
+    for row in rows {
+        let raw = row.map_err(|_| RevisionReadError::StorageFailure)?;
+        let unit_id =
+            TranslationUnitId::parse(&raw).map_err(|_| RevisionReadError::CorruptWorkspace)?;
+        if let Some(snapshot) =
+            read_unit_snapshot_tx(connection, store, series_id, volume_id, &unit_id)?
+        {
+            units.push(snapshot);
+        }
+    }
+    Ok(units)
+}
+
+pub(crate) fn read_unit_snapshot_tx(
     connection: &Connection,
     store: &FileObjectStore,
     series_id: &SeriesId,
@@ -455,6 +505,114 @@ fn read_unit_snapshot_tx(
             has_valid_coverage: state_row.1 != 0,
         },
     }))
+}
+
+struct RawRevisionRow {
+    rev_raw: String,
+    parent_raw: Option<String>,
+    gen_raw: String,
+    hash_raw: String,
+    byte_len: i64,
+    author_kind_raw: String,
+    author_label: String,
+    reason: String,
+    q_state: String,
+    q_rev: Option<String>,
+    q_detail: Option<String>,
+    created_at_utc_ms: i64,
+}
+
+pub(crate) fn read_revision_entry_tx(
+    connection: &Connection,
+    store: &FileObjectStore,
+    series_id: &SeriesId,
+    volume_id: &VolumeId,
+    revision_id: &RevisionId,
+) -> Result<RevisionHistoryEntry, RevisionReadError> {
+    let row = connection
+        .query_row(
+            "SELECT revision_id, parent_revision_id, generation_id, body_object_hash, body_byte_len, \
+                    author_kind, author_label, reason, quality_state, quality_review_id, quality_detail, created_at_utc_ms \
+             FROM p03_revisions \
+             WHERE series_id = ?1 AND volume_id = ?2 AND revision_id = ?3",
+            (series_id.as_str(), volume_id.as_str(), revision_id.as_str()),
+            |row| {
+                Ok(RawRevisionRow {
+                    rev_raw: row.get(0)?,
+                    parent_raw: row.get(1)?,
+                    gen_raw: row.get(2)?,
+                    hash_raw: row.get(3)?,
+                    byte_len: row.get(4)?,
+                    author_kind_raw: row.get(5)?,
+                    author_label: row.get(6)?,
+                    reason: row.get(7)?,
+                    q_state: row.get(8)?,
+                    q_rev: row.get(9)?,
+                    q_detail: row.get(10)?,
+                    created_at_utc_ms: row.get(11)?,
+                })
+            },
+        )
+        .optional()
+        .map_err(|_| RevisionReadError::StorageFailure)?
+        .ok_or(RevisionReadError::CorruptWorkspace)?;
+    decode_revision_history_row(store, row)
+}
+
+fn decode_revision_history_row(
+    store: &FileObjectStore,
+    row: RawRevisionRow,
+) -> Result<RevisionHistoryEntry, RevisionReadError> {
+    let RawRevisionRow {
+        rev_raw,
+        parent_raw,
+        gen_raw,
+        hash_raw,
+        byte_len,
+        author_kind_raw,
+        author_label,
+        reason,
+        q_state,
+        q_rev,
+        q_detail,
+        created_at_utc_ms,
+    } = row;
+    if byte_len <= 0 || byte_len as usize > MAX_REVISION_BODY_BYTES {
+        return Err(RevisionReadError::CorruptWorkspace);
+    }
+    let hash = ObjectHash::parse(&hash_raw).map_err(|_| RevisionReadError::CorruptWorkspace)?;
+    let mut reader = store.open_verified(hash)?;
+    let mut bytes = Vec::with_capacity(byte_len as usize);
+    reader
+        .read_to_end(&mut bytes)
+        .map_err(|_| RevisionReadError::StorageFailure)?;
+    if u64::try_from(bytes.len()).ok() != Some(byte_len as u64) {
+        return Err(RevisionReadError::CorruptWorkspace);
+    }
+    let body_utf8 = String::from_utf8(bytes).map_err(|_| RevisionReadError::CorruptWorkspace)?;
+
+    Ok(RevisionHistoryEntry {
+        revision_id: RevisionId::parse(rev_raw).map_err(|_| RevisionReadError::CorruptWorkspace)?,
+        parent_revision_id: parent_raw
+            .map(RevisionId::parse)
+            .transpose()
+            .map_err(|_| RevisionReadError::CorruptWorkspace)?,
+        generation_id: GenerationId::parse(gen_raw)
+            .map_err(|_| RevisionReadError::CorruptWorkspace)?,
+        body_object: ObjectReference {
+            hash,
+            byte_len: byte_len as u64,
+        },
+        body_utf8,
+        author: RevisionAuthor {
+            kind: AuthorKind::parse(&author_kind_raw)
+                .map_err(|_| RevisionReadError::CorruptWorkspace)?,
+            label: author_label,
+        },
+        reason,
+        quality_state: decode_quality_columns(&q_state, q_rev.as_deref(), q_detail.as_deref())?,
+        created_at_utc_ms,
+    })
 }
 
 pub fn read_unit_history_at(

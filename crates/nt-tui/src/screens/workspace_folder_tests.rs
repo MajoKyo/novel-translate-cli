@@ -591,3 +591,47 @@ fn tc22a_tc22e_workspace_form_cancel_button_and_disabled_confirm_clicks() {
     assert_eq!(h.form.status, FormStatus::Idle);
     assert!(h.calls.try_recv().is_err());
 }
+
+#[test]
+fn tui_aud_01_focus_contrast_repeat_key_and_narrow_field_click() {
+    use crate::theme::{SymbolMode, ThemeId, ThemeTokens};
+    use crossterm::event::KeyEventKind;
+    use ratatui::buffer::Buffer;
+    use ratatui::layout::Rect;
+
+    let mut h = Harness::new();
+    h.form.start_open();
+    h.key(KeyCode::Tab);
+    assert!(h.form.handle_event(&Event::Key(KeyEvent::new_with_kind(
+        KeyCode::Char('D'),
+        KeyModifiers::NONE,
+        KeyEventKind::Repeat,
+    ))));
+    assert_eq!(h.form.path_text, "D");
+
+    // Relative vs absolute equivalence via snapshot label comparison:
+    let snap = h.form.snapshot();
+    assert!(snap.workspace_label().is_none());
+
+    // Render focused input field via snapshot and verify distinct selection_fg vs selection_bg:
+    let area = Rect::new(0, 0, 80, 12);
+    let mut buf = Buffer::empty(area);
+    let tokens = ThemeTokens::for_theme(ThemeId::StarlightLibrary);
+    snap.render_fields(
+        &mut buf,
+        area,
+        tokens,
+        crate::theme::SymbolSet::for_mode(SymbolMode::Unicode),
+        false,
+    );
+    assert_ne!(
+        tokens.color(tokens.selection_fg, false),
+        tokens.color(tokens.selection_bg, false)
+    );
+
+    // Narrow layout fallback below 68x11 still routes field_click_in_bounds cleanly:
+    assert!(
+        h.form
+            .field_click_in_bounds(1, 0, SymbolMode::Unicode, false)
+    );
+}

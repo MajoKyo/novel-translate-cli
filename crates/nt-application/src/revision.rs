@@ -2,16 +2,24 @@
 
 use std::fmt;
 
-use nt_domain::chapter_map::BlockUnitRange;
-use nt_domain::draft_template::DraftTemplateError;
-use nt_domain::object::ObjectReference;
-use nt_domain::revision::{
-    EditSourceGuardError, ExecutionEvent, OutboxJobId, ProjectionId, QualityEvent, QualityState,
-    RevisionAuthor, RevisionId, RevisionValidationError, RevisionWriteRequest, SourceScopeAnchor,
-    StateTransitionError, ThreeAxisState, TranslationUnitId, TranslationUnitKind, ValidityEvent,
+pub use nt_domain::chapter_map::BlockUnitRange;
+use nt_domain::draft_sync::SyncMarkerIssue;
+pub use nt_domain::draft_template::{
+    DraftProjectedUnit, DraftProjectionSpec, DraftTemplateError, render_draft_markdown,
 };
-use nt_domain::workspace::{
-    GenerationCommitError, GenerationCommitResult, GenerationId, OperationId, VolumeId,
+pub use nt_domain::object::{ObjectHash, ObjectReference};
+pub use nt_domain::revision::{
+    AuthorKind, ExecutionState, OutboxJobId, OutboxProjectionPlan, ProjectionId, QualityState,
+    RevisionAuthor, RevisionId, RevisionWriteRequest, SourceScopeAnchor, ThreeAxisState,
+    TranslationUnitId, TranslationUnitKey, TranslationUnitKind, ValidityState,
+};
+use nt_domain::revision::{
+    EditSourceGuardError, ExecutionEvent, QualityEvent, RevisionValidationError,
+    StateTransitionError, ValidityEvent,
+};
+use nt_domain::workspace::GenerationCommitResult;
+pub use nt_domain::workspace::{
+    GenerationCommitError, GenerationId, OperationId, SeriesId, VolumeId,
 };
 
 use crate::object_store::ObjectStoreError;
@@ -305,4 +313,244 @@ pub trait RevisionRepository {
     ) -> Result<Vec<RevisionHistoryEntry>, RevisionReadError>;
 
     fn read_outbox_jobs(&self) -> Result<Vec<OutboxJobSnapshot>, RevisionReadError>;
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum SyncUnitResolution {
+    Unchanged,
+    UserChanged,
+    CurrentChanged,
+    Converged,
+    Conflict,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SyncUnitPlan {
+    pub unit_id: TranslationUnitId,
+    pub kind: TranslationUnitKind,
+    pub base_revision_id: RevisionId,
+    pub current_revision_id: RevisionId,
+    pub base_text: String,
+    pub user_text: String,
+    pub current_text: String,
+    pub resolution: SyncUnitResolution,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RelinkSegmentReason {
+    OrphanOutsideMarkers,
+    UnclosedMarker,
+    MismatchedClosingMarker,
+    PreFirstMarkerWithEmptyPreamble,
+    DuplicateUnitMarker,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RelinkCandidate {
+    pub unit_id: TranslationUnitId,
+    pub kind: TranslationUnitKind,
+    pub current_revision_id: RevisionId,
+    pub base_text: String,
+    pub current_text: String,
+    pub is_missing_from_file: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RelinkSegment {
+    pub segment_key: String,
+    pub start_line: usize,
+    pub end_line: usize,
+    pub hint_unit_id: Option<TranslationUnitId>,
+    pub reason: RelinkSegmentReason,
+    pub text: String,
+    pub candidates: Vec<RelinkCandidate>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum RelinkChoice {
+    AssignUnit(TranslationUnitId),
+    DiscardDuplicate,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RelinkAssignment {
+    pub segment_key: String,
+    pub choice: RelinkChoice,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum SyncConflictChoice {
+    KeepCurrent,
+    UseUserDisk,
+    UseCustomText(String),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SyncConflictDecision {
+    pub unit_id: TranslationUnitId,
+    pub choice: SyncConflictChoice,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SyncMarkdownPreviewRequest {
+    pub volume_id: VolumeId,
+    pub relative_path: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SyncMarkdownPreviewOutcome {
+    pub projection_id: ProjectionId,
+    pub chapter_anchor: String,
+    pub relative_path: String,
+    pub disk_sha256: [u8; 32],
+    pub generation_id: GenerationId,
+    pub unit_plans: Vec<SyncUnitPlan>,
+    pub relink_segments: Vec<RelinkSegment>,
+    pub marker_issues: Vec<SyncMarkerIssue>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SyncMarkdownConfirmRequest {
+    pub operation_id: OperationId,
+    pub expected_parent_generation: GenerationId,
+    pub result_generation: GenerationId,
+    pub volume_id: VolumeId,
+    pub projection_id: ProjectionId,
+    pub relative_path: String,
+    pub expected_disk_sha256: [u8; 32],
+    pub unit_expectations: Vec<(TranslationUnitId, RevisionId)>,
+    pub conflict_decisions: Vec<SyncConflictDecision>,
+    pub relink_assignments: Vec<RelinkAssignment>,
+    pub author: RevisionAuthor,
+    pub update_disk_projection: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SyncMarkdownConfirmOutcome {
+    pub generation: GenerationCommitResult,
+    pub created_revisions: Vec<(TranslationUnitId, RevisionId)>,
+    pub new_projection_id: Option<ProjectionId>,
+    pub disk_file_updated: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum SyncMarkdownError {
+    PathOutOfScope(String),
+    DraftTemplate(DraftTemplateError),
+    VolumeScopeMismatch { expected: VolumeId, found: VolumeId },
+    SnapshotMismatch,
+    MappingMismatch,
+    ChapterAnchorMismatch,
+    ProjectionNotFound,
+    ReadonlyPreambleModified,
+    UnresolvedConflicts,
+    UnresolvedRelinks,
+    UnresolvedMarkerIssues,
+    InvalidRelinkTarget(String),
+    DiskFileChangedSincePreview,
+    CompetingRevisionChanged,
+    StaleGeneration,
+    Commit(RevisionCommitError),
+    Read(RevisionReadError),
+    Io(String),
+}
+
+impl From<DraftTemplateError> for SyncMarkdownError {
+    fn from(value: DraftTemplateError) -> Self {
+        Self::DraftTemplate(value)
+    }
+}
+
+impl From<RevisionCommitError> for SyncMarkdownError {
+    fn from(value: RevisionCommitError) -> Self {
+        Self::Commit(value)
+    }
+}
+
+impl From<RevisionReadError> for SyncMarkdownError {
+    fn from(value: RevisionReadError) -> Self {
+        Self::Read(value)
+    }
+}
+
+impl fmt::Display for SyncMarkdownError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::PathOutOfScope(detail) => {
+                write!(formatter, "path out of workspace scope: {detail}")
+            }
+            Self::DraftTemplate(err) => err.fmt(formatter),
+            Self::VolumeScopeMismatch { expected, found } => write!(
+                formatter,
+                "markdown volume mismatch: expected {expected}, found {found}"
+            ),
+            Self::SnapshotMismatch => formatter
+                .write_str("markdown epub_sha256 does not match registered volume snapshot"),
+            Self::MappingMismatch => formatter
+                .write_str("markdown mapping_version does not match registered volume mapping"),
+            Self::ChapterAnchorMismatch => {
+                formatter.write_str("markdown chapter_anchor does not match registered projection")
+            }
+            Self::ProjectionNotFound => {
+                formatter.write_str("markdown projection-id is not registered in this workspace")
+            }
+            Self::ReadonlyPreambleModified => formatter.write_str(
+                "read-only Markdown preamble changed externally; keeping disk bytes intact",
+            ),
+            Self::UnresolvedConflicts => {
+                formatter.write_str("one or more units have unresolved 3-way merge conflicts")
+            }
+            Self::UnresolvedRelinks => formatter
+                .write_str("missing or duplicate unit markers require manual target selection"),
+            Self::UnresolvedMarkerIssues => formatter
+                .write_str("syntax errors in unit markers must be fixed before sync confirmation"),
+            Self::InvalidRelinkTarget(detail) => {
+                write!(formatter, "invalid relink target: {detail}")
+            }
+            Self::DiskFileChangedSincePreview => {
+                formatter.write_str("markdown file on disk changed after sync preview")
+            }
+            Self::CompetingRevisionChanged => {
+                formatter.write_str("translation unit current revision changed after sync preview")
+            }
+            Self::StaleGeneration => {
+                formatter.write_str("workspace generation changed before sync confirm")
+            }
+            Self::Commit(err) => err.fmt(formatter),
+            Self::Read(err) => err.fmt(formatter),
+            Self::Io(detail) => write!(formatter, "markdown sync I/O error: {detail}"),
+        }
+    }
+}
+
+impl std::error::Error for SyncMarkdownError {}
+
+pub trait MarkdownSyncRepository {
+    fn preview_markdown_sync(
+        &self,
+        request: SyncMarkdownPreviewRequest,
+    ) -> Result<SyncMarkdownPreviewOutcome, SyncMarkdownError>;
+
+    fn confirm_markdown_sync(
+        &self,
+        request: SyncMarkdownConfirmRequest,
+    ) -> Result<SyncMarkdownConfirmOutcome, SyncMarkdownError>;
+}
+
+pub fn body_object_reference(body_utf8: &str) -> ObjectReference {
+    ObjectReference {
+        hash: ObjectHash::hash_bytes(body_utf8.as_bytes()),
+        byte_len: body_utf8.len() as u64,
+    }
+}
+
+pub fn derive_hex32_tag(domain: &[u8], parts: &[&[u8]]) -> String {
+    let mut buf = Vec::with_capacity(domain.len() + 64);
+    buf.extend_from_slice(domain);
+    for part in parts {
+        buf.extend_from_slice(&(part.len() as u64).to_le_bytes());
+        buf.extend_from_slice(part);
+    }
+    let hex = ObjectHash::hash_bytes(&buf).to_hex();
+    hex[..32].to_owned()
 }

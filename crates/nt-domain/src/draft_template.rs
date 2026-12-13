@@ -14,8 +14,8 @@ use crate::workspace::VolumeId;
 
 pub const DRAFT_FORMAT_VERSION: u32 = 1;
 
-const UNIT_OPEN_PREFIX: &str = "<!-- unit-id: ";
-const UNIT_CLOSE_PREFIX: &str = "<!-- /unit-id: ";
+pub(crate) const UNIT_OPEN_PREFIX: &str = "<!-- unit-id: ";
+pub(crate) const UNIT_CLOSE_PREFIX: &str = "<!-- /unit-id: ";
 const COMMENT_SUFFIX: &str = " -->";
 
 const RESERVED_HEADER_PREFIXES: &[&str] = &[
@@ -296,26 +296,7 @@ pub fn parse_draft_markdown(markdown: &str) -> Result<ParsedDraftMarkdown, Draft
     let normalized = normalize_line_endings(without_bom);
     let mut lines = normalized.lines().enumerate().peekable();
 
-    let format_version = parse_u32_header(&mut lines, "translation-format")?;
-    if format_version != DRAFT_FORMAT_VERSION {
-        return Err(DraftTemplateError::UnsupportedFormatVersion(format_version));
-    }
-    let projection_id = ProjectionId::parse(&parse_string_header(&mut lines, "projection-id")?)
-        .map_err(|_| DraftTemplateError::InvalidHeaderValue {
-            key: "projection-id",
-            value: String::from("<invalid>"),
-        })?;
-    let volume_raw = parse_string_header(&mut lines, "volume-id")?;
-    let volume_id = VolumeId::parse(volume_raw.clone()).map_err(|_| {
-        DraftTemplateError::InvalidHeaderValue {
-            key: "volume-id",
-            value: volume_raw,
-        }
-    })?;
-    let epub_sha256 = parse_hash_header(&mut lines, "epub-sha256")?;
-    let mapping_version = parse_hash_header(&mut lines, "mapping-version")?;
-    let chapter_anchor = parse_string_header(&mut lines, "chapter-anchor")?;
-    validate_chapter_anchor(&chapter_anchor)?;
+    let header = parse_draft_headers(&mut lines)?;
 
     let body_lines: Vec<(usize, &str)> = lines.collect();
     let mut preamble_lines: Vec<&str> = Vec::new();
@@ -429,14 +410,7 @@ pub fn parse_draft_markdown(markdown: &str) -> Result<ParsedDraftMarkdown, Draft
     let readonly_preamble_sha256 = sha256(readonly_preamble.as_deref().unwrap_or("").as_bytes());
 
     Ok(ParsedDraftMarkdown {
-        header: ParsedDraftHeader {
-            format_version,
-            projection_id,
-            volume_id,
-            epub_sha256,
-            mapping_version,
-            chapter_anchor,
-        },
+        header,
         readonly_preamble,
         readonly_preamble_sha256,
         units,
@@ -460,7 +434,43 @@ pub fn verify_parsed_matches_scope(
     Ok(derived)
 }
 
-fn normalize_line_endings(input: &str) -> String {
+pub(crate) fn parse_draft_headers<'a, I>(
+    lines: &mut std::iter::Peekable<I>,
+) -> Result<ParsedDraftHeader, DraftTemplateError>
+where
+    I: Iterator<Item = (usize, &'a str)>,
+{
+    let format_version = parse_u32_header(lines, "translation-format")?;
+    if format_version != DRAFT_FORMAT_VERSION {
+        return Err(DraftTemplateError::UnsupportedFormatVersion(format_version));
+    }
+    let projection_id = ProjectionId::parse(&parse_string_header(lines, "projection-id")?)
+        .map_err(|_| DraftTemplateError::InvalidHeaderValue {
+            key: "projection-id",
+            value: String::from("<invalid>"),
+        })?;
+    let volume_raw = parse_string_header(lines, "volume-id")?;
+    let volume_id = VolumeId::parse(volume_raw.clone()).map_err(|_| {
+        DraftTemplateError::InvalidHeaderValue {
+            key: "volume-id",
+            value: volume_raw,
+        }
+    })?;
+    let epub_sha256 = parse_hash_header(lines, "epub-sha256")?;
+    let mapping_version = parse_hash_header(lines, "mapping-version")?;
+    let chapter_anchor = parse_string_header(lines, "chapter-anchor")?;
+    validate_chapter_anchor(&chapter_anchor)?;
+    Ok(ParsedDraftHeader {
+        format_version,
+        projection_id,
+        volume_id,
+        epub_sha256,
+        mapping_version,
+        chapter_anchor,
+    })
+}
+
+pub(crate) fn normalize_line_endings(input: &str) -> String {
     input.replace("\r\n", "\n")
 }
 
@@ -526,7 +536,7 @@ fn escape_unit_body_markers(input: &str) -> String {
     out.join("\n")
 }
 
-fn unescape_unit_body_markers(input: &str) -> String {
+pub(crate) fn unescape_unit_body_markers(input: &str) -> String {
     let lines: Vec<(usize, &str)> = input.split('\n').enumerate().collect();
     let mut fence_state: Option<(u8, usize)> = None;
     let mut out = Vec::with_capacity(lines.len());
@@ -563,7 +573,7 @@ fn unescape_unit_body_markers(input: &str) -> String {
     out.join("\n")
 }
 
-fn detect_opening_fence(line: &str) -> Option<(u8, usize)> {
+pub(crate) fn detect_opening_fence(line: &str) -> Option<(u8, usize)> {
     let trimmed = line.trim_start_matches(' ');
     if line.len() - trimmed.len() > 3 {
         return None;
@@ -583,7 +593,7 @@ fn detect_opening_fence(line: &str) -> Option<(u8, usize)> {
     Some((first, count))
 }
 
-fn is_closing_fence_for(line: &str, open_char: u8, open_len: usize) -> bool {
+pub(crate) fn is_closing_fence_for(line: &str, open_char: u8, open_len: usize) -> bool {
     let trimmed = line.trim_start_matches(' ');
     if line.len() - trimmed.len() > 3 {
         return false;
@@ -592,7 +602,7 @@ fn is_closing_fence_for(line: &str, open_char: u8, open_len: usize) -> bool {
     count >= open_len && trimmed[count..].trim().is_empty()
 }
 
-fn has_matching_closing_fence(
+pub(crate) fn has_matching_closing_fence(
     remaining: &[(usize, &str)],
     open_char: u8,
     open_len: usize,
@@ -646,7 +656,7 @@ fn update_fence_state(fence: &mut Option<(u8, usize)>, line: &str) -> bool {
     }
 }
 
-fn parse_marker_line(
+pub(crate) fn parse_marker_line(
     line: &str,
     prefix: &str,
     line_number: usize,

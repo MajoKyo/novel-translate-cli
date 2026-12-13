@@ -179,17 +179,21 @@ fn viewer_shell_layout(
     let right_x = divider_x.saturating_add(2);
     let right_w = container.right().saturating_sub(right_x);
 
-    let reserved_bottom = if body_h >= 12 { 7 } else { 6 };
-    let stage_h = body_h.saturating_sub(reserved_bottom).max(3);
+    let compact_details = body_h < 12;
+    let details_h: u16 = if compact_details { 1 } else { 2 };
+    let reserved_bottom = 4_u16
+        .saturating_add(details_h)
+        .saturating_add(u16::from(body_h >= 12));
+    let stage_h = body_h.saturating_sub(reserved_bottom).max(2);
     let stage = Rect::new(right_x, body_y, right_w, stage_h);
     let (vp_w, vp_h) = match image_size {
         crate::theme::ImageSizePreset::Small => (
             (u32::from(stage.width) * 60 / 100).max(8) as u16,
-            (u32::from(stage.height) * 60 / 100).max(3) as u16,
+            (u32::from(stage.height) * 60 / 100).max(2) as u16,
         ),
         crate::theme::ImageSizePreset::Medium => (
             (u32::from(stage.width) * 82 / 100).max(8) as u16,
-            (u32::from(stage.height) * 82 / 100).max(3) as u16,
+            (u32::from(stage.height) * 82 / 100).max(2) as u16,
         ),
         crate::theme::ImageSizePreset::Large => (stage.width, stage.height),
     };
@@ -205,17 +209,12 @@ fn viewer_shell_layout(
         None
     };
 
-    let meta_y = stage.bottom();
-    let pager_y = meta_y
-        .saturating_add(1)
-        .min(container.bottom().saturating_sub(1));
-    let details_y = pager_y
-        .saturating_add(1)
-        .min(container.bottom().saturating_sub(1));
-    let actions_y = details_y
-        .saturating_add(2)
-        .min(container.bottom().saturating_sub(1));
-    let notice_y = container.bottom().saturating_sub(1);
+    let last_y = container.bottom().saturating_sub(1);
+    let notice_y = last_y;
+    let actions_y = notice_y.saturating_sub(1).max(body_y);
+    let details_y = actions_y.saturating_sub(details_h).max(body_y);
+    let pager_y = details_y.saturating_sub(1).max(body_y);
+    let meta_y = pager_y.saturating_sub(1).max(body_y);
 
     let (prev_label, next_label) = image_pager_labels(symbols.ascii);
     let counter_text = format!("{}/{}", current_index + 1, total_images.max(1));
@@ -776,20 +775,33 @@ impl ViewerFrame {
         } else {
             format!("{} lần xuất hiện", self.resource.occurrences.len())
         };
-        let detail_lines = vec![
-            Line::from(Span::styled(
-                format!("Chi tiết {divider} {occ_note}"),
+        let details_h = layout.actions_y.saturating_sub(layout.details_y).max(1);
+        let detail_lines = if details_h == 1 {
+            vec![Line::from(Span::styled(
+                format!("Chi tiết {divider} {occ_note} {divider} images/edit/: Phase 07"),
                 Style::default().fg(tokens.color(tokens.text_secondary, no_color)),
-            )),
-            Line::from(Span::styled(
-                "Đối khớp images/edit/: Đang phát triển (Phase 07)",
-                Style::default().fg(tokens.color(tokens.info, no_color)),
-            )),
-        ];
+            ))]
+        } else {
+            vec![
+                Line::from(Span::styled(
+                    format!("Chi tiết {divider} {occ_note}"),
+                    Style::default().fg(tokens.color(tokens.text_secondary, no_color)),
+                )),
+                Line::from(Span::styled(
+                    "Đối khớp images/edit/: Đang phát triển (Phase 07)",
+                    Style::default().fg(tokens.color(tokens.info, no_color)),
+                )),
+            ]
+        };
         Paragraph::new(detail_lines)
             .alignment(ratatui::layout::Alignment::Center)
             .render(
-                Rect::new(layout.stage.x, layout.details_y, layout.stage.width, 2),
+                Rect::new(
+                    layout.stage.x,
+                    layout.details_y,
+                    layout.stage.width,
+                    details_h,
+                ),
                 buffer,
             );
 
