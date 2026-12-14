@@ -65,23 +65,21 @@ __pycache__/
 *.pdf
 *.cbz
 *.cbr
-[Vv]ol*
-!/crates/nt-application/src/volume_import.rs
-!/crates/nt-domain/src/volume_import.rs
-*rezero*
-*ReZero*
-*re_zero*
-*Re_Zero*
-*re-zero*
-*Re-Zero*
+/[Vv]ol*
+/*rezero*
+/*ReZero*
+/*re_zero*
+/*Re_Zero*
+/*re-zero*
+/*Re-Zero*
 
 # Personal skills, glossaries & conventions
 /Skills/
 /skills/
-*quy_uoc*
-*xung_ho*
-*glossary*
-*Glossary*
+/*quy_uoc*
+/*xung_ho*
+/*glossary*
+/*Glossary*
 
 # Whitelist source directories
 !assets/

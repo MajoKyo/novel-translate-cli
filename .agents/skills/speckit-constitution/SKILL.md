@@ -80,7 +80,10 @@ preset/template resolution stack.
 
 Follow this execution flow:
 
-1. Run `.specify/scripts/powershell/resolve-template.ps1 constitution-template -Json` from the repository root and parse `TEMPLATE_CONTENT` as the active template.
+1. Resolve `constitution-template` via the platform script from repository root and parse `TEMPLATE_CONTENT` as the active template:
+   - **Linux / macOS / POSIX:** `.specify/scripts/bash/resolve-template.sh constitution-template --json`
+   - **Windows / PowerShell:** `.specify/scripts/powershell/resolve-template.ps1 constitution-template -Json`
+   - Align any constitution update with [AGENTS.md](../../../AGENTS.md), [DEVELOPMENT.md](../../../docs/workflows/DEVELOPMENT.md) (both `A/B` and `O/A/B` authority boundaries), [SPEC_KIT.md](../../../docs/workflows/SPEC_KIT.md), and [GIT.md](../../../docs/workflows/GIT.md), and never bypass Owner-reserved governance.
    - The shared resolver applies project overrides, composing preset layers, and extension layers
      before the core template fallback. It MUST succeed before continuing.
    - If it fails, stop and report the resolution error; do not continue with only one contributing

@@ -11,8 +11,8 @@ Lập kế hoạch từ yêu cầu và thiết kế đã duyệt. Đối chiếu
 - Bắt đầu ở [bản đồ](../README.md), dòng PLAN nội bộ và [AGENTS](../../AGENTS.md).
 - Mỗi phase có 16 mục: thông tin; mục tiêu/demo; phạm vi; điều kiện bắt đầu; nguồn/bất biến; ADR; thiết kế; dữ liệu/lỗi/recovery; TUI/CLI; gói việc; task; AC; ma trận test; review code; exit gate; bàn giao.
 - Phase 00–01 có 24 task. [Graph Phase 02–09](PARALLEL_TASKS.json) có 122 task và 70 CP, gồm cả CP gỡ Go riêng. Bảng dưới đếm các task chức năng theo phase.
-- Đọc thẻ task, dependency trực tiếp và quyết định còn mở. Kiểm receipt của đầu vào theo [quy trình thực hiện](../workflows/DEVELOPMENT.md).
-- Tích hợp từng CP và [công bố, hậu kiểm, dọn](../workflows/GIT.md) ngay khi đủ điều kiện. A kiểm bản tích hợp và B review một lượt cho mỗi CP theo [quy trình checkpoint](../workflows/DEVELOPMENT.md#review).
+- Đọc thẻ task, dependency trực tiếp và quyết định còn mở. Kiểm điều kiện nhận đầu vào, phân cấp [Spec Kit](../workflows/SPEC_KIT.md) và chế độ điều phối A/B hoặc O/A/B theo [quy trình thực hiện](../workflows/DEVELOPMENT.md).
+- Tích hợp từng CP và [công bố, hậu kiểm, dọn](../workflows/GIT.md) bắt buộc ngay khi đủ điều kiện. Vai trò điều phối (A hoặc O) kiểm bản tích hợp và B review độc lập một lượt cho mỗi CP theo [quy trình checkpoint](../workflows/DEVELOPMENT.md#review).
 - Tên module/package/test/command kiểm chứng là mục tiêu cần tạo khi triển khai. Lệnh exit 0 với 0 ca liên quan không được ghi đạt.
 - Tiến độ cập nhật bằng bằng chứng. Kế hoạch viết xong không đồng nghĩa ADR đã chốt hoặc sản phẩm đã có chức năng.
 
@@ -240,8 +240,8 @@ Nhờ Research đề xuất phân loại được nối ở P06 sau import; impo
 - Parser/DB/filesystem/IPC/terminal/EPUBCheck cần kiểm adapter thật tại boundary phù hợp; không thay mọi phép kiểm bằng mock.
 - Báo riêng automated, terminal/reader manual và live model evaluation. Cờ offline của Cargo không tự chặn network do test mở; harness/transport phải được cô lập.
 - Bộ Rust bắt buộc theo AGENTS.md chạy trước PR Rust; schema/layout/command/platform thay đổi có migration hoặc README tương ứng.
-- Bằng chứng ở `docs/roadmap/evidence/phase-XX/`, đã redaction. [Bàn giao A](../workflows/templates/HANDOFF.md) và [review B](../workflows/templates/REVIEW.md) là hai báo cáo riêng theo lượt, gắn baseline/candidate, phiên bản yêu cầu, lệnh/số ca/kết quả, phần chưa chạy và findings. Giữ báo cáo cũ khi có bản sửa.
-- B kiểm độc lập và ghi một verdict Đạt, Cần sửa hoặc Chưa đủ bằng chứng. A cập nhật PLAN theo đúng kết luận và candidate.
+- Bằng chứng ở `docs/roadmap/evidence/phase-XX/`, đã redaction. [Bàn giao tích hợp](../workflows/templates/HANDOFF.md) và [review B](../workflows/templates/REVIEW.md) là hai báo cáo riêng theo lượt, gắn baseline/candidate, phiên bản yêu cầu, lệnh/số ca/kết quả, phần chưa chạy và findings. Giữ báo cáo cũ khi có bản sửa.
+- B kiểm độc lập và ghi một verdict Đạt, Cần sửa hoặc Chưa đủ bằng chứng. Vai trò điều phối (A hoặc O) cập nhật PLAN theo đúng kết luận, candidate và kết quả cleanup.
 - Cuối phase hoặc cổng M0 có [review tích hợp riêng](../workflows/templates/REVIEW.md) của B trên candidate cuối. Kiểm tra bắt buộc chưa đủ giữ chưa xác minh; kết luận trên bản cũ không tự áp dụng cho bản đã thay đổi.
 
 ## 8. Phạm vi hiện đã thực hiện
