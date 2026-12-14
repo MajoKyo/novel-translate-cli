@@ -18,8 +18,8 @@
 | Đầu vào chính | M6 readiness/Review/exception; M2 source/resources; M3 generation/immutable store |
 | Gói giao diện | UI-11, UI-12, UI-13 |
 | Phân rã | 6 gói việc, 15 task |
-| Nhánh khi triển khai | rewrite/rust; giữ Go theo R-REPO |
-| Người thực hiện / rà soát | Model A triển khai / model B khác review độc lập; chưa phân công |
+| Nhánh khi triển khai | Nhánh mục đích từ `rewrite/rust` (`feat/...`, `fix/...`, `refactor/...`, `test/...`, `docs/...`) theo [quy trình Git](../../workflows/GIT.md#git-checkpoint); giữ đối chiếu Go theo R-REPO. |
+| Người thực hiện / rà soát | Mô hình A/B (A triển khai và điều phối) hoặc O/A/B (O điều phối, A được phân công triển khai); Model B độc lập review theo [quy trình](../../workflows/DEVELOPMENT.md). |
 
 Xem [roadmap chung](../ROADMAP.md) và [phạm vi tại Bước 9](../../design/IMPLEMENTATION_ROADMAP_STEP9.md#phase-07). Tài liệu và bằng chứng nội bộ ở trong `docs/`, ngoài Git.
 
@@ -65,6 +65,7 @@ Windows x64 theo M1 là target bắt buộc hiện hành. Linux/WSL có lượt 
 | D-DATA | [Bước 6 — Kiến trúc dữ liệu](../../design/DATA_ARCHITECTURE_STEP6.md) |
 | D-MODULE | [Bước 4 — Module và ownership](../../design/MODULE_DESIGN_STEP4.md) |
 | D-ROADMAP | [Bước 9 — Roadmap](../../design/IMPLEMENTATION_ROADMAP_STEP9.md) |
+| R-REVIEW | [Quy trình điều phối và review (A/B, O/A/B)](../../workflows/DEVELOPMENT.md) · [Spec Kit](../../workflows/SPEC_KIT.md) |
 | R-REPO | [Quy tắc repo](../../../AGENTS.md) |
 
 Ký hiệu Qxx trong tài liệu là quyết định xx của S-Q. Hành vi đã chốt ưu tiên hơn phương án kỹ thuật còn đề xuất. Thư viện, tên bảng/trait và SQL nháp phải được rà theo consumer thực tế; không tự áp dụng DDL thiết kế vào workspace.
@@ -153,20 +154,20 @@ P07-T02 nhận inventory/source store đã import ở P02-T09 qua P02-CP05; T03 
 
 Danh sách sau giữ ID của task và AC. Chọn CP theo dependency và bằng chứng trong PLAN. Chạy các ca bên dưới trên bản ghép, sau đó giao B [review một lượt cho cả CP](../../workflows/DEVELOPMENT.md#review).
 
-Công bố ngay từng CP đủ điều kiện theo [Git](../../workflows/GIT.md). Khi cần đổi ranh giới CP, ghi lại mapping, bảo toàn AC và dependency, cập nhật graph và review trước khi áp dụng.
+Công bố ngay từng CP đủ điều kiện theo [Git](../../workflows/GIT.md). Áp dụng [Spec Kit](../../workflows/SPEC_KIT.md) theo cấp độ nhiệm vụ và [cleanup bắt buộc](../../workflows/GIT.md#checkpoint-cleanup) sau mỗi checkpoint. Khi cần đổi ranh giới CP, ghi lại mapping, bảo toàn AC và dependency, cập nhật graph và review trước khi áp dụng.
 
 | Checkpoint | Phạm vi 1–3 task | Đầu vào checkpoint | Kiểm trên bản ghép trước commit/push | Tích hợp |
 |---|---|---|---|---|
-| <a id="p07-cp01"></a>P07-CP01 — Kiểm và ghim ảnh | [P07-T02](#p07-t02), [P07-T03](#p07-t03) | [P02-CP01](PHASE-02.md#p02-cp01), [P02-CP05](PHASE-02.md#p02-cp05) | P07-T02: V-02 trong phạm vi AC/TC của task; P07-T03: V-02 trong phạm vi AC/TC của task. Kiểm giao tiếp producer/consumer, stale/reopen khi có lưu dữ liệu.  V-00 cho code, B review đúng candidate. | A tích hợp, B review. |
-| <a id="p07-cp02"></a>P07-CP02 — Readiness, bundle và render | [P07-T01](#p07-t01), [P07-T04](#p07-t04), [P07-T05](#p07-t05) | [P02-CP05](PHASE-02.md#p02-cp05), [P03-CP01](PHASE-03.md#p03-cp01), [P04-CP04](PHASE-04.md#p04-cp04), [P06-CP03](PHASE-06.md#p06-cp03), [P06-CP05](PHASE-06.md#p06-cp05), [P07-CP01](#p07-cp01) | P07-T01: V-01 trong phạm vi AC/TC của task; P07-T04: V-03 trong phạm vi AC/TC của task; P07-T05: V-04 trong phạm vi AC/TC của task. Kiểm giao tiếp producer/consumer, stale/reopen khi có lưu dữ liệu.  V-00 cho code, B review đúng candidate. | A tích hợp, B review. |
-| <a id="p07-cp03"></a>P07-CP03 — Dựng và kiểm EPUB | [P07-T06](#p07-t06), [P07-T07](#p07-t07) | [P07-CP02](#p07-cp02) | P07-T06: V-05 trong phạm vi AC/TC của task; P07-T07: V-05, V-06 trong phạm vi AC/TC của task. Kiểm giao tiếp producer/consumer, stale/reopen khi có lưu dữ liệu.  V-00 cho code, B review đúng candidate. | A tích hợp, B review. |
-| <a id="p07-cp04"></a>P07-CP04 — Reserve, publish và recovery | [P07-T08](#p07-t08), [P07-T09](#p07-t09) | [P07-CP02](#p07-cp02), [P07-CP03](#p07-cp03) | P07-T08: V-07 trong phạm vi AC/TC của task; P07-T09: V-07 trong phạm vi AC/TC của task. Kiểm giao tiếp producer/consumer, stale/reopen khi có lưu dữ liệu.  V-00 cho code, B review đúng candidate. | A tích hợp, B review. |
-| <a id="p07-cp05"></a>P07-CP05 — Preview server và viewer | [P07-T10](#p07-t10), [P07-T11](#p07-t11) | [P07-CP02](#p07-cp02) | P07-T10: V-08 trong phạm vi AC/TC của task; P07-T11: V-08 trong phạm vi AC/TC của task. Kiểm giao tiếp producer/consumer, stale/reopen khi có lưu dữ liệu.  V-00 cho code, B review đúng candidate. | A tích hợp, B review. |
-| <a id="p07-cp06"></a>P07-CP06 — Giao diện ảnh và Preview | [P07-T12](#p07-t12), [P07-T13](#p07-t13) | [P07-CP01](#p07-cp01), [P07-CP02](#p07-cp02), [P07-CP05](#p07-cp05) | P07-T12: V-09 trong phạm vi AC/TC của task; P07-T13: V-09 trong phạm vi AC/TC của task. Kiểm giao tiếp producer/consumer, stale/reopen khi có lưu dữ liệu. V-09 phần ảnh/readiness/Preview của T12/T13; export/history thuộc CP07. V-00 cho code, B review đúng candidate. | A tích hợp, B review. |
-| <a id="p07-cp07"></a>P07-CP07 — Xuất bản và lịch sử | [P07-T14](#p07-t14) | [P07-CP03](#p07-cp03), [P07-CP04](#p07-cp04), [P07-CP06](#p07-cp06) | P07-T14: V-09 trong phạm vi AC/TC của task. Kiểm giao tiếp producer/consumer, stale/reopen khi có lưu dữ liệu. V-09 phần export/history của T14 và hồi quy Preview đã có; reader acceptance toàn M7 ở CP08. V-00 cho code, B review đúng candidate. | A tích hợp, B review. |
-| <a id="p07-cp08"></a>P07-CP08 — Nghiệm thu M7 | [P07-T15](#p07-t15) | M6 Đạt, [P07-CP01](#p07-cp01), [P07-CP02](#p07-cp02), [P07-CP03](#p07-cp03), [P07-CP04](#p07-cp04), [P07-CP05](#p07-cp05), [P07-CP06](#p07-cp06), [P07-CP07](#p07-cp07) | P07-T15: V-10, V-00 trong phạm vi AC/TC của task. Kiểm giao tiếp producer/consumer, stale/reopen khi có lưu dữ liệu.  Toàn §12–16, bài tự test và M7; V-00 cho code, B review đúng candidate. | A tích hợp, B review. |
+| <a id="p07-cp01"></a>P07-CP01 — Kiểm và ghim ảnh | [P07-T02](#p07-t02), [P07-T03](#p07-t03) | [P02-CP01](PHASE-02.md#p02-cp01), [P02-CP05](PHASE-02.md#p02-cp05) | P07-T02: V-02 trong phạm vi AC/TC của task; P07-T03: V-02 trong phạm vi AC/TC của task. Kiểm giao tiếp producer/consumer, stale/reopen khi có lưu dữ liệu.  V-00 cho code, B review đúng candidate. | A hoặc O tích hợp, B review. |
+| <a id="p07-cp02"></a>P07-CP02 — Readiness, bundle và render | [P07-T01](#p07-t01), [P07-T04](#p07-t04), [P07-T05](#p07-t05) | [P02-CP05](PHASE-02.md#p02-cp05), [P03-CP01](PHASE-03.md#p03-cp01), [P04-CP04](PHASE-04.md#p04-cp04), [P06-CP03](PHASE-06.md#p06-cp03), [P06-CP05](PHASE-06.md#p06-cp05), [P07-CP01](#p07-cp01) | P07-T01: V-01 trong phạm vi AC/TC của task; P07-T04: V-03 trong phạm vi AC/TC của task; P07-T05: V-04 trong phạm vi AC/TC của task. Kiểm giao tiếp producer/consumer, stale/reopen khi có lưu dữ liệu.  V-00 cho code, B review đúng candidate. | A hoặc O tích hợp, B review. |
+| <a id="p07-cp03"></a>P07-CP03 — Dựng và kiểm EPUB | [P07-T06](#p07-t06), [P07-T07](#p07-t07) | [P07-CP02](#p07-cp02) | P07-T06: V-05 trong phạm vi AC/TC của task; P07-T07: V-05, V-06 trong phạm vi AC/TC của task. Kiểm giao tiếp producer/consumer, stale/reopen khi có lưu dữ liệu.  V-00 cho code, B review đúng candidate. | A hoặc O tích hợp, B review. |
+| <a id="p07-cp04"></a>P07-CP04 — Reserve, publish và recovery | [P07-T08](#p07-t08), [P07-T09](#p07-t09) | [P07-CP02](#p07-cp02), [P07-CP03](#p07-cp03) | P07-T08: V-07 trong phạm vi AC/TC của task; P07-T09: V-07 trong phạm vi AC/TC của task. Kiểm giao tiếp producer/consumer, stale/reopen khi có lưu dữ liệu.  V-00 cho code, B review đúng candidate. | A hoặc O tích hợp, B review. |
+| <a id="p07-cp05"></a>P07-CP05 — Preview server và viewer | [P07-T10](#p07-t10), [P07-T11](#p07-t11) | [P07-CP02](#p07-cp02) | P07-T10: V-08 trong phạm vi AC/TC của task; P07-T11: V-08 trong phạm vi AC/TC của task. Kiểm giao tiếp producer/consumer, stale/reopen khi có lưu dữ liệu.  V-00 cho code, B review đúng candidate. | A hoặc O tích hợp, B review. |
+| <a id="p07-cp06"></a>P07-CP06 — Giao diện ảnh và Preview | [P07-T12](#p07-t12), [P07-T13](#p07-t13) | [P07-CP01](#p07-cp01), [P07-CP02](#p07-cp02), [P07-CP05](#p07-cp05) | P07-T12: V-09 trong phạm vi AC/TC của task; P07-T13: V-09 trong phạm vi AC/TC của task. Kiểm giao tiếp producer/consumer, stale/reopen khi có lưu dữ liệu. V-09 phần ảnh/readiness/Preview của T12/T13; export/history thuộc CP07. V-00 cho code, B review đúng candidate. | A hoặc O tích hợp, B review. |
+| <a id="p07-cp07"></a>P07-CP07 — Xuất bản và lịch sử | [P07-T14](#p07-t14) | [P07-CP03](#p07-cp03), [P07-CP04](#p07-cp04), [P07-CP06](#p07-cp06) | P07-T14: V-09 trong phạm vi AC/TC của task. Kiểm giao tiếp producer/consumer, stale/reopen khi có lưu dữ liệu. V-09 phần export/history của T14 và hồi quy Preview đã có; reader acceptance toàn M7 ở CP08. V-00 cho code, B review đúng candidate. | A hoặc O tích hợp, B review. |
+| <a id="p07-cp08"></a>P07-CP08 — Nghiệm thu M7 | [P07-T15](#p07-t15) | M6 Đạt, [P07-CP01](#p07-cp01), [P07-CP02](#p07-cp02), [P07-CP03](#p07-cp03), [P07-CP04](#p07-cp04), [P07-CP05](#p07-cp05), [P07-CP06](#p07-cp06), [P07-CP07](#p07-cp07) | P07-T15: V-10, V-00 trong phạm vi AC/TC của task. Kiểm giao tiếp producer/consumer, stale/reopen khi có lưu dữ liệu.  Toàn §12–16, bài tự test và M7; V-00 cho code, B review đúng candidate. | A hoặc O tích hợp, B review. |
 
-Cột kiểm chứng liệt kê V theo từng task: chạy toàn bộ AC/TC bắt buộc của task đó và ca giao tiếp/hồi quy đã có trong candidate. Với V là một suite dùng chung, ghi tên/số ca thực chạy thuộc scope trong handoff; không yêu cầu ca của task tương lai để đóng CP sớm và không ghi các ca chưa có là Đạt. Các manual scope được tách rõ ở hàng liên quan; CP cuối chạy trọn phase. V-00 là bốn kiểm tra Rust trong AGENTS, áp dụng đúng nội dung checkpoint. Ca chưa có consumer phải ghi chưa áp dụng và kiểm lại tại checkpoint nhận consumer; không dùng điều này để bỏ AC bắt buộc của task đang đóng. A tích hợp tại root và ghi kết quả vào PLAN. Kết quả B của task không tự thay review bản ghép checkpoint hoặc cổng cuối phase.
+Cột kiểm chứng liệt kê V theo từng task: chạy toàn bộ AC/TC bắt buộc của task đó và ca giao tiếp/hồi quy đã có trong candidate. Với V là một suite dùng chung, ghi tên/số ca thực chạy thuộc scope trong handoff; không yêu cầu ca của task tương lai để đóng CP sớm và không ghi các ca chưa có là Đạt. Các manual scope được tách rõ ở hàng liên quan; CP cuối chạy trọn phase. V-00 là bốn kiểm tra Rust trong AGENTS, áp dụng đúng nội dung checkpoint. Ca chưa có consumer phải ghi chưa áp dụng và kiểm lại tại checkpoint nhận consumer; không dùng điều này để bỏ AC bắt buộc của task đang đóng. Vai trò điều phối (A hoặc O) tích hợp tại root và ghi kết quả vào PLAN. Kết quả B của task không tự thay review bản ghép checkpoint hoặc cổng cuối phase.
 
 ## 11. Thẻ task cho AI
 
@@ -193,11 +194,11 @@ Các đường dẫn dưới đây là vị trí mục tiêu từ thiết kế. 
 
 Ca thử chi tiết tại [mục 13.3](#p07-cases) theo mã P07-TC01.
 
-**Sáu trường giao việc**
+**Thông tin giao việc**
 
 | Trường | Nội dung cho P07-T01 |
 |---|---|
-| Đầu vào bắt buộc | [P06-T08](PHASE-06.md#p06-t08), [P06-T12](PHASE-06.md#p06-t12), [P02-T08](PHASE-02.md#p02-t08), [P04-T09](PHASE-04.md#p04-t09). Nhận coverage/scope, revision/Review sets và ngoại lệ còn hiệu lực M6. Ghim candidate/report B Đạt, commit checkpoint, contract và hash tài liệu. Dependency ngoài phase phải đã công bố theo §10 và quy tắc chung; không nhận thay đổi đang review. |
+| Đầu vào bắt buộc | [P06-T08](PHASE-06.md#p06-t08), [P06-T12](PHASE-06.md#p06-t12), [P02-T08](PHASE-02.md#p02-t08), [P04-T09](PHASE-04.md#p04-t09). Nhận coverage/scope, revision/Review sets và ngoại lệ còn hiệu lực M6. Điều kiện nhận đầu vào và đối chiếu candidate theo [quy tắc dependency chung](../../workflows/DEVELOPMENT.md#dispatch). |
 | Hợp đồng dùng chung | Readiness trả trạng thái cùng blockers/retained parts theo exact basis, issue list rỗng chưa đủ chứng minh coverage. Owner đầu ra là A-P07-T01. Quyết định còn mở theo §6 phải được chốt trước consumer. |
 | Phạm vi sở hữu | A-P07-T01 giữ Application export readiness; domain coverage/exception validity. Phần chung do M6 giữ quality/basis, T01 giữ readiness read model. |
 | Kiểm thử riêng | P07-AC01 / P07-TC01, gồm các ca chi tiết §13.3. V-01. Đối chiếu Report đúng item/reason; không chấp nhận issue list rỗng thay coverage. |
@@ -225,11 +226,11 @@ Ca thử chi tiết tại [mục 13.3](#p07-cases) theo mã P07-TC01.
 
 Ca thử chi tiết tại [mục 13.3](#p07-cases) theo mã P07-TC02.
 
-**Sáu trường giao việc**
+**Thông tin giao việc**
 
 | Trường | Nội dung cho P07-T02 |
 |---|---|
-| Đầu vào bắt buộc | [P02-T09](PHASE-02.md#p02-t09). Nhận inventory ảnh và source hash của M2, limits S-IMAGE/S-SEC. Ghim candidate/report B Đạt, commit checkpoint, contract và hash tài liệu. Dependency ngoài phase phải đã công bố theo §10 và quy tắc chung; không nhận thay đổi đang review. |
+| Đầu vào bắt buộc | [P02-T09](PHASE-02.md#p02-t09). Nhận inventory ảnh và source hash của M2, limits S-IMAGE/S-SEC. Điều kiện nhận đầu vào và đối chiếu candidate theo [quy tắc dependency chung](../../workflows/DEVELOPMENT.md#dispatch). |
 | Hợp đồng dùng chung | Match chính xác relative path/case/ext, sniff/decode theo caps, edit đúng tên mà hỏng tạo blocker. Owner đầu ra là A-P07-T02. Quyết định còn mở theo §6 phải được chốt trước consumer. |
 | Phạm vi sở hữu | A-P07-T02 giữ nt-export image matching/decoding/validation. Phần chung do P02-T05/T09 giữ inventory, T02 giữ image validation. |
 | Kiểm thử riêng | P07-AC02 / P07-TC02, gồm các ca chi tiết §13.3. V-02. Đối chiếu Selected hash/diagnostic đúng; không fallback source khi edit hợp lệ tên nhưng lỗi. |
@@ -257,11 +258,11 @@ Ca thử chi tiết tại [mục 13.3](#p07-cases) theo mã P07-TC02.
 
 Ca thử chi tiết tại [mục 13.3](#p07-cases) theo mã P07-TC03.
 
-**Sáu trường giao việc**
+**Thông tin giao việc**
 
 | Trường | Nội dung cho P07-T03 |
 |---|---|
-| Đầu vào bắt buộc | [P07-T02](#p07-t02), [P02-T02](PHASE-02.md#p02-t02). Nhận image decision và kho file bất biến M2. Ghim candidate/report B Đạt, commit checkpoint, contract và hash tài liệu. Dependency ngoài phase phải đã công bố theo §10 và quy tắc chung; không nhận thay đổi đang review. |
+| Đầu vào bắt buộc | [P07-T02](#p07-t02), [P02-T02](PHASE-02.md#p02-t02). Nhận image decision và kho file bất biến M2. Điều kiện nhận đầu vào và đối chiếu candidate theo [quy tắc dependency chung](../../workflows/DEVELOPMENT.md#dispatch). |
 | Hợp đồng dùng chung | Stable capture ghim chosen/source hashes, phát hiện file đổi giữa read và edit mới xuất hiện. Owner đầu ra là A-P07-T03. Quyết định còn mở theo §6 phải được chốt trước consumer. |
 | Phạm vi sở hữu | A-P07-T03 giữ nt-export capture; storage objects; application invalidation. Phần chung do P02-T02 giữ store, T02 giữ decoder policy, T03 giữ capture identity. |
 | Kiểm thử riêng | P07-AC03 / P07-TC03, gồm các ca chi tiết §13.3. V-02. Đối chiếu Hash/bytes nhất quán; old bundle vẫn đọc đúng assets đã pin. |
@@ -289,11 +290,11 @@ Ca thử chi tiết tại [mục 13.3](#p07-cases) theo mã P07-TC03.
 
 Ca thử chi tiết tại [mục 13.3](#p07-cases) theo mã P07-TC04.
 
-**Sáu trường giao việc**
+**Thông tin giao việc**
 
 | Trường | Nội dung cho P07-T04 |
 |---|---|
-| Đầu vào bắt buộc | [P07-T01](#p07-t01), [P07-T03](#p07-t03), [P03-T02](PHASE-03.md#p03-t02), [P06-T12](PHASE-06.md#p06-t12). Nhận readiness basis cùng pinned chosen/original assets. Ghim candidate/report B Đạt, commit checkpoint, contract và hash tài liệu. Dependency ngoài phase phải đã công bố theo §10 và quy tắc chung; không nhận thay đổi đang review. |
+| Đầu vào bắt buộc | [P07-T01](#p07-t01), [P07-T03](#p07-t03), [P03-T02](PHASE-03.md#p03-t02), [P06-T12](PHASE-06.md#p06-t12). Nhận readiness basis cùng pinned chosen/original assets. Điều kiện nhận đầu vào và đối chiếu candidate theo [quy tắc dependency chung](../../workflows/DEVELOPMENT.md#dispatch). |
 | Hợp đồng dùng chung | Manifest bất biến gồm snapshot/mapping/scope/revisions/Reviews/exceptions/rules/ruby/metadata/layout và assets. Owner đầu ra là A-P07-T04. Quyết định còn mở theo §6 phải được chốt trước consumer. |
 | Phạm vi sở hữu | A-P07-T04 giữ Domain bundle manifest; application prepare; storage manifest refs. Phần chung do T01/T03 giữ inputs, T04 giữ bundle identity. |
 | Kiểm thử riêng | P07-AC04 / P07-TC04, gồm các ca chi tiết §13.3. V-03. Đối chiếu Canonical hash ổn định theo contract; mỗi thay đổi liên quan làm invalidation đúng. |
@@ -321,11 +322,11 @@ Ca thử chi tiết tại [mục 13.3](#p07-cases) theo mã P07-TC04.
 
 Ca thử chi tiết tại [mục 13.3](#p07-cases) theo mã P07-TC05.
 
-**Sáu trường giao việc**
+**Thông tin giao việc**
 
 | Trường | Nội dung cho P07-T05 |
 |---|---|
-| Đầu vào bắt buộc | [P07-T04](#p07-t04). Nhận immutable manifest và asset IDs. Ghim candidate/report B Đạt, commit checkpoint, contract và hash tài liệu. Dependency ngoài phase phải đã công bố theo §10 và quy tắc chung; không nhận thay đổi đang review. |
+| Đầu vào bắt buộc | [P07-T04](#p07-t04). Nhận immutable manifest và asset IDs. Điều kiện nhận đầu vào và đối chiếu candidate theo [quy tắc dependency chung](../../workflows/DEVELOPMENT.md#dispatch). |
 | Hợp đồng dùng chung | Render model XHTML/CSS loại active/external refs theo policy, bảo toàn semantic markup và links hợp lệ. Owner đầu ra là A-P07-T05. Quyết định còn mở theo §6 phải được chốt trước consumer. |
 | Phạm vi sở hữu | A-P07-T05 giữ nt-export render/sanitize/resource mapping. Phần chung do T04 giữ bundle, T05 giữ sanitizer/render contract. |
 | Kiểm thử riêng | P07-AC05 / P07-TC05, gồm các ca chi tiết §13.3. V-04. Đối chiếu Rendered document/resource requests chỉ dùng allowed IDs; không mất nội dung hợp lệ. |
@@ -353,11 +354,11 @@ Ca thử chi tiết tại [mục 13.3](#p07-cases) theo mã P07-TC05.
 
 Ca thử chi tiết tại [mục 13.3](#p07-cases) theo mã P07-TC06.
 
-**Sáu trường giao việc**
+**Thông tin giao việc**
 
 | Trường | Nội dung cho P07-T06 |
 |---|---|
-| Đầu vào bắt buộc | [P07-T04](#p07-t04), [P07-T05](#p07-t05). Nhận render model, metadata/layout/ruby cùng bundle hash. Ghim candidate/report B Đạt, commit checkpoint, contract và hash tài liệu. Dependency ngoài phase phải đã công bố theo §10 và quy tắc chung; không nhận thay đổi đang review. |
+| Đầu vào bắt buộc | [P07-T04](#p07-t04), [P07-T05](#p07-t05). Nhận render model, metadata/layout/ruby cùng bundle hash. Điều kiện nhận đầu vào và đối chiếu candidate theo [quy tắc dependency chung](../../workflows/DEVELOPMENT.md#dispatch). |
 | Hợp đồng dùng chung | Package EPUB 3.3 giữ spine/Nav/NCX conversion, mimetype và tài nguyên đúng bản ghim. Owner đầu ra là A-P07-T06. Quyết định còn mở theo §6 phải được chốt trước consumer. |
 | Phạm vi sở hữu | A-P07-T06 giữ nt-export epub/zip/xml/layout. Phần chung do T04/T05 giữ inputs, T06 giữ packaging. |
 | Kiểm thử riêng | P07-AC06 / P07-TC06, gồm các ca chi tiết §13.3. V-05. Đối chiếu Readback XML/resource/content oracle, archive entry properties và navigation đúng. |
@@ -385,11 +386,11 @@ Ca thử chi tiết tại [mục 13.3](#p07-cases) theo mã P07-TC06.
 
 Ca thử chi tiết tại [mục 13.3](#p07-cases) theo mã P07-TC07.
 
-**Sáu trường giao việc**
+**Thông tin giao việc**
 
 | Trường | Nội dung cho P07-T07 |
 |---|---|
-| Đầu vào bắt buộc | [P07-T06](#p07-t06). Nhận temp file thật và expected bundle coverage/resources. Ghim candidate/report B Đạt, commit checkpoint, contract và hash tài liệu. Dependency ngoài phase phải đã công bố theo §10 và quy tắc chung; không nhận thay đổi đang review. |
+| Đầu vào bắt buộc | [P07-T06](#p07-t06). Nhận temp file thật và expected bundle coverage/resources. Điều kiện nhận đầu vào và đối chiếu candidate theo [quy tắc dependency chung](../../workflows/DEVELOPMENT.md#dispatch). |
 | Hợp đồng dùng chung | Readback/EPUBCheck 5.3.0 tạo proof theo temp hash/tool version, errors và warnings được phân loại. Owner đầu ra là A-P07-T07. Quyết định còn mở theo §6 phải được chốt trước consumer. |
 | Phạm vi sở hữu | A-P07-T07 giữ nt-export validator/EPUBCheck process wrapper. Phần chung do T06 giữ package, T07 giữ validator proof. |
 | Kiểm thử riêng | P07-AC07 / P07-TC07, gồm các ca chi tiết §13.3. V-05, V-06. Đối chiếu Có test với EPUBCheck thật cài sẵn; mock wrapper không thay bằng chứng validator thật. |
@@ -417,11 +418,11 @@ Ca thử chi tiết tại [mục 13.3](#p07-cases) theo mã P07-TC07.
 
 Ca thử chi tiết tại [mục 13.3](#p07-cases) theo mã P07-TC08.
 
-**Sáu trường giao việc**
+**Thông tin giao việc**
 
 | Trường | Nội dung cho P07-T08 |
 |---|---|
-| Đầu vào bắt buộc | [P07-T04](#p07-t04). Nhận bundle identity, volume và DB-15/ADR-008 đã chốt. Ghim candidate/report B Đạt, commit checkpoint, contract và hash tài liệu. Dependency ngoài phase phải đã công bố theo §10 và quy tắc chung; không nhận thay đổi đang review. |
+| Đầu vào bắt buộc | [P07-T04](#p07-t04). Nhận bundle identity, volume và DB-15/ADR-008 đã chốt. Điều kiện nhận đầu vào và đối chiếu candidate theo [quy tắc dependency chung](../../workflows/DEVELOPMENT.md#dispatch). |
 | Hợp đồng dùng chung | Reserve version/operation trong transaction, resume dùng cùng số, lệnh mới tăng sequence qua lỗi. Owner đầu ra là A-P07-T08. Quyết định còn mở theo §6 phải được chốt trước consumer. |
 | Phạm vi sở hữu | A-P07-T08 giữ Application export begin/resume; storage versions/operations. Phần chung do T04 giữ bundle, T08 giữ export ledger/schema. |
 | Kiểm thử riêng | P07-AC08 / P07-TC08, gồm các ca chi tiết §13.3. V-07. Đối chiếu Unique/version sequence và durable history đúng qua restart. |
@@ -449,11 +450,11 @@ Ca thử chi tiết tại [mục 13.3](#p07-cases) theo mã P07-TC08.
 
 Ca thử chi tiết tại [mục 13.3](#p07-cases) theo mã P07-TC09.
 
-**Sáu trường giao việc**
+**Thông tin giao việc**
 
 | Trường | Nội dung cho P07-T09 |
 |---|---|
-| Đầu vào bắt buộc | [P07-T07](#p07-t07), [P07-T08](#p07-t08). Nhận validated temp hash/proof và reserved operation/destination. Ghim candidate/report B Đạt, commit checkpoint, contract và hash tài liệu. Dependency ngoài phase phải đã công bố theo §10 và quy tắc chung; không nhận thay đổi đang review. |
+| Đầu vào bắt buộc | [P07-T07](#p07-t07), [P07-T08](#p07-t08). Nhận validated temp hash/proof và reserved operation/destination. Điều kiện nhận đầu vào và đối chiếu candidate theo [quy tắc dependency chung](../../workflows/DEVELOPMENT.md#dispatch). |
 | Hợp đồng dùng chung | Publish giữ file đích, lưu proof trước công bố, recovery đối chiếu file/operation/history. Owner đầu ra là A-P07-T09. Quyết định còn mở theo §6 phải được chốt trước consumer. |
 | Phạm vi sở hữu | A-P07-T09 giữ nt-export publisher; storage export reconcile. Phần chung do T07 giữ proof, T08 giữ ledger, T09 giữ publication protocol. |
 | Kiểm thử riêng | P07-AC09 / P07-TC09, gồm các ca chi tiết §13.3. V-07. Đối chiếu Hash/path/version/history cùng một operation; prior files byte-identical. |
@@ -481,11 +482,11 @@ Ca thử chi tiết tại [mục 13.3](#p07-cases) theo mã P07-TC09.
 
 Ca thử chi tiết tại [mục 13.3](#p07-cases) theo mã P07-TC10.
 
-**Sáu trường giao việc**
+**Thông tin giao việc**
 
 | Trường | Nội dung cho P07-T10 |
 |---|---|
-| Đầu vào bắt buộc | [P07-T04](#p07-t04), [P07-T05](#p07-t05). Nhận bundle/render và S-SEC session policy. Ghim candidate/report B Đạt, commit checkpoint, contract và hash tài liệu. Dependency ngoài phase phải đã công bố theo §10 và quy tắc chung; không nhận thay đổi đang review. |
+| Đầu vào bắt buộc | [P07-T04](#p07-t04), [P07-T05](#p07-t05). Nhận bundle/render và S-SEC session policy. Điều kiện nhận đầu vào và đối chiếu candidate theo [quy tắc dependency chung](../../workflows/DEVELOPMENT.md#dispatch). |
 | Hợp đồng dùng chung | Loopback session dùng one-time token handshake, kiểm Host/origin, thu hồi khi close/idle theo policy. Owner đầu ra là A-P07-T10. Quyết định còn mở theo §6 phải được chốt trước consumer. |
 | Phạm vi sở hữu | A-P07-T10 giữ nt-export preview server/auth/session. Phần chung do T04/T05 giữ resources, T10 giữ server/auth/lifetime. |
 | Kiểm thử riêng | P07-AC10 / P07-TC10, gồm các ca chi tiết §13.3. V-08. Đối chiếu Auth protocol và lifetime đúng; server không bind ra interface ngoài loopback. |
@@ -513,11 +514,11 @@ Ca thử chi tiết tại [mục 13.3](#p07-cases) theo mã P07-TC10.
 
 Ca thử chi tiết tại [mục 13.3](#p07-cases) theo mã P07-TC11.
 
-**Sáu trường giao việc**
+**Thông tin giao việc**
 
 | Trường | Nội dung cho P07-T11 |
 |---|---|
-| Đầu vào bắt buộc | [P07-T05](#p07-t05), [P07-T10](#p07-t10). Nhận sanitized content, authenticated asset API và pinned source/chosen images. Ghim candidate/report B Đạt, commit checkpoint, contract và hash tài liệu. Dependency ngoài phase phải đã công bố theo §10 và quy tắc chung; không nhận thay đổi đang review. |
+| Đầu vào bắt buộc | [P07-T05](#p07-t05), [P07-T10](#p07-t10). Nhận sanitized content, authenticated asset API và pinned source/chosen images. Điều kiện nhận đầu vào và đối chiếu candidate theo [quy tắc dependency chung](../../workflows/DEVELOPMENT.md#dispatch). |
 | Hợp đồng dùng chung | Viewer tách nội dung sách khỏi quyền phiên, asset ID theo allowlist, compare không đổi ảnh xuất. Owner đầu ra là A-P07-T11. Quyết định còn mở theo §6 phải được chốt trước consumer. |
 | Phạm vi sở hữu | A-P07-T11 giữ nt-export preview viewer/resource serving. Phần chung do T05 giữ render, T10 giữ auth, T11 giữ viewer/isolation. |
 | Kiểm thử riêng | P07-AC11 / P07-TC11, gồm các ca chi tiết §13.3. V-08. Đối chiếu Browser/resource traces không có quyền/file/network ngoài contract; compare không đổi ảnh chọn. |
@@ -545,11 +546,11 @@ Ca thử chi tiết tại [mục 13.3](#p07-cases) theo mã P07-TC11.
 
 Ca thử chi tiết tại [mục 13.3](#p07-cases) theo mã P07-TC12.
 
-**Sáu trường giao việc**
+**Thông tin giao việc**
 
 | Trường | Nội dung cho P07-T12 |
 |---|---|
-| Đầu vào bắt buộc | [P07-T02](#p07-t02), [P07-T03](#p07-t03), [P07-T11](#p07-t11). Nhận image read model cùng viewer để so source/edit. Ghim candidate/report B Đạt, commit checkpoint, contract và hash tài liệu. Dependency ngoài phase phải đã công bố theo §10 và quy tắc chung; không nhận thay đổi đang review. |
+| Đầu vào bắt buộc | [P07-T02](#p07-t02), [P07-T03](#p07-t03), [P07-T11](#p07-t11). Nhận image read model cùng viewer để so source/edit. Điều kiện nhận đầu vào và đối chiếu candidate theo [quy tắc dependency chung](../../workflows/DEVELOPMENT.md#dispatch). |
 | Hợp đồng dùng chung | UI-11 giữ occurrence/selection/hash, blocker chỉ đúng file, thao tác so ảnh đi qua viewer đã kiểm. Owner đầu ra là A-P07-T12. Quyết định còn mở theo §6 phải được chốt trước consumer. |
 | Phạm vi sở hữu | A-P07-T12 giữ nt-tui images subviews/actions. Phần chung do T02/T03 giữ image decision, T11 giữ viewer, người tích hợp giữ router. |
 | Kiểm thử riêng | P07-AC12 / P07-TC12, gồm các ca chi tiết §13.3. V-09. Đối chiếu UI read model khớp core image decision và selection còn đúng. |
@@ -577,11 +578,11 @@ Ca thử chi tiết tại [mục 13.3](#p07-cases) theo mã P07-TC12.
 
 Ca thử chi tiết tại [mục 13.3](#p07-cases) theo mã P07-TC13.
 
-**Sáu trường giao việc**
+**Thông tin giao việc**
 
 | Trường | Nội dung cho P07-T13 |
 |---|---|
-| Đầu vào bắt buộc | [P07-T01](#p07-t01), [P07-T04](#p07-t04), [P07-T10](#p07-t10), [P07-T11](#p07-t11). Nhận readiness, bundle, session và viewer controls. Ghim candidate/report B Đạt, commit checkpoint, contract và hash tài liệu. Dependency ngoài phase phải đã công bố theo §10 và quy tắc chung; không nhận thay đổi đang review. |
+| Đầu vào bắt buộc | [P07-T01](#p07-t01), [P07-T04](#p07-t04), [P07-T10](#p07-t10), [P07-T11](#p07-t11). Nhận readiness, bundle, session và viewer controls. Điều kiện nhận đầu vào và đối chiếu candidate theo [quy tắc dependency chung](../../workflows/DEVELOPMENT.md#dispatch). |
 | Hợp đồng dùng chung | UI-12 check/prepare/view/reload/close giữ exact bundle, stale được hiện và revalidate khi nạp lại. Owner đầu ra là A-P07-T13. Quyết định còn mở theo §6 phải được chốt trước consumer. |
 | Phạm vi sở hữu | A-P07-T13 giữ nt-tui prepare/preview; app check/preview commands. Phần chung do T01/T04 giữ basis, T10/T11 giữ phiên, T13 giữ readiness UI. |
 | Kiểm thử riêng | P07-AC13 / P07-TC13, gồm các ca chi tiết §13.3. V-09. Đối chiếu Command/result/session actions đúng; không có publication từ view. |
@@ -609,11 +610,11 @@ Ca thử chi tiết tại [mục 13.3](#p07-cases) theo mã P07-TC13.
 
 Ca thử chi tiết tại [mục 13.3](#p07-cases) theo mã P07-TC14.
 
-**Sáu trường giao việc**
+**Thông tin giao việc**
 
 | Trường | Nội dung cho P07-T14 |
 |---|---|
-| Đầu vào bắt buộc | [P07-T07](#p07-t07), [P07-T08](#p07-t08), [P07-T09](#p07-t09), [P07-T13](#p07-t13). Nhận proof/operation/history và readiness UI đã nối. Ghim candidate/report B Đạt, commit checkpoint, contract và hash tài liệu. Dependency ngoài phase phải đã công bố theo §10 và quy tắc chung; không nhận thay đổi đang review. |
+| Đầu vào bắt buộc | [P07-T07](#p07-t07), [P07-T08](#p07-t08), [P07-T09](#p07-t09), [P07-T13](#p07-t13). Nhận proof/operation/history và readiness UI đã nối. Điều kiện nhận đầu vào và đối chiếu candidate theo [quy tắc dependency chung](../../workflows/DEVELOPMENT.md#dispatch). |
 | Hợp đồng dùng chung | Export trực tiếp hoặc sau Preview qua cùng core, UI/JSON phản ánh validating/publishing/done/failed và đúng next action. Owner đầu ra là A-P07-T14. Quyết định còn mở theo §6 phải được chốt trước consumer. |
 | Phạm vi sở hữu | A-P07-T14 giữ nt-tui export/history; app export command. Phần chung do T08/T09 giữ nghiệp vụ, T13 giữ route, người tích hợp giữ CLI/composition. |
 | Kiểm thử riêng | P07-AC14 / P07-TC14, gồm các ca chi tiết §13.3. V-09. Đối chiếu JSON/exit/UI khớp operation state, prior versions không đổi. |
@@ -641,11 +642,11 @@ Ca thử chi tiết tại [mục 13.3](#p07-cases) theo mã P07-TC14.
 
 Ca thử chi tiết tại [mục 13.3](#p07-cases) theo mã P07-TC15.
 
-**Sáu trường giao việc**
+**Thông tin giao việc**
 
 | Trường | Nội dung cho P07-T15 |
 |---|---|
-| Đầu vào bắt buộc | [P07-T01](#p07-t01), [P07-T02](#p07-t02), [P07-T03](#p07-t03), [P07-T04](#p07-t04), [P07-T05](#p07-t05), [P07-T06](#p07-t06), [P07-T07](#p07-t07), [P07-T08](#p07-t08), [P07-T09](#p07-t09), [P07-T10](#p07-t10), [P07-T11](#p07-t11), [P07-T12](#p07-t12), [P07-T13](#p07-t13), [P07-T14](#p07-t14), M6 Đạt. Nhận candidate image/bundle/Preview/export, real validator và reader versions. Ghim candidate/report B Đạt, commit checkpoint, contract và hash tài liệu. Dependency ngoài phase phải đã công bố theo §10 và quy tắc chung; không nhận thay đổi đang review. |
+| Đầu vào bắt buộc | [P07-T01](#p07-t01), [P07-T02](#p07-t02), [P07-T03](#p07-t03), [P07-T04](#p07-t04), [P07-T05](#p07-t05), [P07-T06](#p07-t06), [P07-T07](#p07-t07), [P07-T08](#p07-t08), [P07-T09](#p07-t09), [P07-T10](#p07-t10), [P07-T11](#p07-t11), [P07-T12](#p07-t12), [P07-T13](#p07-t13), [P07-T14](#p07-t14), M6 Đạt. Nhận candidate image/bundle/Preview/export, real validator và reader versions. Điều kiện nhận đầu vào và đối chiếu candidate theo [quy tắc dependency chung](../../workflows/DEVELOPMENT.md#dispatch). |
 | Hợp đồng dùng chung | Hồ sơ M7 so manifest/content/hashes, security/recovery và mẫu mở thực trên Calibre/reader đích. Owner đầu ra là A-P07-T15. Quyết định còn mở theo §6 phải được chốt trước consumer. |
 | Phạm vi sở hữu | A-P07-T15 giữ App export integration/security tests, manual reader evidence. Phần chung do owners T01–T14 nhận lỗi module, A-T15 tích hợp. |
 | Kiểm thử riêng | P07-AC15 / P07-TC15, gồm các ca chi tiết §13.3. V-10, V-00. Đối chiếu Report ghi tool/reader/OS/version; chưa đọc reader nào thì không đánh dấu đạt trên reader đó. |
@@ -788,7 +789,7 @@ Mỗi ca dưới đây thuộc nhóm V của mã TC gốc. Dùng fixture EPUB t�
 
 ## 14. Rà soát chất lượng code
 
-Áp dụng [quy trình hai model](../../workflows/DEVELOPMENT.md): A thực hiện task, kiểm thử và tự review rồi bàn giao **Chờ review**; B đối chiếu yêu cầu, kiểm bản bàn giao và tự chạy kiểm chứng phù hợp trong phiên riêng. B ghi báo cáo độc lập, không sửa source/test chính thức hoặc trạng thái PLAN. A xử lý findings; B kiểm tra lại trên candidate mới. Quy tắc này áp dụng cả task tài liệu/ADR/thử nghiệm của phase.
+Áp dụng [quy trình điều phối và review](../../workflows/DEVELOPMENT.md) (mô hình A/B hoặc O/A/B): A thực hiện task, kiểm thử và tự kiểm rồi vai trò điều phối (A hoặc O) bàn giao **Chờ review**; B đối chiếu yêu cầu, kiểm bản bàn giao và tự chạy kiểm chứng phù hợp trong phiên riêng. B ghi báo cáo độc lập, không sửa source/test chính thức hoặc trạng thái PLAN. A hoặc O xử lý findings; B kiểm tra lại trên candidate mới. Quy tắc này áp dụng cả task tài liệu/ADR/thử nghiệm của phase.
 
 - Readiness có bao phủ phụ trợ/retained parts và exact current basis?
 - File ảnh/user output có bị convert/overwrite ngầm?
@@ -813,7 +814,7 @@ Rà thêm diff ngoài phạm vi, API công khai không có consumer, dependency 
 
 ## 16. Bàn giao và bằng chứng
 
-Mỗi checkpoint dùng một [handoff A](../../workflows/templates/HANDOFF.md) và một [review B](../../workflows/templates/REVIEW.md) theo revision trong `docs/roadmap/evidence/phase-07/`. Ghi kết quả từng task trong cùng hồ sơ. Giữ manifest, report và ID finding của các lượt trước. Hồ sơ cổng M7 ghi thêm exit gate và kết quả bắt buộc của milestone.
+Mỗi checkpoint dùng một [handoff tích hợp](../../workflows/templates/HANDOFF.md) và một [review B](../../workflows/templates/REVIEW.md) theo revision trong `docs/roadmap/evidence/phase-07/`. Ghi kết quả từng task trong cùng hồ sơ. Giữ manifest, report và ID finding của các lượt trước. Hồ sơ cổng M7 ghi thêm exit gate và kết quả bắt buộc của milestone.
 
 PLAN nội bộ ghi trạng thái thực, candidate, report A/B, finding và bước kế tiếp. Giữ các kiểm tra bắt buộc còn thiếu ở trạng thái chờ.
 
@@ -883,7 +884,7 @@ Lấy bản sao workspace mới cùng ảnh gốc trong gói mẫu. Dùng thư m
 
 ### 16.5. Bàn giao kết quả
 
-A ghi handoff, B ghi verdict riêng. Sau mỗi lượt, A cập nhật PLAN và liên kết tới receipt. Chỉ mở việc tiếp theo khi đủ đầu vào theo §10 và §11.
+Vai trò điều phối (A hoặc O) ghi handoff, cập nhật PLAN (kèm kết quả cleanup checkpoint theo [Git](../../workflows/GIT.md#checkpoint-cleanup)) và liên kết tới receipt; B ghi verdict riêng. Chỉ mở việc tiếp theo khi đủ đầu vào theo §10, §11 và [quy tắc dependency chung](../../workflows/DEVELOPMENT.md#dispatch).
 
 ### 16.6. Rà và bỏ Go dần
 

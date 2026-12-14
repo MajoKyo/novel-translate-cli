@@ -61,11 +61,14 @@ Note: This clarification workflow is expected to run (and be completed) BEFORE i
 
 Execution steps:
 
-1. Run `.specify/scripts/powershell/check-prerequisites.ps1 -Json -PathsOnly` from repo root **once** (combined `--json --paths-only` mode / `-Json -PathsOnly`). Parse minimal JSON payload fields:
+1. Run the prerequisite path resolver **once** from repository root (`SPECIFY_FEATURE_NO_PERSIST=1` for read-only inspection; `--paths-only` / `-PathsOnly` also skips writing `.specify/feature.json`):
+   - **Linux / macOS / POSIX:** `.specify/scripts/bash/check-prerequisites.sh --json --paths-only`
+   - **Windows / PowerShell:** `.specify/scripts/powershell/check-prerequisites.ps1 -Json -PathsOnly`
+   Parse minimal JSON payload fields:
    - `FEATURE_DIR`
    - `FEATURE_SPEC`
    - (Optionally capture `IMPL_PLAN`, `TASKS` for future chained flows.)
-   - If JSON parsing fails, abort and instruct user to re-run `$speckit-specify` or verify feature branch environment.
+   - If JSON parsing fails, abort and instruct user to verify `SPECIFY_FEATURE_DIRECTORY` or re-run `$speckit-specify`.
    - For single quotes in args like "I'm Groot", use escape syntax: e.g 'I'\''m Groot' (or double-quote if possible: "I'm Groot").
 
 2. **IF EXISTS**: Load `.specify/memory/constitution.md` for project principles and governance constraints.
@@ -131,9 +134,9 @@ Execution steps:
     - Each question must be answerable with EITHER:
        - A short multiple‑choice selection (2–5 distinct, mutually exclusive options), OR
        - A one-word / short‑phrase answer (explicitly constrain: "Answer in <=5 words").
-    - Only include questions whose answers materially impact architecture, data modeling, task decomposition, test design, UX behavior, operational readiness, or compliance validation.
+    - Only include questions whose answers materially impact product scope, architecture, data modeling, contract behavior, test design, UX behavior, or Owner-reserved decisions (`docs/workflows/DEVELOPMENT.md#escalation`).
     - Ensure category coverage balance: attempt to cover the highest impact unresolved categories first; avoid asking two low-impact questions when a single high-impact area (e.g., security posture) is unresolved.
-    - Exclude questions already answered, trivial stylistic preferences, or plan-level execution details (unless blocking correctness).
+    - Exclude questions already answered by approved specs/ADRs/task cards, trivial stylistic preferences, agent-owned implementation details (`docs/workflows/DEVELOPMENT.md#escalation`), or plan-level execution choices.
     - Favor clarifications that reduce downstream rework risk or prevent misaligned acceptance tests.
     - If more than 5 categories remain unresolved, select the top 5 by (Impact * Uncertainty) heuristic.
 

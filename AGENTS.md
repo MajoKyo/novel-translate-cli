@@ -1,43 +1,57 @@
 # Agent instructions
 
-Work at the repository root. Use one writer and multiple readers. Model A implements and normally coordinates. A different Model B reviews in a fresh session. Use the existing checkout for every new assignment.
+Work at the repository root under a single-writer, multiple-reader discipline. Support both the default **A/B** model (Model A implements and coordinates; Model B reviews independently) and the **O/A/B** model (Orchestrator O coordinates and manages state; delegated Model A implements in granted write turns; Model B reviews independently). Use the existing checkout and preserve the user's working, staged, untracked, and ignored changes. Explicit Owner scope limits (such as read-only analysis or inspection) take precedence over default publishing workflows.
 
 ## Start here
 
-- Read the current row of the private `PLAN.md`, the [documentation map](docs/README.md) and the relevant task, dependencies, specifications, design and ADRs. Get missing internal inputs before relying on them. Preserve the user's working, staged, untracked and ignored changes.
-- Within the approved objective and plan, select the next eligible task, implement, review, fix, verify, publish, clean up and update PLAN. Continue until the assigned scope ends or no eligible work can proceed.
-- Follow [development and review](docs/workflows/DEVELOPMENT.md) for root ownership, regression protection, independent findings and decisions reserved for the Owner. A may change previously merged implementations within scope. Preserve approved behavior, contracts, data compatibility and architecture.
-- Use [Spec Kit](docs/workflows/SPEC_KIT.md) for every Phase 03–09 assignment, open Phase 02 work and requested fixes during or after acceptance. Use one private feature directory per task or registered group and revision. Adopt at the next editable handoff for a frozen candidate.
-- Use [the roadmap](docs/roadmap/ROADMAP.md), [dependency graph](docs/roadmap/PARALLEL_TASKS.json) and the phase's acceptance criteria, tests and exit gates. Separate approved requirements, effective technical decisions, proposals and assumptions. Existing code, prototypes, draft SQL and sample APIs are evidence of possibilities only.
-- Keep the change focused. Add libraries, APIs or abstractions with a concrete consumer. Preserve workspace compatibility and migration history. Keep `Cargo.lock` tracked.
+- Read the current row of the private `PLAN.md`, the [documentation map](docs/README.md), and the relevant task, dependencies, specifications, design, and ADRs. Verify missing internal inputs before relying on them.
+- Classify the task and follow [development and review](docs/workflows/DEVELOPMENT.md) for [workflow tiers](docs/workflows/DEVELOPMENT.md#workflow-tiers), [dependency dispatch](docs/workflows/DEVELOPMENT.md#dispatch), [root ownership](docs/workflows/DEVELOPMENT.md#ownership), [regression protection](docs/workflows/DEVELOPMENT.md#regression), and [Owner-reserved decisions](docs/workflows/DEVELOPMENT.md#escalation).
+- Use [Spec Kit](docs/workflows/SPEC_KIT.md) according to its three tiers (`None`, `Compact`, `Full`) inside private feature directories, invoking `.specify/scripts/bash/` on Linux/POSIX or `.specify/scripts/powershell/` on Windows (`SPECIFY_FEATURE_NO_PERSIST=1` for read-only inspection).
+- Use [the roadmap](docs/roadmap/ROADMAP.md), [dependency graph](docs/roadmap/PARALLEL_TASKS.json), and phase acceptance criteria and exit gates. Keep approved requirements, effective ADRs, proposals, and historical evidence separate.
+
+## Architecture and engineering rules
+
+| Component | Responsibility |
+|---|---|
+| `nt-domain` | Pure business entities, value objects, and domain rules |
+| `nt-application` | Use cases, business orchestration, and application contracts |
+| `nt-storage` | SQLite, immutable object persistence, transactions, and migrations |
+| `nt-epub` | EPUB reading, parsing, inventory, and source mapping |
+| `nt-tui` | UI state, rendering, interaction, and terminal lifecycle |
+| `apps/novel-translate` | CLI, bootstrap, composition root, and wiring |
+
+- Check dependencies against Cargo workspace manifests, effective ADRs, and [architecture boundaries](apps/novel-translate/tests/architecture_boundaries.rs). Add dependencies or abstractions only for a concrete consumer, verify dependency direction and compatibility, update boundary tests when an approved boundary changes, keep `Cargo.lock` tracked, and preserve migration history.
+- Do not change shared contracts solely for local convenience; trace all callers, consumers, and persisted data, grouping compatible consumer updates in one checkpoint or separating a PR when unblocking multiple tasks.
+- Never silently ignore critical errors; handle errors only at the layer with sufficient context and authority, never convert implementation or contract failures into success, distinguish recoverable failures from consistency-breaking errors, and redact sensitive data in diagnostics.
+- Name types, functions, modules, and tests by purpose, responsibility, and domain difference rather than temporary work suffixes (`EditorV2`, `NewTranslationService`, `FinalParser`, `CP03Handler`, `RevisedStorageManager`); prefer semantic names (`TranslationEditor`, `TranslationService`, `EpubParser`, `RevisionHandler`, `WorkspaceStorage`) while preserving behavioral version identifiers (`migrate_v5_to_v6`, `SchemaVersion`, `ProtocolVersion`). Keep cohesive logic together, split only on clear responsibility boundaries, and place tests near components or in matching integration suites.
+- Keep one authoritative home per fact, maintain permanent docs around current behavior, architecture, and limits without work diaries or altering historical evidence, write new Markdown prose paragraphs on one physical line, and use [documentation-editorial](.agents/skills/documentation-editorial/SKILL.md) when editing documentation.
 
 ## Independent review
 
-The Owner chooses the models for A and B and any reasoning settings. B uses a different model from A in a fresh session. A can call the reviewer selected by the Owner for this assignment, including re-review. If no reviewer has been selected or the selected model is unavailable, keep `Chờ review` until the Owner assigns a reviewer. Record the requested and observed identities when available.
+Roadmap checkpoints, milestone gates, and [high-risk changes](docs/workflows/DEVELOPMENT.md#high-risk) require an independent Model B review. Prefer the Model B and reasoning configuration specified by the Owner; when unspecified, A or O selects a suitable available reviewer and records requested and observed identities when available. Model B must run in a fresh session and use a different model from every A that implemented in the candidate; B may use the same model family as Orchestrator O only in a fresh session when that model did not implement code or tests in the candidate. Self-checks by O never count as B review. If no valid B is available, keep `Chờ review` and continue eligible independent work.
 
-After testing the integrated checkpoint, A freezes it and hands exclusive use of the root to B for one independent review covering every included task. A stops writing. B checks requirements, identity and results independently, writes a separate verdict and returns control. Only B can close findings. Completion requires all mandatory checks and a valid independent `Đạt` on the relevant candidate, including integrated and human checks at their gates.
+Freeze one integrated candidate and [handoff](docs/workflows/templates/HANDOFF.md) per checkpoint or reviewable PR, then grant exclusive root access to B until verdict (`Đạt`, `Cần sửa`, or `Chưa đủ bằng chứng`). Resolve `P0–P2` findings before acceptance; `P3` items are optional. Only B can close or reopen findings independently. Reuse valid checks and verdicts when candidate, inputs, and scope remain unchanged.
 
 ## Required checks
 
-Run focused checks during implementation as needed for diagnosis. At the checkpoint, run the required tests for all included tasks and their integration on the exact candidate before handing it to B. For documentation, verify links, anchors, meaning, consumers, ignore rules and publication scope. Report only checks actually performed. Keep automated tests deterministic and offline. Use synthetic data and avoid paid providers in CI.
+Run focused checks during implementation for diagnosis. Before freezing a checkpoint or reviewable PR, run all required checks for included tasks and integration on the exact candidate. Keep automated tests deterministic, offline, and free of paid providers in CI. Use the [test strategy](docs/workflows/TEST_STRATEGY.md) and phase matrices for integration, platform, and manual evidence, recording actual cases, assertions, failures, and omissions.
 
-From the root, before a Rust PR, verify the exact proposed contents with all four commands.
+From the root before a Rust PR, verify the exact proposed contents with all four Rust commands, and verify documentation, skills, roadmap, and ignore rules with the workflow quality check (`py -3` on Windows):
 
 ```text
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 cargo test --workspace --all-features --locked
 cargo build --workspace --release --locked
+python3 -m scripts.quality
 ```
 
-Use the [test strategy](docs/workflows/TEST_STRATEGY.md) and the task matrix for additional integration, platform and manual checks. Record actual cases, assertions, failures and omissions.
+<a id="git-workflow"></a>
 
 ## Git workflow
 
-Follow [Git, publication and cleanup](docs/workflows/GIT.md). Base Rust work on `rewrite/rust`. Use a descriptive `feature/` branch per open PR. Publish eligible checkpoints promptly. A, as the sole Git operator, may merge each eligible reviewed PR into `rewrite/rust` under branch protection. Verify the resulting merge before admitting downstream consumers and automatically cleaning checkpoint outputs.
+Follow [Git, publication, and cleanup](docs/workflows/GIT.md): base Rust work on `rewrite/rust`, use purpose-prefixed branches (`feat/`, `fix/`, `refactor/`, `docs/`, `test/`, `ci/`, preserving open `feature/` branches), write Conventional Commits in English, and inspect the staged diff before committing. Routine B-exempt work may auto-publish up to a draft PR (never auto-merged); B-reviewed checkpoints and authorized PRs follow [integration and merge rules](docs/workflows/GIT.md#test-conflicts).
 
-Keep `PLAN.md`, `PLAN.history.md`, `.docs/`, `docs/roadmap/evidence/`, secrets, EPUBs, workspaces, machine state and generated output private. Publish only authorized files after inspecting the staged diff. Local tooling has its own distribution scope.
+Keep `PLAN.md`, `PLAN.history.md`, `.docs/`, `docs/roadmap/evidence/`, secrets, EPUBs, workspaces, machine state, and generated build outputs private. Complete mandatory per-checkpoint build and scratch cleanup ([checkpoint cleanup](docs/workflows/GIT.md#checkpoint-cleanup)) using read-only `python3 -m scripts.quality storage` inventory before verifying and deleting eligible outputs.
 
-The top-level README, including text, examples, commands, images and banner assets, requires the Owner's approval of the exact change. Present the proposed text and asset changes before editing. Reuse existing approval for identical content and synchronization. Preserve approved bytes when synchronizing. Continue other eligible work.
-
-Leave `main`, the default branch, user data and official releases under their existing authorization. Track the outstanding [GO-FINAL gate](docs/roadmap/ROADMAP.md#go-retirement-plan) separately from M9.
+The top-level `README.md` (including text, examples, commands, images, and banner assets) requires exact Owner approval before editing; reuse prior approval for identical synchronized bytes while continuing other eligible work. Leave `main`, the default branch, user data, official releases, approved goals, core contracts, major UX, budgets, and milestone human acceptance under Owner authority, and track the [GO-FINAL gate](docs/roadmap/ROADMAP.md#go-retirement-plan) separately from M9.

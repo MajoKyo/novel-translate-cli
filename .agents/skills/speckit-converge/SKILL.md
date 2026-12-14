@@ -74,8 +74,7 @@ of the code relative to the feature's artifacts — no git, no branch comparison
 
 ## Operating Constraints
 
-**APPEND-ONLY, NEVER REWRITE**: The command's **only** write is appending a new
-`## Phase N: Convergence` section to `tasks.md`. It MUST NOT:
+**APPEND-ONLY, NEVER REWRITE, AND RESPECT CANDIDATE FREEZE**: Only append `## Phase N: Convergence` to `tasks.md` **before candidate freeze** or **inside a new revision directory (`rXX+1`)** (`docs/workflows/SPEC_KIT.md#use`). Never modify a frozen candidate's `tasks.md` while Model B review is active. The command's **only** write is appending a new `## Phase N: Convergence` section to `tasks.md`. It MUST NOT:
 
 - modify `spec.md` or `plan.md` in any way;
 - rewrite, renumber, reorder, or delete any existing task (including tasks from a prior
@@ -95,7 +94,12 @@ skip constitution checks gracefully rather than failing.
 
 ### 1. Initialize Convergence Context
 
-Run `.specify/scripts/powershell/check-prerequisites.ps1 -Json -RequireSpec -RequireTasks -IncludeTasks` once from repo root and parse JSON for FEATURE_DIR and AVAILABLE_DOCS. Derive absolute paths:
+Confirm whether the target feature revision is editable (not frozen for Model B review); if frozen, require a new revision directory before writing. During read-only assessment, keep `SPECIFY_FEATURE_NO_PERSIST=1` when running prerequisite checks from repo root and parse JSON for `FEATURE_DIR` and `AVAILABLE_DOCS`:
+
+- **Linux / macOS / POSIX:** `SPECIFY_FEATURE_NO_PERSIST=1 .specify/scripts/bash/check-prerequisites.sh --json --require-spec --require-tasks --include-tasks`
+- **Windows / PowerShell:** `$env:SPECIFY_FEATURE_NO_PERSIST='1'; .specify/scripts/powershell/check-prerequisites.ps1 -Json -RequireSpec -RequireTasks -IncludeTasks`
+
+Derive absolute paths:
 
 - SPEC = FEATURE_DIR/spec.md
 - PLAN = FEATURE_DIR/plan.md
