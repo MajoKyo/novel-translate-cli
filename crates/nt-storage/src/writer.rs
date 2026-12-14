@@ -55,6 +55,12 @@ enum WriterMessage {
         rendered_object: Option<ObjectReference>,
         reply: SyncSender<Result<RevisionCommitOutcome, RevisionCommitError>>,
     },
+    CommitRevisionBatch {
+        requests: Vec<RevisionWriteRequest>,
+        fingerprint: [u8; 32],
+        rendered_object: Option<ObjectReference>,
+        reply: SyncSender<Result<GenerationCommitResult, RevisionCommitError>>,
+    },
     CommitStateTransition {
         request: StateTransitionWriteRequest,
         fingerprint: [u8; 32],
@@ -244,6 +250,70 @@ impl SqliteGenerationWriter {
                 &request_box,
                 rendered_object,
             ),
+        }
+    }
+
+    pub(crate) fn commit_revision_batch_with_fingerprint(
+        &self,
+        items: Vec<(RevisionWriteRequest, String)>,
+        fingerprint: [u8; 32],
+    ) -> Result<GenerationCommitResult, RevisionCommitError> {
+        if items.is_empty() {
+            return Err(RevisionCommitError::StorageFailure);
+        }
+        let root = self
+            .inner
+            .database_path
+            .parent()
+            .ok_or(RevisionCommitError::StorageFailure)?;
+        let store = FileObjectStore::new(root)?;
+
+        let mut requests = Vec::with_capacity(items.len());
+        let mut rendered_object = None;
+        for (idx, (request, body_utf8)) in items.into_iter().enumerate() {
+            if request.unit_key.scope.series_id != self.inner.series_id {
+                return Err(RevisionCommitError::VolumeScopeMismatch);
+            }
+            request.validate()?;
+            verify_utf8_body_object(&body_utf8, request.body_object)?;
+            let mut body_cursor = body_utf8.as_bytes();
+            let stored_body = store.put(&mut body_cursor)?;
+            if stored_body != request.body_object {
+                return Err(RevisionCommitError::BodyObjectMismatch);
+            }
+            if let Some(outbox) = &request.outbox {
+                crate::revision_writer::verify_rendered_markdown_digest(outbox)?;
+                rendered_object = Some(stage_rendered_markdown(&store, outbox)?);
+            }
+            if idx + 1 != requests.capacity() && request.outbox.is_some() {
+                return Err(RevisionCommitError::StorageFailure);
+            }
+            requests.push(request);
+        }
+
+        let operation_id = requests[0].operation_id.clone();
+        let (reply_sender, reply_receiver) = mpsc::sync_channel(1);
+        let message = WriterMessage::CommitRevisionBatch {
+            requests,
+            fingerprint,
+            rendered_object,
+            reply: reply_sender,
+        };
+        match self.inner.sender.try_send(message) {
+            Ok(()) => {}
+            Err(TrySendError::Full(_)) => {
+                return Err(RevisionCommitError::Commit(GenerationCommitError::Busy));
+            }
+            Err(TrySendError::Disconnected(_)) => {
+                return Err(RevisionCommitError::Commit(
+                    GenerationCommitError::WorkerUnavailable,
+                ));
+            }
+        }
+        match reply_receiver.recv() {
+            Ok(result) => result,
+            Err(_) => Self::reconcile_unknown(&self.inner, &operation_id, fingerprint)
+                .map_err(RevisionCommitError::from),
         }
     }
 
@@ -493,6 +563,22 @@ fn writer_loop(
                     store,
                     series_id,
                     *request,
+                    fingerprint,
+                    rendered_object,
+                );
+                let _ = reply.send(result);
+            }
+            WriterMessage::CommitRevisionBatch {
+                requests,
+                fingerprint,
+                rendered_object,
+                reply,
+            } => {
+                let result = crate::revision_writer::commit_revision_batch_request(
+                    connection,
+                    store,
+                    series_id,
+                    requests,
                     fingerprint,
                     rendered_object,
                 );

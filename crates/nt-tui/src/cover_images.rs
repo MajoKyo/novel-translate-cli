@@ -688,9 +688,12 @@ pub(crate) fn aspect_fit_max_output(
     let px_w = u32::from(viewport.width())
         .saturating_mul(u32::from(cell_pixel_size.width()))
         .clamp(1, MAX_OUTPUT_EDGE);
-    let px_h = u32::from(viewport.height())
+    let raw_h = u32::from(viewport.height())
         .saturating_mul(u32::from(cell_pixel_size.height()))
         .clamp(1, MAX_OUTPUT_EDGE);
+    // Sixel encodes vertical 6-pixel bands; round height down to a multiple of 6
+    // so the final band never overflows into the row below `viewport.bottom()`.
+    let px_h = if raw_h >= 6 { (raw_h / 6) * 6 } else { raw_h };
     CoverDimensions::new(px_w, px_h)
 }
 
@@ -1293,7 +1296,7 @@ impl WelcomeArtwork {
     ) -> bool {
         let (Some(viewport), Some(cell_pixel_size)) = (viewport, cell_pixel_size) else {
             let changed = self.frame.is_some() || self.key.is_some();
-            self.clear();
+            self.pause_display();
             return changed;
         };
         let Some(key) = welcome_request_key(viewport, cell_pixel_size, matte_rgb, self.next_serial)
@@ -1313,10 +1316,15 @@ impl WelcomeArtwork {
             return self.poll();
         }
 
-        self.clear_frame();
+        self.park_active_frame_in_cache();
         self.status = Some("Đang chuẩn bị ảnh chào mừng…");
         self.key = Some(key.clone());
         self.next_serial = self.next_serial.saturating_add(1).max(1);
+        if let Some(hit) = self.cache.take_matching(&key) {
+            self.frame = Some(hit);
+            self.status = None;
+            return true;
+        }
         if self.worker.is_none() {
             match worker::CoverWorker::spawn(WelcomeArtworkProvider) {
                 Ok(worker) => self.worker = Some(worker),
@@ -1373,6 +1381,21 @@ impl WelcomeArtwork {
         self.status
     }
 
+    fn pause_display(&mut self) {
+        if let Some(worker) = &self.worker {
+            worker.cancel_all();
+        }
+        self.park_active_frame_in_cache();
+        self.key = None;
+        self.status = None;
+    }
+
+    fn park_active_frame_in_cache(&mut self) {
+        if let Some(frame) = self.frame.take() {
+            self.cache.park_display(frame, &mut self.ledger);
+        }
+    }
+
     pub(crate) fn clear(&mut self) {
         if let Some(worker) = &self.worker {
             worker.cancel_all();
@@ -1388,6 +1411,13 @@ impl WelcomeArtwork {
             let _ = self.ledger.release_cache(frame.cache_weight);
             drop(frame);
         }
+    }
+}
+
+#[cfg(any(windows, test))]
+impl Drop for WelcomeArtwork {
+    fn drop(&mut self) {
+        self.clear();
     }
 }
 
@@ -1497,6 +1527,21 @@ mod welcome_artwork_tests {
         );
         assert!(artwork.sync(None, None, (20, 19, 33)));
         assert!(artwork.active_sixel(viewport).is_none());
+        // Overlay hide preserves cache in ledger for instant reopen, while clear() returns to 0.
+        assert!(artwork.ledger.cache_capacity > 0);
+        assert!(artwork.sync(Some(viewport), Some(pixels), (20, 19, 33)));
+        assert!(artwork.active_sixel(viewport).is_some());
+        artwork.clear();
         assert_eq!(artwork.ledger.cache_capacity, 0);
+    }
+
+    #[test]
+    fn tui_aud_03_aspect_fit_rounds_pixel_height_to_multiple_of_6() {
+        let vp = ViewportRect::new(0, 0, 20, 11).unwrap();
+        let cell = CellPixelSize::new(10, 20).unwrap();
+        let fitted = super::aspect_fit_max_output(vp, cell);
+        assert_eq!(fitted.height % 6, 0);
+        assert!(fitted.width <= 200);
+        assert!(fitted.height <= 220);
     }
 }

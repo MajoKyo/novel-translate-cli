@@ -131,19 +131,19 @@ impl Screen {
 
     pub(crate) const fn phase(self) -> Option<&'static str> {
         match self {
-            Self::JapaneseVietnameseEditor
-            | Self::SkillsAndContext
-            | Self::Glossary
-            | Self::CharacterArchive => Some("Phase 03"),
             Self::Reviewer => Some("Phase 04"),
             Self::Tasks => Some("Phase 05"),
-            Self::StoryContext => Some("Phase 06"),
+            Self::SkillsAndContext
+            | Self::Glossary
+            | Self::CharacterArchive
+            | Self::StoryContext => Some("Phase 06"),
             Self::Export => Some("Phase 07"),
             Self::Welcome
             | Self::WorkspaceForm
             | Self::Overview
             | Self::VolumesAndChapters
             | Self::ImportEpub
+            | Self::JapaneseVietnameseEditor
             | Self::ImagesAndExport
             | Self::SettingsReportsAndHelp
             | Self::Diagnostics

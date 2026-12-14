@@ -241,6 +241,7 @@ impl Browser {
                 self.sidebar_full,
                 self.chapters_expanded(),
                 self.image_size,
+                self.place.cover_focus && self.controls_focused,
             )
             .is_some();
             if let Some(hero) = &hero_layout.hero {
@@ -1409,6 +1410,7 @@ impl BrowserFrame {
                     sidebar_full,
                     self.chapters_expanded,
                     self.image_size,
+                    self.cover_focus && controls_focused,
                 )
                 .is_some();
             if !sixel_drawing && !cover_inner.is_empty() {
@@ -2148,6 +2150,7 @@ fn shell_hero_layout_with_switcher(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn shell_cover_viewport_with(
     main_area: Rect,
     ready: bool,
@@ -2156,6 +2159,7 @@ pub(crate) fn shell_cover_viewport_with(
     sidebar_full: bool,
     chapters_expanded: bool,
     image_size: ImageSizePreset,
+    cover_focused: bool,
 ) -> Option<crate::cover_images::ViewportRect> {
     if !ready
         || !matches!(mode, Mode::Tree | Mode::Entry(_))
@@ -2175,12 +2179,17 @@ pub(crate) fn shell_cover_viewport_with(
         image_size,
     );
     let hero = layout.hero?;
-    crate::cover_images::ViewportRect::new(
-        hero.cover_box.x,
-        hero.cover_box.y,
-        hero.cover_box.width,
-        hero.cover_box.height,
-    )
+    let box_rect = if cover_focused {
+        Rect::new(
+            hero.cover_box.x.saturating_add(1),
+            hero.cover_box.y.saturating_add(1),
+            hero.cover_box.width.saturating_sub(2),
+            hero.cover_box.height.saturating_sub(2),
+        )
+    } else {
+        hero.cover_box
+    };
+    crate::cover_images::ViewportRect::new(box_rect.x, box_rect.y, box_rect.width, box_rect.height)
 }
 
 fn shell_hero_button_rects(

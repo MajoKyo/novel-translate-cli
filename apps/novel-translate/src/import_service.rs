@@ -32,6 +32,12 @@ pub(crate) struct ImportService {
     reader: novel_translate::book_reading::BookReader,
 }
 
+impl ImportService {
+    pub(crate) fn book_reader(&self) -> &novel_translate::book_reading::BookReader {
+        &self.reader
+    }
+}
+
 impl nt_tui::image_actions::ImageCommands for ImportService {
     fn execute(
         &self,

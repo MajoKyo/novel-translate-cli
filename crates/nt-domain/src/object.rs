@@ -13,6 +13,10 @@ impl ObjectHash {
         Self(bytes)
     }
 
+    pub fn hash_bytes(bytes: &[u8]) -> Self {
+        Self(crate::sha256::sha256(bytes))
+    }
+
     pub const fn as_bytes(&self) -> &[u8; HASH_BYTES] {
         &self.0
     }

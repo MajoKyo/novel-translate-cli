@@ -170,7 +170,7 @@ pub(crate) const SHORTCUT_ENTRIES: [ShortcutEntry; 17] = [
         context: "Editor",
         description: "Vào chế độ sửa / Lưu revision bản dịch mới",
         description_ascii: "Vao che do sua / Luu revision ban dich moi",
-        status: ShortcutStatus::Planned("Phase 03"),
+        status: ShortcutStatus::Ready,
     },
     ShortcutEntry {
         keys: "Ctrl+C",
@@ -235,12 +235,14 @@ pub(crate) const fn help_summary(screen: Screen) -> &'static str {
         Screen::ImportEpub => "Chọn EPUB nguồn để xem cấu trúc và nhập vào workspace.",
         Screen::Tasks => "Task Manager đang phát triển ở Phase 05.",
         Screen::JapaneseVietnameseEditor => {
-            "Editor đang phát triển ở Phase 03; chưa có bản dịch giả."
+            "Editor Nhật–Việt: e/Enter sửa nhiều dòng, Ctrl+S lưu revision, h xem lịch sử, y đồng bộ Markdown."
         }
         Screen::Reviewer => "Reviewer đang phát triển ở Phase 04; chưa có kết quả giả.",
-        Screen::SkillsAndContext => "Skills đang phát triển ở Phase 03.",
-        Screen::Glossary => "Glossary đang phát triển ở Phase 03.",
-        Screen::CharacterArchive => "Character Archive đang phát triển ở Phase 03.",
+        Screen::SkillsAndContext => "Skills UI đang phát triển ở Phase 06.",
+        Screen::Glossary => {
+            "Glossary UI đang phát triển ở Phase 06 (dùng CLI `terms` từ Phase 03)."
+        }
+        Screen::CharacterArchive => "Character Archive UI đang phát triển ở Phase 06.",
         Screen::StoryContext => "Story Context đang phát triển ở Phase 06.",
         Screen::ImagesAndExport => {
             "Ảnh nguồn Phase 02 được xem trong Thư viện; nhánh images/edit/ đang phát triển ở Phase 07."

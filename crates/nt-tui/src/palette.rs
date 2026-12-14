@@ -81,7 +81,7 @@ pub(crate) const PALETTE_COMMANDS: [PaletteCommand; 32] = [
     PaletteCommand {
         id: PaletteCommandId::OpenEditor,
         category: "Dịch thuật",
-        label: "Mở Editor Nhật-Việt (Phase 03)",
+        label: "Mở Editor Nhật-Việt",
         key_hint: "2",
         requires_workspace: true,
     },
@@ -95,21 +95,21 @@ pub(crate) const PALETTE_COMMANDS: [PaletteCommand; 32] = [
     PaletteCommand {
         id: PaletteCommandId::OpenSkills,
         category: "Ngữ cảnh",
-        label: "Quản lý Skills (Phase 03)",
+        label: "Quản lý Skills (Phase 06)",
         key_hint: "3",
         requires_workspace: true,
     },
     PaletteCommand {
         id: PaletteCommandId::OpenGlossary,
         category: "Ngữ cảnh",
-        label: "Bảng Thuật ngữ (Phase 03)",
+        label: "Bảng Thuật ngữ (Phase 06)",
         key_hint: "",
         requires_workspace: true,
     },
     PaletteCommand {
         id: PaletteCommandId::OpenCharacters,
         category: "Ngữ cảnh",
-        label: "Hồ sơ Nhân vật (Phase 03)",
+        label: "Hồ sơ Nhân vật (Phase 06)",
         key_hint: "",
         requires_workspace: true,
     },

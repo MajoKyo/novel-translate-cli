@@ -13,13 +13,16 @@ pub(crate) const fn info(screen: Screen) -> Option<ComingSoonInfo> {
         None => return None,
     };
     let summary = match screen {
-        Screen::JapaneseVietnameseEditor => {
-            "Không có bản dịch giả. Tính năng này sẽ có khi tới Phase 03."
-        }
         Screen::Reviewer => "Không có kết quả review giả. Tính năng này sẽ có khi tới Phase 04.",
-        Screen::SkillsAndContext => "Quản lý Skills sẽ được triển khai trong Phase 03.",
-        Screen::Glossary => "Glossary sẽ được triển khai trong Phase 03.",
-        Screen::CharacterArchive => "Character Archive sẽ được triển khai trong Phase 03.",
+        Screen::SkillsAndContext => {
+            "Quản lý Skills UI sẽ hoàn thiện ở Phase 06 (core & CLI terms có từ Phase 03)."
+        }
+        Screen::Glossary => {
+            "Glossary UI sẽ hoàn thiện ở Phase 06 (core & CLI terms có từ Phase 03)."
+        }
+        Screen::CharacterArchive => {
+            "Character Archive UI sẽ hoàn thiện ở Phase 06 (core & CLI terms có từ Phase 03)."
+        }
         Screen::StoryContext => "Story Context sẽ được triển khai trong Phase 06.",
         Screen::Tasks => "Task Manager sẽ được triển khai trong Phase 05.",
         Screen::Export => "Export sẽ được triển khai trong Phase 07.",
@@ -28,6 +31,7 @@ pub(crate) const fn info(screen: Screen) -> Option<ComingSoonInfo> {
         | Screen::Overview
         | Screen::VolumesAndChapters
         | Screen::ImportEpub
+        | Screen::JapaneseVietnameseEditor
         | Screen::ImagesAndExport
         | Screen::SettingsReportsAndHelp
         | Screen::Diagnostics
@@ -48,7 +52,6 @@ mod tests {
     #[test]
     fn tc24_all_future_phase_routes_have_an_explicit_phase_and_no_mock_data() {
         let future = [
-            Screen::JapaneseVietnameseEditor,
             Screen::Reviewer,
             Screen::SkillsAndContext,
             Screen::Glossary,
@@ -65,6 +68,7 @@ mod tests {
             assert!(!view.summary.contains("%"));
         }
         assert!(info(Screen::Overview).is_none());
+        assert!(info(Screen::JapaneseVietnameseEditor).is_none());
         assert!(info(Screen::Welcome).is_none());
         assert!(info(Screen::ImportEpub).is_none());
     }

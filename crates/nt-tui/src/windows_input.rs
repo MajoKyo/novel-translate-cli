@@ -736,9 +736,20 @@ pub(crate) fn toggle_terminal_fullscreen() -> bool {
         {
             return false;
         }
-        const VK_F11: usize = 0x7a;
-        PostMessageW(info.focus, 0x0100, VK_F11, 0x0057_0001) != 0
-            && PostMessageW(info.focus, 0x0101, VK_F11, 0xc057_0001u32 as i32 as isize) != 0
+        const VK_RETURN: usize = 0x0d;
+        // Post Alt+Enter (WM_SYSKEYDOWN/WM_SYSKEYUP with Alt context bit) so Windows Terminal
+        // toggles fullscreen without colliding with the application's F11 Focus Mode shortcut.
+        if class == "CASCADIA_HOSTING_WINDOW_CLASS" {
+            PostMessageW(info.focus, 0x0104, VK_RETURN, 0x201c_0001) != 0
+                && PostMessageW(
+                    info.focus,
+                    0x0105,
+                    VK_RETURN,
+                    0xe01c_0001u32 as i32 as isize,
+                ) != 0
+        } else {
+            false
+        }
     }
 }
 

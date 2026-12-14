@@ -207,6 +207,191 @@ pub(crate) fn fingerprint_state_transition(
     hasher.finalize().into()
 }
 
+pub(crate) fn commit_revision_batch_request(
+    connection: &mut Connection,
+    store: &impl ImmutableObjectStore,
+    series_id: &SeriesId,
+    requests: Vec<RevisionWriteRequest>,
+    fingerprint: [u8; 32],
+    rendered_object: Option<ObjectReference>,
+) -> Result<GenerationCommitResult, RevisionCommitError> {
+    if requests.is_empty() {
+        return Err(RevisionCommitError::StorageFailure);
+    }
+    let operation_id = requests[0].operation_id.clone();
+    let expected_parent_generation = requests[0].expected_parent_generation.clone();
+    let result_generation = requests[0].result_generation.clone();
+    let mut seen_units = BTreeSet::new();
+    for (idx, req) in requests.iter().enumerate() {
+        if &req.unit_key.scope.series_id != series_id
+            || req.operation_id != operation_id
+            || req.expected_parent_generation != expected_parent_generation
+            || req.result_generation != result_generation
+        {
+            return Err(RevisionCommitError::VolumeScopeMismatch);
+        }
+        if idx + 1 != requests.len() && req.outbox.is_some() {
+            return Err(RevisionCommitError::StorageFailure);
+        }
+        if !seen_units.insert(req.unit_id) {
+            return Err(RevisionCommitError::UnitNotFound);
+        }
+        req.validate()?;
+    }
+
+    if let Some(outcome) =
+        lookup_batch_operation(connection, series_id, &operation_id, fingerprint)?
+    {
+        return Ok(outcome);
+    }
+
+    let mut refs_to_verify = Vec::with_capacity(requests.len() + 1);
+    for req in &requests {
+        refs_to_verify.push(req.body_object);
+        refs_to_verify.extend(req.attached_objects.iter().copied());
+    }
+    if let Some(rendered) = rendered_object {
+        refs_to_verify.push(rendered);
+    }
+    verify_objects(store, &refs_to_verify).map_err(RevisionCommitError::from)?;
+
+    let transaction = connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|err| RevisionCommitError::Commit(map_commit_sqlite_error(err)))?;
+
+    if let Some(outcome) =
+        lookup_batch_operation(&transaction, series_id, &operation_id, fingerprint)?
+    {
+        drop(transaction);
+        return Ok(outcome);
+    }
+
+    let current: String = transaction
+        .query_row(
+            "SELECT generation_id FROM current_generation WHERE singleton = 1 AND series_id = ?1",
+            [series_id.as_str()],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|err| RevisionCommitError::Commit(map_commit_sqlite_error(err)))?
+        .ok_or(RevisionCommitError::Commit(
+            GenerationCommitError::CorruptWorkspace,
+        ))?;
+    if current != expected_parent_generation.as_str() {
+        return Err(RevisionCommitError::Commit(
+            GenerationCommitError::StaleGeneration,
+        ));
+    }
+
+    let _active_import_pins =
+        crate::import::pin_active_for_generic(&transaction, store, series_id)?;
+
+    for req in &requests {
+        verify_imported_volume_scope(&transaction, series_id, req)?;
+        verify_unit_and_parent_revision(&transaction, series_id, req)?;
+    }
+
+    let committed_at = now_utc_ms()?;
+    insert_generation_and_objects(
+        &transaction,
+        series_id,
+        &expected_parent_generation,
+        &result_generation,
+        &operation_id,
+        fingerprint,
+        &refs_to_verify,
+        committed_at,
+    )?;
+
+    for (idx, req) in requests.iter().enumerate() {
+        let ordinal = i64::try_from(idx).map_err(|_| RevisionCommitError::StorageFailure)?;
+        ensure_translation_unit_rows(&transaction, series_id, req, committed_at)?;
+        insert_revision_and_state_rows_with_ordinal(
+            &transaction,
+            series_id,
+            req,
+            committed_at,
+            ordinal,
+        )?;
+        if idx + 1 == requests.len()
+            && let (Some(outbox), Some(rendered_ref)) = (&req.outbox, rendered_object)
+        {
+            insert_projection_and_outbox(
+                &transaction,
+                series_id,
+                req,
+                outbox,
+                rendered_ref,
+                committed_at,
+            )?;
+        }
+    }
+
+    advance_current_generation(
+        &transaction,
+        series_id,
+        &expected_parent_generation,
+        &result_generation,
+    )?;
+
+    #[cfg(target_os = "linux")]
+    _active_import_pins
+        .require_sources_current(&transaction, &[])
+        .map_err(|error| match error {
+            nt_application::volume_import::ImportWriteError::Generation(err) => {
+                RevisionCommitError::Commit(err)
+            }
+            _ => RevisionCommitError::Commit(GenerationCommitError::CorruptWorkspace),
+        })?;
+
+    match transaction.commit() {
+        Ok(()) => Ok(GenerationCommitResult {
+            generation_id: result_generation,
+            replayed: false,
+        }),
+        Err(_) => lookup_batch_operation(connection, series_id, &operation_id, fingerprint)
+            .map_err(|err| match err {
+                RevisionCommitError::Commit(GenerationCommitError::OperationConflict)
+                | RevisionCommitError::Commit(GenerationCommitError::CorruptWorkspace) => err,
+                _ => RevisionCommitError::Commit(GenerationCommitError::CommitOutcomeUnknown),
+            })?
+            .ok_or(RevisionCommitError::Commit(
+                GenerationCommitError::CommitOutcomeUnknown,
+            )),
+    }
+}
+
+fn lookup_batch_operation(
+    connection: &Connection,
+    series_id: &SeriesId,
+    operation_id: &OperationId,
+    expected_fingerprint: [u8; 32],
+) -> Result<Option<GenerationCommitResult>, RevisionCommitError> {
+    let op_row = connection
+        .query_row(
+            "SELECT request_fingerprint, result_generation_id \
+             FROM generation_operations WHERE series_id = ?1 AND operation_id = ?2",
+            (series_id.as_str(), operation_id.as_str()),
+            |row| Ok((row.get::<_, Vec<u8>>(0)?, row.get::<_, String>(1)?)),
+        )
+        .optional()
+        .map_err(|err| RevisionCommitError::Commit(map_commit_sqlite_error(err)))?;
+    let Some((recorded_fingerprint, recorded_gen)) = op_row else {
+        return Ok(None);
+    };
+    if recorded_fingerprint.as_slice() != expected_fingerprint {
+        return Err(RevisionCommitError::Commit(
+            GenerationCommitError::OperationConflict,
+        ));
+    }
+    let generation_id = GenerationId::parse(recorded_gen)
+        .map_err(|_| RevisionCommitError::Commit(GenerationCommitError::CorruptWorkspace))?;
+    Ok(Some(GenerationCommitResult {
+        generation_id,
+        replayed: true,
+    }))
+}
+
 pub(crate) fn commit_revision_request(
     connection: &mut Connection,
     store: &impl ImmutableObjectStore,
@@ -1159,6 +1344,16 @@ fn insert_revision_and_state_rows(
     request: &RevisionWriteRequest,
     committed_at: i64,
 ) -> Result<(), RevisionCommitError> {
+    insert_revision_and_state_rows_with_ordinal(transaction, series_id, request, committed_at, 0)
+}
+
+fn insert_revision_and_state_rows_with_ordinal(
+    transaction: &Transaction<'_>,
+    series_id: &SeriesId,
+    request: &RevisionWriteRequest,
+    committed_at: i64,
+    event_ordinal: i64,
+) -> Result<(), RevisionCommitError> {
     let scope = &request.unit_key.scope;
     let unit_id_hex = request.unit_id.to_hex();
     let byte_len = i64::try_from(request.body_object.byte_len)
@@ -1263,10 +1458,11 @@ fn insert_revision_and_state_rows(
             "INSERT INTO p03_state_events( \
                  series_id, operation_id, event_ordinal, volume_id, unit_id, revision_id, \
                  generation_id, axis, from_state, to_state, detail, created_at_utc_ms \
-             ) VALUES (?1, ?2, 0, ?3, ?4, ?5, ?6, 'revision', ?7, 'pending_review', ?8, ?9)",
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'revision', ?8, 'pending_review', ?9, ?10)",
             (
                 series_id.as_str(),
                 request.operation_id.as_str(),
+                event_ordinal,
                 scope.volume_id.as_str(),
                 &unit_id_hex,
                 request.revision_id.as_str(),

@@ -550,7 +550,7 @@ impl EventLayer for WorkspaceForm {
         let Event::Key(key) = *event else {
             return active;
         };
-        if key.kind != KeyEventKind::Press
+        if !matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat)
             || !(key.modifiers == KeyModifiers::NONE || key.modifiers == KeyModifiers::SHIFT)
         {
             return active;
@@ -628,6 +628,15 @@ impl WorkspaceFormSnapshot {
     pub(crate) fn workspace_label(&self) -> Option<&str> {
         let path = self.current_workspace_path.as_deref()?;
         if let Some((_, label)) = self.history.iter().find(|(p, _)| p == path) {
+            return Some(label);
+        }
+        if let Ok(abs_cur) = std::path::absolute(path)
+            && let Some((_, label)) = self.history.iter().find(|(p, _)| {
+                std::path::absolute(p)
+                    .ok()
+                    .is_some_and(|abs_p| abs_p == abs_cur)
+            })
+        {
             return Some(label);
         }
         path.file_name()?.to_str()

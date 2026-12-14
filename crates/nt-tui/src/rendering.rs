@@ -7,8 +7,9 @@ pub(crate) use hybrid::render_hybrid_with_main;
 pub(crate) use hybrid::{
     KeybarAction, SidebarAction, WelcomeHit, WorkspaceHeaderAction, coming_soon_back_hit,
     companion_toggle_hit, keybar_hit, overview_import_hit, render_hybrid,
-    render_hybrid_with_main_and_reports, render_hybrid_with_reports, shell_areas, sidebar_hit,
-    topbar_hit, welcome_hit, workspace_form_hit, workspace_header_hit,
+    render_hybrid_with_main_and_reports, render_hybrid_with_reports,
+    render_hybrid_with_reports_and_color_mode, shell_areas, sidebar_hit, topbar_hit, welcome_hit,
+    workspace_form_hit, workspace_header_hit,
 };
 pub(crate) use v04_panels::{
     HelpHit, PaletteHit, ReportContext, ReportsHit, SettingsHit, SidebarCatalog,

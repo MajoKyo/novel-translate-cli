@@ -69,7 +69,21 @@ impl WorkspaceForm {
             }
         }
     }
+    #[allow(dead_code)] // Retained for unit tests calling the full 11-row form coordinate space directly.
     pub(crate) fn field_click(&mut self, row: u16, col: u16, mode: SymbolMode) -> bool {
+        self.field_click_in_bounds(row, col, mode, true)
+    }
+
+    pub(crate) fn field_click_in_bounds(
+        &mut self,
+        row: u16,
+        col: u16,
+        mode: SymbolMode,
+        full_field_layout: bool,
+    ) -> bool {
+        if !full_field_layout {
+            return self.click_with_symbols(row, col, mode);
+        }
         let op = match self.status {
             FormStatus::Editing(op) | FormStatus::Failed { operation: op, .. } => op,
             _ => return self.click_with_symbols(row, col, mode),
@@ -164,7 +178,10 @@ impl WorkspaceFormSnapshot {
         let focus = if no_color {
             base.add_modifier(Modifier::REVERSED)
         } else {
-            accent.bg(t.selection_bg)
+            Style::default()
+                .fg(t.color(t.selection_fg, no_color))
+                .bg(t.color(t.selection_bg, no_color))
+                .add_modifier(Modifier::BOLD)
         };
         let field = base
             .bg(t.color(t.bg, no_color))
@@ -188,11 +205,16 @@ impl WorkspaceFormSnapshot {
         );
         line(1, 0, 44, "Đường dẫn thư mục", base);
         let input = |s: &str, placeholder: &str, c: FormControl, width: u16| {
-            let value = if s.is_empty() { placeholder } else { s };
             if self.control == c {
-                format!("{}_", tail(value, width - 1))
+                if s.is_empty() {
+                    String::from("_")
+                } else {
+                    format!("{}_", tail(s, width.saturating_sub(1)))
+                }
+            } else if s.is_empty() {
+                tail(placeholder, width)
             } else {
-                tail(value, width)
+                tail(s, width)
             }
         };
         line(

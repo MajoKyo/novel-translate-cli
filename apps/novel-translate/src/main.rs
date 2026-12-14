@@ -1,6 +1,7 @@
 mod bootstrap;
 mod cli;
 mod diagnostics;
+mod editor_service;
 mod epub_dialog;
 mod import_commands;
 mod import_service;
@@ -40,5 +41,12 @@ fn launch_tui(
     workspace: Arc<dyn nt_tui::WorkspaceCommands>,
 ) -> Result<(), TuiError> {
     let volumes = Arc::new(import_service::ImportService::default());
-    nt_tui::run_shell_with_images_and_diagnostics(workspace, volumes.clone(), volumes, diagnostics)
+    let editor = Arc::new(editor_service::EditorService::new(Arc::clone(&volumes)));
+    nt_tui::run_shell_with_editor_and_diagnostics(
+        workspace,
+        volumes.clone(),
+        volumes,
+        editor,
+        diagnostics,
+    )
 }

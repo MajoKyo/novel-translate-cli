@@ -176,9 +176,54 @@ fn execute_single_job(
                 detail: Some(notice),
             });
         }
-    }
-
-    if let Err(err) =
+        if let Err(err) = before_write(job) {
+            let notice = format!("{MARKDOWN_OUTBOX_DEFERRED_NOTICE}: {err}");
+            let updated = writer.record_outbox_result(
+                job.job_id.clone(),
+                OutboxJobStatus::PendingIoRetry,
+                Some(notice.clone()),
+            )?;
+            return Ok(OutboxFlushOutcome {
+                job_id: updated.job_id,
+                projection_id: updated.projection_id,
+                status: updated.status,
+                detail: Some(notice),
+            });
+        }
+        match replace_file_preserving_external(&target_path, existing_sha, &rendered_bytes) {
+            Ok(CheckedReplaceOutcome::Replaced) => {}
+            Ok(CheckedReplaceOutcome::ExternalEditPreserved) => {
+                let notice =
+                    "tệp Markdown trên đĩa đã đổi ngoài ứng dụng; giữ nguyên bytes hiện tại"
+                        .to_owned();
+                let updated = writer.record_outbox_result(
+                    job.job_id.clone(),
+                    OutboxJobStatus::DeferredConflict,
+                    Some(notice.clone()),
+                )?;
+                return Ok(OutboxFlushOutcome {
+                    job_id: updated.job_id,
+                    projection_id: updated.projection_id,
+                    status: updated.status,
+                    detail: Some(notice),
+                });
+            }
+            Err(err) => {
+                let notice = format!("{MARKDOWN_OUTBOX_DEFERRED_NOTICE}: {err}");
+                let updated = writer.record_outbox_result(
+                    job.job_id.clone(),
+                    OutboxJobStatus::PendingIoRetry,
+                    Some(notice.clone()),
+                )?;
+                return Ok(OutboxFlushOutcome {
+                    job_id: updated.job_id,
+                    projection_id: updated.projection_id,
+                    status: updated.status,
+                    detail: Some(notice),
+                });
+            }
+        }
+    } else if let Err(err) =
         before_write(job).and_then(|()| write_file_atomic(&target_path, &rendered_bytes))
     {
         let notice = format!("{MARKDOWN_OUTBOX_DEFERRED_NOTICE}: {err}");
@@ -331,7 +376,7 @@ fn same_workspace_target_path(left: &str, right: &str) -> bool {
     }
 }
 
-fn resolve_safe_target_path(root: &Path, relative: &str) -> Result<PathBuf, String> {
+pub(crate) fn resolve_safe_target_path(root: &Path, relative: &str) -> Result<PathBuf, String> {
     nt_domain::revision::validate_relative_workspace_path(relative)
         .map_err(|_| "unsafe target relative path".to_owned())?;
     let mut current = root.to_path_buf();
@@ -367,7 +412,126 @@ fn read_existing_file_sha256(path: &Path) -> std::io::Result<Option<[u8; 32]>> {
     Ok(Some(sha256_bytes(&bytes)))
 }
 
-fn write_file_atomic(target: &Path, bytes: &[u8]) -> std::io::Result<()> {
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum CheckedReplaceOutcome {
+    Replaced,
+    ExternalEditPreserved,
+}
+
+/// Replaces `target` with `bytes` while preserving any external edit written concurrently after
+/// `expected_prev_sha256`. Uses Win32 `ReplaceFileW` backup on Windows or hardlink backup elsewhere.
+pub(crate) fn replace_file_preserving_external(
+    target: &Path,
+    expected_prev_sha256: [u8; 32],
+    bytes: &[u8],
+) -> std::io::Result<CheckedReplaceOutcome> {
+    let parent = target.parent().ok_or_else(|| {
+        std::io::Error::new(std::io::ErrorKind::InvalidInput, "target lacks parent")
+    })?;
+    let file_name = target.file_name().and_then(|s| s.to_str()).ok_or_else(|| {
+        std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid file name")
+    })?;
+    let nonce_temp = NEXT_TEMP_NONCE.fetch_add(1, Ordering::Relaxed);
+    let nonce_bak = NEXT_TEMP_NONCE.fetch_add(1, Ordering::Relaxed);
+    let temp_path = parent.join(format!(
+        ".{file_name}.tmp-{}-{nonce_temp}",
+        std::process::id()
+    ));
+    let backup_path = parent.join(format!(
+        ".{file_name}.bak-{}-{nonce_bak}",
+        std::process::id()
+    ));
+
+    let mut temp = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temp_path)?;
+    if let Err(err) = temp.write_all(bytes).and_then(|()| temp.sync_all()) {
+        drop(temp);
+        let _ = fs::remove_file(&temp_path);
+        return Err(err);
+    }
+    drop(temp);
+
+    #[cfg(windows)]
+    {
+        if let Err(err) = win32_replace_file(target, &temp_path, Some(&backup_path)) {
+            let _ = fs::remove_file(&temp_path);
+            let _ = fs::remove_file(&backup_path);
+            return Err(err);
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        if let Err(err) =
+            fs::hard_link(target, &backup_path).and_then(|()| fs::rename(&temp_path, target))
+        {
+            let _ = fs::remove_file(&temp_path);
+            let _ = fs::remove_file(&backup_path);
+            return Err(err);
+        }
+    }
+
+    let actual_replaced_sha = match fs::read(&backup_path) {
+        Ok(old_bytes) => sha256_bytes(&old_bytes),
+        Err(err) => {
+            let _ = fs::remove_file(&backup_path);
+            return Err(err);
+        }
+    };
+    if actual_replaced_sha == expected_prev_sha256 {
+        let _ = fs::remove_file(&backup_path);
+        return Ok(CheckedReplaceOutcome::Replaced);
+    }
+
+    // External modification occurred between preview/check and atomic replacement: restore it cleanly.
+    #[cfg(windows)]
+    let restore_res = win32_replace_file(target, &backup_path, None);
+    #[cfg(not(windows))]
+    let restore_res = fs::rename(&backup_path, target);
+    restore_res?;
+    Ok(CheckedReplaceOutcome::ExternalEditPreserved)
+}
+
+#[cfg(windows)]
+fn win32_replace_file(
+    replaced: &Path,
+    replacement: &Path,
+    backup: Option<&Path>,
+) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{REPLACEFILE_IGNORE_MERGE_ERRORS, ReplaceFileW};
+
+    let to_wide = |path: &Path| -> Vec<u16> {
+        path.as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect()
+    };
+    let replaced_w = to_wide(replaced);
+    let replacement_w = to_wide(replacement);
+    let backup_w = backup.map(to_wide);
+    let backup_ptr = backup_w.as_ref().map_or(std::ptr::null(), Vec::as_ptr);
+
+    // SAFETY: NUL-terminated UTF-16 buffers outlive the synchronous Win32 ReplaceFileW call.
+    let ok = unsafe {
+        ReplaceFileW(
+            replaced_w.as_ptr(),
+            replacement_w.as_ptr(),
+            backup_ptr,
+            REPLACEFILE_IGNORE_MERGE_ERRORS,
+            std::ptr::null(),
+            std::ptr::null(),
+        )
+    };
+    if ok == 0 {
+        Err(std::io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
+}
+
+pub(crate) fn write_file_atomic(target: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let parent = target.parent().ok_or_else(|| {
         std::io::Error::new(std::io::ErrorKind::InvalidInput, "target lacks parent")
     })?;
@@ -397,8 +561,41 @@ fn write_file_atomic(target: &Path, bytes: &[u8]) -> std::io::Result<()> {
     write_res
 }
 
-fn sha256_bytes(bytes: &[u8]) -> [u8; 32] {
+pub(crate) fn sha256_bytes(bytes: &[u8]) -> [u8; 32] {
     let mut hasher = Sha256::new();
     hasher.update(bytes);
     hasher.finalize().into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn checked_replace_preserves_external_edit_and_replaces_matching_file() {
+        let dir =
+            std::env::temp_dir().join(format!("nt-storage-outbox-replace-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("ch-01.md");
+
+        fs::write(&target, b"original-v1").unwrap();
+        let expected_sha = sha256_bytes(b"original-v1");
+
+        // External write races before checked replace: backup hash mismatch restores external edit!
+        fs::write(&target, b"external-race-bytes").unwrap();
+        let race_outcome =
+            replace_file_preserving_external(&target, expected_sha, b"new-outbox-v2").unwrap();
+        assert_eq!(race_outcome, CheckedReplaceOutcome::ExternalEditPreserved);
+        assert_eq!(fs::read(&target).unwrap(), b"external-race-bytes");
+
+        // When hash matches current disk bytes, replacement succeeds atomically with zero stray files.
+        let matching_sha = sha256_bytes(b"external-race-bytes");
+        let ok_outcome =
+            replace_file_preserving_external(&target, matching_sha, b"new-outbox-v2").unwrap();
+        assert_eq!(ok_outcome, CheckedReplaceOutcome::Replaced);
+        assert_eq!(fs::read(&target).unwrap(), b"new-outbox-v2");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

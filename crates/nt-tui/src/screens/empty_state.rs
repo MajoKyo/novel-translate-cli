@@ -32,24 +32,24 @@ pub(crate) const fn empty_state(screen: Screen) -> EmptyState {
             body: "Task Manager chưa được triển khai.",
         },
         Screen::JapaneseVietnameseEditor => EmptyState {
-            heading: "Đang phát triển · Phase 03",
-            body: "Editor chưa được triển khai; không có bản dịch giả.",
+            heading: "Editor Nhật–Việt",
+            body: "Mở tập đã nhập để đọc nguồn Nhật, lịch sử revision hoặc soạn bản dịch Tiếng Việt.",
         },
         Screen::Reviewer => EmptyState {
             heading: "Đang phát triển · Phase 04",
             body: "Reviewer chưa được triển khai; không có kết quả review giả.",
         },
         Screen::SkillsAndContext => EmptyState {
-            heading: "Đang phát triển · Phase 03",
-            body: "Skills chưa được triển khai.",
+            heading: "Đang phát triển · Phase 06",
+            body: "Giao diện Skills chưa được triển khai (hệ thống Skills lõi có từ Phase 03).",
         },
         Screen::Glossary => EmptyState {
-            heading: "Đang phát triển · Phase 03",
-            body: "Glossary chưa được triển khai.",
+            heading: "Đang phát triển · Phase 06",
+            body: "Giao diện Thuật ngữ chưa được triển khai (CLI `terms` khả dụng từ Phase 03).",
         },
         Screen::CharacterArchive => EmptyState {
-            heading: "Đang phát triển · Phase 03",
-            body: "Character Archive chưa được triển khai.",
+            heading: "Đang phát triển · Phase 06",
+            body: "Giao diện Nhân vật chưa được triển khai (CLI `terms` khả dụng từ Phase 03).",
         },
         Screen::StoryContext => EmptyState {
             heading: "Đang phát triển · Phase 06",

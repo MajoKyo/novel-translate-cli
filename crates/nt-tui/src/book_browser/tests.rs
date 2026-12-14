@@ -1313,3 +1313,34 @@ fn tc22e_blank_disabled_and_too_small_browser_clicks_do_nothing() {
     assert!(model.frame(too_small).hit(too_small, 10, 10).is_none());
     assert!(!model.scroll_wheel(too_small, 10, 10, true));
 }
+
+#[test]
+fn tui_aud_03_hero_cover_viewport_insets_only_when_focused() {
+    let main_area = Rect::new(0, 0, 96, 30);
+    let unfocused = render::shell_cover_viewport_with(
+        main_area,
+        true,
+        Mode::Tree,
+        1,
+        true,
+        false,
+        crate::theme::ImageSizePreset::Medium,
+        false,
+    )
+    .expect("unfocused viewport");
+    let focused = render::shell_cover_viewport_with(
+        main_area,
+        true,
+        Mode::Tree,
+        1,
+        true,
+        false,
+        crate::theme::ImageSizePreset::Medium,
+        true,
+    )
+    .expect("focused viewport");
+    assert_eq!(focused.x(), unfocused.x() + 1);
+    assert_eq!(focused.y(), unfocused.y() + 1);
+    assert_eq!(focused.width(), unfocused.width() - 2);
+    assert_eq!(focused.height(), unfocused.height() - 2);
+}
