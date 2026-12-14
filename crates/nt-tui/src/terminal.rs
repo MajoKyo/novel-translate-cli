@@ -33,11 +33,6 @@ pub(crate) use frame::{SixelOverlay, SixelOverlayMeta};
 const INPUT_POLL_INTERVAL: Duration = Duration::from_millis(100);
 
 trait TerminalDriver {
-    fn toggle_fullscreen(&mut self) -> bool {
-        false
-    }
-    fn request_size(&mut self, _width: u16, _height: u16) {}
-    fn clear_viewport_override(&mut self) {}
     #[cfg(windows)]
     fn query_cover_capability(&mut self) -> io::Result<bool> {
         Ok(false)
@@ -350,15 +345,6 @@ fn run_shell_loop_with_editor<D: TerminalDriver>(
         let mut companion_event_generation = state.companion().generation();
         let mut companion_deadline: Option<std::time::Instant> = None;
         loop {
-            if std::mem::take(&mut state.fullscreen_requested) {
-                state.fullscreen_hint = !driver.toggle_fullscreen();
-                redraw_needed = true;
-            }
-            if let Some((w, h)) = state.resize_request.take() {
-                state.fullscreen_hint = false;
-                driver.request_size(w, h);
-                redraw_needed = true;
-            }
             if let Some(path) = workspace_form.forget.take() {
                 preferences.recent_workspaces.retain(|p| *p != path);
                 preferences.display_names.remove(&path);
@@ -499,6 +485,7 @@ fn run_shell_loop_with_editor<D: TerminalDriver>(
             imports.set_shell_context(true, sidebar_full);
             imports.set_controls_focused(controls_focused);
             let overlay_blocking = state.help_open() || state.overlays().top().is_some();
+            let sixel_blocked = overlay_blocking || !state.terminal_size_supported();
             #[cfg(windows)]
             if imports.should_probe_sixel() {
                 match driver.query_cover_capability() {
@@ -518,17 +505,14 @@ fn run_shell_loop_with_editor<D: TerminalDriver>(
             });
             let cover_changed = imports.sync_cover_in_shell(
                 shell.main,
-                overlay_blocking,
+                sixel_blocked,
                 sidebar_full,
                 std::time::Instant::now(),
             );
             #[cfg(windows)]
             let welcome_art_changed = {
                 let cell = imports.cover_controller_mut().cell_pixel_size();
-                let target = if screen == crate::navigation::Screen::Welcome
-                    && !overlay_blocking
-                    && state.terminal_size_supported()
-                {
+                let target = if screen == crate::navigation::Screen::Welcome && !sixel_blocked {
                     let art = crate::screens::welcome_artwork_area_with(
                         shell.main,
                         state.image_size(),
@@ -575,13 +559,13 @@ fn run_shell_loop_with_editor<D: TerminalDriver>(
                 let welcome_cell = imports.cover_controller_mut().cell_pixel_size();
                 let sixel_overlay =
                     if should_draw_cover_overlay(terminal_focused, browser_frame.is_some()) {
-                        imports.active_sixel_in_shell(shell.main, overlay_blocking, sidebar_full)
+                        imports.active_sixel_in_shell(shell.main, sixel_blocked, sidebar_full)
                     } else {
                         None
                     };
                 #[cfg(windows)]
                 let sixel_overlay = sixel_overlay.or_else(|| {
-                    if screen == crate::navigation::Screen::Welcome && !overlay_blocking {
+                    if screen == crate::navigation::Screen::Welcome && !sixel_blocked {
                         let art = crate::screens::welcome_artwork_area_with(
                             shell.main,
                             state.image_size(),
@@ -654,8 +638,6 @@ fn run_shell_loop_with_editor<D: TerminalDriver>(
                 return Ok(());
             }
             if matches!(event, Event::Resize(..)) {
-                driver.clear_viewport_override();
-                state.fullscreen_hint = false;
                 redraw_needed = true;
             }
             let area = driver.terminal_area().map_err(|_| TuiErrorKind::Render)?;
@@ -937,12 +919,6 @@ fn run_shell_loop_with_editor<D: TerminalDriver>(
                             mouse.row,
                         ) {
                             match action {
-                                crate::rendering::WorkspaceHeaderAction::TerminalSize => {
-                                    state.open_command_palette();
-                                    for c in "Terminal".chars() {
-                                        state.push_palette_char(c);
-                                    }
-                                }
                                 crate::rendering::WorkspaceHeaderAction::OpenSwitcher => {
                                     state.open_workspace_form();
                                     workspace_form.start_open();
@@ -994,12 +970,15 @@ fn run_shell_loop_with_editor<D: TerminalDriver>(
                                 crate::rendering::SidebarAction::Navigate(target) => {
                                     state.navigate_to(target);
                                     workspace_form.route_left();
+                                    imports.cancel_editing();
                                 }
                                 crate::rendering::SidebarAction::ManageWorkspace => {
                                     state.open_workspace_form();
                                     workspace_form.start_open();
+                                    imports.cancel_editing();
                                 }
                                 crate::rendering::SidebarAction::SelectVolume(vol_id) => {
+                                    imports.cancel_editing();
                                     imports.select_volume_from_sidebar(vol_id, false);
                                     if !matches!(
                                         state.current_screen(),
@@ -1014,6 +993,7 @@ fn run_shell_loop_with_editor<D: TerminalDriver>(
                                     workspace_form.route_left();
                                 }
                                 crate::rendering::SidebarAction::ToggleVolumeExpand(vol_id) => {
+                                    imports.cancel_editing();
                                     imports.select_volume_from_sidebar(vol_id, true);
                                     if !matches!(
                                         state.current_screen(),
@@ -1031,6 +1011,7 @@ fn run_shell_loop_with_editor<D: TerminalDriver>(
                                     vol_id,
                                     entry_idx,
                                 ) => {
+                                    imports.cancel_editing();
                                     imports.select_chapter_from_sidebar(vol_id, entry_idx);
                                     if state.current_screen()
                                         == crate::navigation::Screen::JapaneseVietnameseEditor
@@ -1743,7 +1724,6 @@ fn attempt_cleanup(action: impl FnOnce() -> io::Result<()>) -> bool {
 }
 
 struct CrosstermTerminal {
-    viewport: Option<(u16, u16)>,
     frame: FrameRenderer,
     #[cfg(windows)]
     windows_input: WindowsInputReader,
@@ -1757,7 +1737,6 @@ impl CrosstermTerminal {
         {
             Ok(Self {
                 frame: FrameRenderer::default(),
-                viewport: None,
                 windows_input: WindowsInputReader::new()?,
                 capture_volume_clicks: _capture_volume_clicks,
             })
@@ -1766,36 +1745,12 @@ impl CrosstermTerminal {
         {
             Ok(Self {
                 frame: FrameRenderer::default(),
-                viewport: None,
             })
         }
     }
 }
 
 impl TerminalDriver for CrosstermTerminal {
-    fn toggle_fullscreen(&mut self) -> bool {
-        self.viewport = None;
-        self.frame.invalidate();
-        #[cfg(windows)]
-        {
-            crate::windows_input::toggle_terminal_fullscreen()
-        }
-        #[cfg(not(windows))]
-        {
-            io::stdout().write_all(b"\x1b[10;2t").is_ok()
-        }
-    }
-    fn request_size(&mut self, w: u16, h: u16) {
-        // Clamp rendered viewport logically rather than calling ConPTY SetSize, which desyncs
-        // Windows Terminal buffer dimensions from host window bounds and scrambles mouse coordinates.
-        self.viewport = (w > 0 && h > 0).then_some((w, h));
-        self.frame.invalidate();
-    }
-    fn clear_viewport_override(&mut self) {
-        if self.viewport.take().is_some() {
-            self.frame.invalidate();
-        }
-    }
     fn draw_shell_browser_with_reports_and_sixel(
         &mut self,
         area: Rect,
@@ -1904,9 +1859,6 @@ impl TerminalDriver for CrosstermTerminal {
 
     fn terminal_area(&self) -> io::Result<Rect> {
         let (width, height) = terminal::size()?;
-        if let Some((w, h)) = self.viewport {
-            return Ok(Rect::new(0, 0, width.min(w), height.min(h)));
-        }
         Ok(Rect::new(0, 0, width, height))
     }
 
@@ -2337,17 +2289,6 @@ mod tests {
     }
 
     impl TerminalDriver for FakeTerminal {
-        fn toggle_fullscreen(&mut self) -> bool {
-            self.area = Rect::new(0, 0, 180, 50);
-            true
-        }
-        fn request_size(&mut self, w: u16, h: u16) {
-            self.area = if w > 0 && h > 0 {
-                Rect::new(0, 0, w, h)
-            } else {
-                Rect::new(0, 0, 120, 40)
-            };
-        }
         fn terminal_area(&self) -> io::Result<Rect> {
             Ok(self.area)
         }
@@ -2807,36 +2748,27 @@ mod tests {
         assert!(frames[4].contains("Chọn workspace"));
     }
     #[test]
-    fn fullscreen_picker_dispatches_to_host_without_changing_screen() {
-        let fake = FakeTerminal::new().with_size(120, 40).with_events([
-            mouse_click(110, 0),
-            key(KeyCode::Up, KeyModifiers::NONE),
-            key(KeyCode::Enter, KeyModifiers::NONE),
+    fn responsive_resize_adapts_shell_and_palette_excludes_terminal_presets() {
+        assert!(crate::palette::filter_commands("80 x 24", false).is_empty());
+        assert!(crate::palette::filter_commands("Toàn màn hình", false).is_empty());
+        assert!(crate::palette::filter_commands("Theo cửa sổ", false).is_empty());
+
+        let fake = FakeTerminal::new().with_size(160, 45).with_events([
+            Event::Resize(100, 30),
+            Event::Resize(80, 24),
+            Event::Resize(72, 20),
+            Event::Resize(120, 40),
             key(KeyCode::Char('c'), KeyModifiers::CONTROL),
         ]);
         let frames = fake.frames.clone();
         assert!(run_shell_with_driver(fake).is_ok());
         let frames = frames.borrow();
-        assert!(frames[2].contains("Toàn màn hình"));
-        assert!(frames[3].contains("180×50"));
-        assert!(frames[3].contains("Chưa mở workspace"));
-    }
-    #[test]
-    fn terminal_size_button_on_welcome_cancels_then_applies_one_preset() {
-        let fake = FakeTerminal::new().with_size(120, 40).with_events([
-            mouse_click(110, 0),
-            key(KeyCode::Esc, KeyModifiers::NONE),
-            mouse_click(110, 0),
-            key(KeyCode::Down, KeyModifiers::NONE),
-            key(KeyCode::Enter, KeyModifiers::NONE),
-            key(KeyCode::Char('c'), KeyModifiers::CONTROL),
-        ]);
-        let frames = fake.frames.clone();
-        assert!(run_shell_with_driver(fake).is_ok());
-        let frames = frames.borrow();
-        assert!(frames[1].contains("160 x 45"), "{}", frames[1]);
-        assert!(frames[2].contains("120×40"));
-        assert!(frames[5].contains("100×30"), "{}", frames[5]);
+        assert!(frames[0].contains("Novel Translate"));
+        assert!(!frames[0].contains("160×45 ▾"));
+        assert!(!frames[0].contains("Alt+Enter"));
+        assert!(frames[3].contains("72×20 quá nhỏ"));
+        assert!(frames[4].contains("Novel Translate"));
+        assert!(!frames[4].contains("72×20 quá nhỏ"));
     }
     #[test]
     fn integrated_v04_tour_preserves_settings_overlay_future_routes_and_terminal_cleanup() {
@@ -5581,18 +5513,264 @@ mod tests {
     }
 
     #[test]
-    fn tui_aud_02_04_request_size_zero_restores_default_and_topbar_cancels_epub_edit() {
-        let mut term = FakeTerminal::new();
-        term.request_size(80, 24);
-        assert_eq!(term.terminal_area().unwrap(), Rect::new(0, 0, 80, 24));
-        term.request_size(0, 0);
-        assert_eq!(term.terminal_area().unwrap(), Rect::new(0, 0, 120, 40));
+    fn tui_aud_04_sidebar_and_topbar_cancel_epub_edit_across_responsive_sizes() {
+        // 1. Live Event::Resize transitions reflow Shell, Sidebar, Inspector, and TooSmall smoothly.
+        let ws = Arc::new(HybridMockWorkspace {
+            picker_result: Mutex::new(None),
+            fail_bad: false,
+        });
+        let vols = Arc::new(RichHeroVolumes {
+            choose_calls: std::sync::atomic::AtomicUsize::new(0),
+        });
+        let (state, workspace_form, imports) = seed_loaded_workspace_loop(
+            ws,
+            Some(vols),
+            None,
+            crate::navigation::Screen::VolumesAndChapters,
+        );
+        let driver = HybridTestDriver::new(
+            160,
+            45,
+            vec![
+                None,
+                Some(Event::Resize(100, 30)),
+                Some(Event::Resize(80, 24)),
+                Some(Event::Resize(72, 20)),
+                Some(Event::Resize(120, 40)),
+                Some(key(KeyCode::Char('c'), KeyModifiers::CONTROL)),
+            ],
+        );
+        let frames = driver.frames.clone();
+        assert!(
+            run_shell_loop(
+                driver,
+                state,
+                workspace_form,
+                imports,
+                UiPreferences::default(),
+                DiagnosticStore::default(),
+            )
+            .is_ok()
+        );
+        let all = frames.borrow();
+        let f160 = all
+            .iter()
+            .find(|f| f.lines().count() == 45)
+            .expect("160x45 frame");
+        let f100 = all
+            .iter()
+            .find(|f| f.lines().count() == 30)
+            .expect("100x30 frame");
+        let f80 = all
+            .iter()
+            .find(|f| f.lines().count() == 24)
+            .expect("80x24 frame");
+        assert!(
+            f160.contains("WORKSPACE") && f160.contains("▾ Tap 01"),
+            "160x45 must show full Sidebar on VolumesAndChapters:\n{f160}"
+        );
+        assert!(
+            !f100.contains("WORKSPACE"),
+            "100x30 must collapse full Sidebar text to compact icon rail:\n{f100}"
+        );
+        assert!(
+            !f80.contains("▾ Tap 01") && f80.contains("Tap 01"),
+            "80x24 must auto-hide Sidebar rail and keep Hero content clean:\n{f80}"
+        );
+        assert!(
+            all.iter().any(|f| f.contains("72×20 quá nhỏ")),
+            "shrink below 80x24 must render undersized notice"
+        );
+        let restored = all.last().expect("restored 120x40 frame");
+        assert!(
+            restored.contains("▾ Tap 01")
+                && restored.contains("▾ Chương truyện (2)")
+                && !restored.contains("quá nhỏ"),
+            "120x40 resize must cleanly restore Sidebar and Volume Hero:\n{restored}"
+        );
 
-        // Topbar click exits editing on Volumes/Import cleanly.
+        // 2. Topbar and Sidebar navigation exits active EPUB editing cleanly (CP02-N02).
+        let ws2 = Arc::new(HybridMockWorkspace {
+            picker_result: Mutex::new(None),
+            fail_bad: false,
+        });
+        struct EditReadyVolumes(RichHeroVolumes);
+        impl crate::import_commands::VolumeCommands for EditReadyVolumes {
+            fn has_book_browser(&self) -> bool {
+                self.0.has_book_browser()
+            }
+            fn choose_epub(
+                &self,
+            ) -> Result<Option<std::path::PathBuf>, crate::import_commands::BookError> {
+                self.0.choose_epub()
+            }
+            fn import_epub(
+                &self,
+                ws: &BookWorkspace,
+                p: &Path,
+            ) -> Result<crate::import_commands::BookChange, crate::import_commands::BookError>
+            {
+                self.0.import_epub(ws, p)
+            }
+            fn catalog(
+                &self,
+                ws: &BookWorkspace,
+            ) -> Result<crate::import_commands::BookCatalog, crate::import_commands::BookError>
+            {
+                self.0.catalog(ws)
+            }
+            fn outline(
+                &self,
+                ws: &BookWorkspace,
+                vol: &nt_application::volume_import::VolumeId,
+            ) -> Result<Arc<crate::book_reading::BookOutline>, crate::import_commands::BookError>
+            {
+                self.0.outline(ws, vol)
+            }
+            fn read_content(
+                &self,
+                ctx: &crate::book_reading::BookReadContext,
+                entry: crate::book_reading::BookEntryId,
+                start: u64,
+                limit: usize,
+            ) -> Result<crate::book_reading::BookReadPage, crate::import_commands::BookError>
+            {
+                self.0.read_content(ctx, entry, start, limit)
+            }
+            fn resolve_declared_cover(
+                &self,
+                ctx: &crate::book_reading::BookReadContext,
+            ) -> Result<
+                crate::import_commands::BookCoverResolution,
+                crate::import_commands::BookError,
+            > {
+                self.0.resolve_declared_cover(ctx)
+            }
+            fn terminal_image_catalog(
+                &self,
+                ctx: &crate::book_reading::BookReadContext,
+            ) -> Result<
+                Option<Arc<crate::image_viewer::ImageCatalog>>,
+                crate::import_commands::BookError,
+            > {
+                self.0.terminal_image_catalog(ctx)
+            }
+            fn edit_view(
+                &self,
+                ctx: &crate::book_reading::BookReadContext,
+                _entry: crate::book_reading::BookEntryId,
+                _source: Option<&crate::book_reading::BookSourceLocation>,
+            ) -> Result<crate::import_commands::BookView, crate::import_commands::BookError>
+            {
+                let mut v = crate::book_browser::tests::view();
+                v.version = Some(ctx.version.clone());
+                Ok(v)
+            }
+            fn view(
+                &self,
+                _ws: &BookWorkspace,
+                _vol: &nt_application::volume_import::VolumeId,
+                position: crate::import_commands::BookPosition,
+            ) -> Result<crate::import_commands::BookView, crate::import_commands::BookError>
+            {
+                let mut v = crate::book_browser::tests::view();
+                v.version = Some(crate::import_commands::BookVersion {
+                    epub_sha256: [1; 32],
+                    parser_version: "p".into(),
+                    mapping_version: [2; 32],
+                });
+                v.position = position;
+                Ok(v)
+            }
+            fn preview(
+                &self,
+                ws: &BookWorkspace,
+                vol: &nt_application::volume_import::VolumeId,
+                edit: &crate::import_commands::BookEdit,
+            ) -> Result<String, crate::import_commands::BookError> {
+                self.0.preview(ws, vol, edit)
+            }
+            fn save(
+                &self,
+                ws: &BookWorkspace,
+                vol: &nt_application::volume_import::VolumeId,
+                edit: &crate::import_commands::BookEdit,
+            ) -> Result<crate::import_commands::BookChange, crate::import_commands::BookError>
+            {
+                self.0.save(ws, vol, edit)
+            }
+        }
+        let vols2 = Arc::new(EditReadyVolumes(RichHeroVolumes {
+            choose_calls: std::sync::atomic::AtomicUsize::new(0),
+        }));
+        let (mut state2, workspace_form2, imports2) = seed_loaded_workspace_loop(
+            ws2,
+            Some(vols2),
+            None,
+            crate::navigation::Screen::VolumesAndChapters,
+        );
+        state2.set_terminal_size(120, 40);
         let area = Rect::new(0, 0, 120, 40);
-        let mut state = AppState::default();
-        state.set_workspace_open(true);
-        state.navigate_to(crate::navigation::Screen::Overview);
-        assert!(crate::rendering::topbar_hit(area, &state, 18, 1).is_some());
+        let reports = crate::rendering::ReportContext::default();
+        let mut buf = ratatui::buffer::Buffer::empty(area);
+        let shell = crate::rendering::render_hybrid_with_reports_and_color_mode(
+            &mut buf,
+            area,
+            &state2,
+            None,
+            &[],
+            None,
+            reports,
+            false,
+        );
+        let (nav_x, nav_y) = (shell.sidebar.x..shell.sidebar.right())
+            .flat_map(|sx| (shell.sidebar.y..shell.sidebar.bottom()).map(move |sy| (sx, sy)))
+            .find(|&(sx, sy)| {
+                matches!(
+                    crate::rendering::sidebar_hit(area, &state2, reports, sx, sy),
+                    Some(crate::rendering::SidebarAction::Navigate(_))
+                )
+            })
+            .expect("sidebar navigation target at 120x40");
+        assert!(crate::rendering::topbar_hit(area, &state2, 18, 1).is_some());
+
+        let driver2 = HybridTestDriver::new(
+            120,
+            40,
+            vec![
+                None,
+                Some(key(KeyCode::F(2), KeyModifiers::NONE)),
+                None,
+                None,
+                Some(key(KeyCode::Char('n'), KeyModifiers::NONE)),
+                Some(mouse_click(nav_x, nav_y)),
+                Some(key(KeyCode::Char('c'), KeyModifiers::CONTROL)),
+            ],
+        );
+        let edit_frames = driver2.frames.clone();
+        assert!(
+            run_shell_loop(
+                driver2,
+                state2,
+                workspace_form2,
+                imports2,
+                UiPreferences::default(),
+                DiagnosticStore::default(),
+            )
+            .is_ok()
+        );
+        let frames_vec = edit_frames.borrow();
+        assert!(
+            frames_vec
+                .iter()
+                .any(|f| f.contains("Đổi tên chương") && f.contains("[Bỏ nháp]")),
+            "test precondition: EPUB edit form must open before Sidebar click:\n{}",
+            frames_vec.join("\n---\n")
+        );
+        let final_frame = frames_vec.last().unwrap();
+        assert!(
+            !final_frame.contains("Tên chương mới:") && !final_frame.contains("[Bỏ nháp]"),
+            "CP02-N02: Sidebar navigation click must cancel EPUB editing and switch screen:\n{final_frame}"
+        );
     }
 }

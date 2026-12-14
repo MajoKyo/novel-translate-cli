@@ -24,6 +24,7 @@ struct FakeEditorBackend {
     history: Mutex<BTreeMap<TranslationUnitId, Vec<RevisionHistoryEntry>>>,
     save_calls: Mutex<Vec<EditorSaveRequest>>,
     confirm_calls: Mutex<Vec<EditorConfirmSyncRequest>>,
+    confirm_created_units: Mutex<Vec<TranslationUnitId>>,
     preview_reply: Mutex<Option<SyncMarkdownPreviewOutcome>>,
     competing_save_reply: Mutex<Option<EditorSaveError>>,
     fail_load_volumes: Mutex<bool>,
@@ -123,15 +124,22 @@ impl EditorCommands for FakeEditorBackend {
         request: EditorConfirmSyncRequest,
     ) -> Result<SyncMarkdownConfirmOutcome, String> {
         self.confirm_calls.lock().unwrap().push(request);
+        let override_units = self.confirm_created_units.lock().unwrap().clone();
+        let rev_id = RevisionId::parse("e0000000000000000000000000000099").unwrap();
+        let created_revisions = if override_units.is_empty() {
+            vec![(TranslationUnitId::from_bytes([1; 32]), rev_id)]
+        } else {
+            override_units
+                .into_iter()
+                .map(|uid| (uid, rev_id.clone()))
+                .collect()
+        };
         Ok(SyncMarkdownConfirmOutcome {
             generation: nt_application::volume_import::GenerationCommitResult {
                 generation_id: GenerationId::parse("f0000000000000000000000000000099").unwrap(),
                 replayed: false,
             },
-            created_revisions: vec![(
-                TranslationUnitId::from_bytes([1; 32]),
-                RevisionId::parse("e0000000000000000000000000000099").unwrap(),
-            )],
+            created_revisions,
             new_projection_id: None,
             disk_file_updated: true,
         })
@@ -790,4 +798,59 @@ fn cp02_b06_scroll_cjk_cell_width_and_ascii_symbol_mode() {
             assert!(!view.is_empty());
         }
     }
+}
+
+#[test]
+fn cp02_n01_sync_confirm_clears_committed_dirty_draft_and_unsaved_status() {
+    let (backend, vol1, _, u0) = sample_backend();
+    let u0_id = u0.unit_id.unwrap();
+    *backend.confirm_created_units.lock().unwrap() = vec![u0_id];
+    *backend.preview_reply.lock().unwrap() = Some(SyncMarkdownPreviewOutcome {
+        projection_id: ProjectionId::from_bytes([9; 32]),
+        chapter_anchor: "ch-0001".to_owned(),
+        relative_path: "drafts/vol1/ch-0001.md".to_owned(),
+        disk_sha256: [7; 32],
+        generation_id: GenerationId::parse("d0000000000000000000000000000001").unwrap(),
+        unit_plans: vec![SyncUnitPlan {
+            unit_id: u0_id,
+            kind: TranslationUnitKind::Body,
+            base_revision_id: RevisionId::parse("b0000000000000000000000000000001").unwrap(),
+            current_revision_id: RevisionId::parse("b0000000000000000000000000000002").unwrap(),
+            base_text: "Gốc".to_owned(),
+            user_text: "Bản trên đĩa".to_owned(),
+            current_text: "DB".to_owned(),
+            resolution: SyncUnitResolution::Conflict,
+        }],
+        relink_segments: Vec::new(),
+        marker_issues: Vec::new(),
+    });
+
+    let mut session = EditorShellSession::new(backend);
+    session.open_volume(PathBuf::from("/tmp/ws"), vol1, Some(0));
+    wait_for_poll(&mut session);
+
+    session.send_key(KeyCode::Char('e'), KeyModifiers::NONE);
+    session.send_key(KeyCode::Char('X'), KeyModifiers::NONE);
+    session.send_key(KeyCode::Esc, KeyModifiers::NONE);
+    let dirty_frame = session.render(120, 40);
+    assert!(
+        dirty_frame.contains("Unsaved"),
+        "expected Unsaved indicator before sync:\n{dirty_frame}"
+    );
+
+    session.send_key(KeyCode::Char('y'), KeyModifiers::NONE);
+    wait_for_poll(&mut session);
+    session.send_key(KeyCode::Char(' '), KeyModifiers::NONE);
+    session.send_key(KeyCode::Enter, KeyModifiers::NONE);
+    wait_for_poll(&mut session);
+
+    let synced_frame = session.render(120, 40);
+    assert!(
+        !synced_frame.contains("Unsaved"),
+        "CP02-N01: Unsaved indicator must clear after sync commits the unit:\n{synced_frame}"
+    );
+    assert!(
+        synced_frame.contains("Đồng bộ thành công"),
+        "expected sync success status:\n{synced_frame}"
+    );
 }

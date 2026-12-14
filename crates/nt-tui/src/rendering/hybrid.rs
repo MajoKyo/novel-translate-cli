@@ -45,7 +45,6 @@ pub(crate) enum WelcomeHit {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum WorkspaceHeaderAction {
-    TerminalSize,
     OpenSwitcher,
     OpenSettings,
 }
@@ -559,15 +558,6 @@ fn header_inner_area(header: Rect) -> Rect {
     )
 }
 
-fn size_button(inner: Rect, welcome: bool) -> Rect {
-    let end = inner.right().saturating_sub(if welcome {
-        0
-    } else {
-        ("Cài đặt".cell_width() + 2).min(inner.width)
-    });
-    let width = 15_u16.min(end.saturating_sub(inner.x));
-    Rect::new(end.saturating_sub(width), inner.y, width, 1)
-}
 fn header_action_rects(
     area: Rect,
     state: &AppState,
@@ -598,11 +588,9 @@ fn header_action_rects(
         settings_w,
         1,
     );
-    let switcher_w = ws_name.cell_width().min(
-        size_button(inner, false)
-            .x
-            .saturating_sub(left_x.saturating_add(1)),
-    );
+    let switcher_w = ws_name
+        .cell_width()
+        .min(settings_rect.x.saturating_sub(left_x.saturating_add(1)));
     let switcher_rect = (switcher_w > 0).then(|| Rect::new(left_x, inner.y, switcher_w, 1));
     (switcher_rect, Some(settings_rect))
 }
@@ -668,14 +656,6 @@ pub(crate) fn workspace_header_hit(
     x: u16,
     y: u16,
 ) -> Option<WorkspaceHeaderAction> {
-    if size_button(
-        header_inner_area(area),
-        state.current_screen() == Screen::Welcome,
-    )
-    .contains((x, y).into())
-    {
-        return Some(WorkspaceHeaderAction::TerminalSize);
-    }
     let (switcher_rect, settings_rect) = header_action_rects(area, state, workspace);
     if settings_rect.is_some_and(|rect| rect.contains((x, y).into())) {
         return Some(WorkspaceHeaderAction::OpenSettings);
@@ -1263,23 +1243,6 @@ fn render_header(
     let bar = if symbols.ascii { "|" } else { "│" };
     let version = (area.width >= 96).then_some(concat!("v", env!("CARGO_PKG_VERSION")));
 
-    let button = size_button(inner, state.current_screen() == Screen::Welcome);
-    let (w, h) = state.terminal_size();
-    let label = if state.fullscreen_hint && cfg!(windows) {
-        String::from("[Alt+Enter v]")
-    } else if symbols.ascii {
-        format!("[{w}x{h} v]")
-    } else {
-        format!("[{w}×{h} ▾]")
-    };
-    Paragraph::new(label)
-        .alignment(Alignment::Center)
-        .style(
-            Style::default()
-                .fg(tokens.color(tokens.accent_secondary, no_color))
-                .bg(tokens.color(tokens.surface, no_color)),
-        )
-        .render(button, buffer);
     if state.current_screen() == Screen::Welcome {
         let mut line = format!("{} Novel Translate", symbols.star);
         if let Some(ver) = version {
@@ -1290,17 +1253,16 @@ fn render_header(
             .fg(tokens.color(tokens.text_muted, no_color))
             .bg(bg)
             .add_modifier(Modifier::DIM);
-        let text_w = button.x.saturating_sub(inner.x + 1);
-        if text_w > 0 {
-            Paragraph::new(Span::styled(line, dim_style))
-                .render(Rect::new(inner.x, inner.y, text_w, 1), buffer);
+        if inner.width > 0 {
+            Paragraph::new(Span::styled(line, dim_style)).render(inner, buffer);
         }
         return;
     }
 
     let settings_label = "Cài đặt";
     let action_width = settings_label.cell_width().min(inner.width);
-    let title_width = button.x.saturating_sub(inner.x + 1);
+    let settings_x = inner.right().saturating_sub(action_width);
+    let title_width = settings_x.saturating_sub(inner.x.saturating_add(1));
 
     let mut parts = vec![Span::styled(
         format!("{} Novel Translate", symbols.star),
@@ -3872,7 +3834,7 @@ mod tests {
             TranslationUnitKind, VolumeId,
         };
 
-        // TUI-AUD-02: Welcome header text clips safely before `[120×40 ▾]` at narrow width.
+        // Welcome header renders cleanly without right-side actions or terminal size presets on 80x24.
         let mut narrow_state = AppState::default();
         narrow_state.set_terminal_size(80, 24);
         let narrow = Rect::new(0, 0, 80, 24);
@@ -3880,8 +3842,12 @@ mod tests {
         render_hybrid(&mut wbuf, narrow, &narrow_state, None, &[], None);
         let top_row = text(&wbuf, Rect::new(0, 0, 80, 1));
         assert!(
-            top_row.contains("80×24 ▾"),
-            "top row missing size btn: {top_row}"
+            top_row.contains("Novel Translate") && top_row.contains("[Chưa mở workspace]"),
+            "top row missing welcome header: {top_row}"
+        );
+        assert!(
+            !top_row.contains("80×24") && !top_row.contains("Cài đặt"),
+            "welcome header must hide size button and right-side actions: {top_row}"
         );
 
         // TUI-AUD-04: Sidebar with 35 chapters scrolls deep active chapter into view and keeps click valid.

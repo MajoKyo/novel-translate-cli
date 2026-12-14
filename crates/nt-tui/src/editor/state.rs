@@ -1219,6 +1219,14 @@ impl EditorController {
             && self.active_volume.as_ref() == Some(&guard.volume_id);
         match result {
             Ok(outcome) => {
+                self.drafts.retain(|key, _| {
+                    !(key.workspace_root == guard.workspace_id
+                        && key.volume_id == guard.volume_id.as_str()
+                        && outcome
+                            .created_revisions
+                            .iter()
+                            .any(|(unit_id, _)| *unit_id == key.unit_id))
+                });
                 self.loaded_volumes.remove(&(
                     guard.workspace_id.clone(),
                     guard.volume_id.as_str().to_owned(),
