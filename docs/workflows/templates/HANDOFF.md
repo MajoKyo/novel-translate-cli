@@ -1,11 +1,10 @@
-# Bàn giao của A
+# Bàn giao tích hợp của A / O
 
-Ghi một bản theo revision trong evidence nội bộ. Chỉ dùng các mục áp dụng.
+Ghi một bản cho toàn checkpoint hoặc PR cần review theo revision trong evidence nội bộ; nếu nhiều A cùng tham gia một checkpoint, vẫn gộp vào một handoff tích hợp duy nhất. Công việc thông thường miễn B chỉ cần bản tổng kết gọn gồm phạm vi, thay đổi, kiểm thử, kết quả và giới hạn.
 
-- ID checkpoint hoặc milestone, revision, các task và giao tiếp thuộc phạm vi B cần kết luận.
-- Mục tiêu, dependency đã nhận, nhiệm vụ/AC/TC, spec, ADR, quyền và quyết định còn mở. Ghi bản hoặc hash của đầu vào.
-- Branch, base/head, parent dự kiến, index tree, cách xem diff, thay đổi ngoài phạm vi. Ghim cả file mới và input riêng có ảnh hưởng. Với CP private, ghi manifest và cách đọc lại.
-- Thay đổi, lý do, caller bị ảnh hưởng, hành vi/hợp đồng, dữ liệu cũ, đường lỗi, khả năng khôi phục và regression. Nêu căn cứ nếu sửa oracle.
-- Đối chiếu từng AC với test, assertion, lệnh, môi trường, số ca thực chạy, kết quả, thủ công và phần thiếu. Ghi đường dẫn bằng chứng.
-- Kết quả tự kiểm, phản hồi từng finding theo ID, giới hạn, tình trạng freeze, vị trí report B và vai nhận lượt.
-- Khi giao CP/phase, ghi phạm vi tích hợp, exit gate, manual, bài thử Owner, consumer và nghĩa vụ còn mở. Sau review, ghi riêng kết quả [công bố và cleanup](../GIT.md) vào receipt hoặc PLAN.
+- **Thông tin chung:** ID checkpoint/PR hoặc milestone, revision, các task được thực hiện, chế độ điều phối (`A/B` hoặc `O/A/B`), danh sách các model A đã tham gia triển khai, vai trò bàn giao và mức Spec Kit áp dụng.
+- **Yêu cầu và căn cứ:** Mục tiêu, dependency đã nhận, AC/TC tương ứng, spec, ADR, quyền được cấp và quyết định còn mở.
+- **Candidate và phạm vi thay đổi:** Branch, commit nền, parent dự kiến, `git write-tree`, staged diff theo base, file mới và chỉ hash SHA-256 cho những đầu vào ngoài Git có ảnh hưởng thực tế (hoặc manifest đọc lại cho CP private). Không sao chép toàn bộ repo/tài liệu sang thư mục snapshot.
+- **Thay đổi kỹ thuật:** Tóm tắt thay đổi, lý do, caller/consumer bị ảnh hưởng, hợp đồng dữ liệu, đường lỗi, khôi phục và regression test; nêu căn cứ nếu chỉnh sửa oracle.
+- **Kiểm thử và tự kiểm:** Đối chiếu từng AC/TC với lệnh thực chạy, môi trường/OS, số ca thực tế, kết quả, phần thủ công, phần chưa chạy/bị loại và phản hồi finding theo ID (nếu kiểm lại). Với O/A/B, ghi kết quả rà soát nội bộ của O (lưu ý không thay thế review B).
+- **Artifact giữ lại và tài nguyên cleanup:** Đường dẫn artifact/binary/evidence cần giữ, danh sách tài nguyên tạm và thư mục build thuộc checkpoint (`scratch/checkpoints/<CP-ID>/<execution-id>/...` và kết quả `python3 -m scripts.quality storage` nếu đã kiểm kê), các vấn đề còn mở và thông tin bàn giao cho B.

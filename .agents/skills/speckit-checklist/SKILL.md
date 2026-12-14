@@ -85,7 +85,9 @@ You **MUST** consider the user input before proceeding (if not empty).
 
 ## Execution Steps
 
-1. **Setup**: Run `.specify/scripts/powershell/check-prerequisites.ps1 -Json -Template checklist-template` from repo root and parse JSON for FEATURE_DIR, AVAILABLE_DOCS list, and TEMPLATE_CONTENT.
+1. **Setup**: Run the prerequisite check with `checklist-template` from repo root and parse JSON for `FEATURE_DIR`, `AVAILABLE_DOCS`, and `TEMPLATE_CONTENT`:
+   - **Linux / macOS / POSIX:** `.specify/scripts/bash/check-prerequisites.sh --json --template checklist-template`
+   - **Windows / PowerShell:** `.specify/scripts/powershell/check-prerequisites.ps1 -Json -Template checklist-template`
    - All file paths must be absolute.
    - For single quotes in args like "I'm Groot", use escape syntax: e.g 'I'\''m Groot' (or double-quote if possible: "I'm Groot").
 
@@ -259,7 +261,7 @@ You **MUST** consider the user input before proceeding (if not empty).
    - ✅ "Are [edge cases/scenarios] addressed in requirements?"
    - ✅ "Does the spec define [missing aspect]?"
 
-7. **Structure Reference**: Generate the checklist following the canonical template in `.specify/templates/checklist-template.md` for title, meta section, category headings, ownership note, notes section, and ID formatting. If template is unavailable, use: H1 title, purpose/created meta lines, an ownership note explaining that `[x]` means reviewer approval of requirements quality, `##` category sections containing `- [ ] CHK### <requirement item>` lines with globally incrementing IDs starting at CHK001, and notes that `$speckit-implement` reads checklist state but does not modify markers.
+7. **Structure Reference**: Generate the checklist following the canonical template resolved via `TEMPLATE_CONTENT` (which loads `.specify/templates/overrides/checklist-template.md` when present). Separate mandatory gating items (`[Required]`, linked to AC/contract/safety obligations) from optional/advisory items (`[Recommended]`), and never require Owner confirmation on routine checkboxes. If template is unavailable, use: H1 title, purpose/created meta lines, an ownership and gate-policy note distinguishing `[Required]` vs `[Recommended]` items, `##` category sections containing `- [ ] CHK### [Required|Recommended] <requirement item>` lines with globally incrementing IDs starting at CHK001, and notes that `$speckit-implement` blocks only on unchecked `[Required]` items and never on `[Recommended]` items.
 
 8. **Report**: Output full path to checklist file, item count, and summarize whether the run created a new file or appended to an existing one. Summarize:
    - Focus areas selected

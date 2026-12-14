@@ -71,44 +71,37 @@ Given that feature description, do this:
      - "Create a dashboard for analytics" → "analytics-dashboard"
      - "Fix payment processing timeout bug" → "fix-payment-timeout"
 
-2. **Branch creation** (optional, via hook):
+2. **Branch policy (do NOT auto-create numbered branches)**:
 
-   If a `before_specify` hook ran successfully in the Pre-Execution Checks above, it will have created/switched to a git branch and output JSON containing `BRANCH_NAME` and `FEATURE_NUM`. Note these values for reference, but the branch name does **not** dictate the spec directory name.
+   Do **not** create or switch to a numbered git branch here unless a configured hook or explicit Owner instruction specifies an exact branch. Under project rules in `docs/workflows/GIT.md`, work uses the active purpose-prefixed branch from `rewrite/rust` (or `feature/` if already active), independent of the private Spec Kit directory.
 
-   If the user explicitly provided `GIT_BRANCH_NAME`, pass it through to the hook so the branch script uses the exact value as the branch name (bypassing all prefix/suffix generation).
+3. **Create the private spec feature directory**:
 
-3. **Create the spec feature directory**:
-
-   Specs live under the default `specs/` directory unless the user explicitly provides `SPECIFY_FEATURE_DIRECTORY`.
+   Follow the three-tier rules in `docs/workflows/SPEC_KIT.md` (`None`, `Compact`, `Full`). Project tasks use a **private gitignored directory** (for example `docs/roadmap/evidence/phase-XX/speckit/<task-or-group>/rXX`), **not** tracked `specs/`, unless an explicit override specifies otherwise.
 
    **Resolution order for `SPECIFY_FEATURE_DIRECTORY`**:
-   1. If the user explicitly provided `SPECIFY_FEATURE_DIRECTORY` (e.g., via environment variable, argument, or configuration), use it as-is
-   2. Otherwise, auto-generate it under `specs/`:
-      - Check `.specify/init-options.json` for `feature_numbering` (preferred) or `branch_numbering` (deprecated, migration only — will be removed in a future release)
-      - If `"timestamp"`: prefix is `YYYYMMDD-HHMMSS` (current timestamp)
-      - If `"sequential"` or absent: prefix is `NNN` (next available 3-digit number after scanning existing directories in `specs/`)
-      - Construct the directory name: `<prefix>-<short-name>` (e.g., `003-user-auth` or `20260319-143022-user-auth`)
-      - Set `SPECIFY_FEATURE_DIRECTORY` to `specs/<directory-name>`
-      - If `branch_numbering` was used (and `feature_numbering` was absent), emit a one-line warning: "⚠️ `branch_numbering` in init-options.json is deprecated. Rename to `feature_numbering`."
+   1. If `SPECIFY_FEATURE_DIRECTORY` is set or supplied in the assignment, use it as-is.
+   2. Otherwise derive the private directory under `docs/roadmap/evidence/phase-XX/speckit/<task-or-group>/r01` (or for standalone local exercises without phase context, check `.specify/init-options.json` for `feature_numbering` as fallback) and set `SPECIFY_FEATURE_DIRECTORY`.
 
-   **Create the directory and spec file**:
-   - Run `.specify/scripts/powershell/resolve-template.ps1 spec-template -Json` from the repository root and parse `TEMPLATE_CONTENT` as the active `spec-template`. The shared resolver composes project overrides, preset layers, and extension layers over the core template, including `append`, `prepend`, and `wrap` strategies. If it fails, stop and report the resolution error; do not continue with only one contributing template layer.
-   - `mkdir -p SPECIFY_FEATURE_DIRECTORY`
-   - Write `TEMPLATE_CONTENT` to `SPECIFY_FEATURE_DIRECTORY/spec.md` as the starting point. Do not copy a template file from disk instead: when a preset composes `spec-template`, no single file holds the full template.
-   - Set `SPEC_FILE` to `SPECIFY_FEATURE_DIRECTORY/spec.md`
-   - Persist the resolved path to `.specify/feature.json`:
+   **Create the directory and spec/task file**:
+   - Choose the template by Spec Kit tier: `compact-task-template` for the **Compact** tier (single ticket file) or `spec-template` for the **Full** tier.
+   - Run the platform template resolver from repository root and parse `TEMPLATE_CONTENT`:
+     - **Linux / macOS / POSIX:** `.specify/scripts/bash/resolve-template.sh spec-template --json` (or `compact-task-template --json`)
+     - **Windows / PowerShell:** `.specify/scripts/powershell/resolve-template.ps1 spec-template -Json` (or `compact-task-template -Json`)
+     If it fails, stop and report the resolution error; do not continue with only one contributing template layer.
+   - Create `SPECIFY_FEATURE_DIRECTORY` and write `TEMPLATE_CONTENT` to `SPECIFY_FEATURE_DIRECTORY/spec.md` (or `task.md` when creating a standalone Compact ticket). Do not copy a template file manually because overrides and presets compose dynamically.
+   - Set `SPEC_FILE` to `SPECIFY_FEATURE_DIRECTORY/spec.md` (or the Compact ticket path).
+   - Unless `SPECIFY_FEATURE_NO_PERSIST=1`, persist the resolved path to `.specify/feature.json`:
      ```json
      {
        "feature_directory": "<resolved feature dir>"
      }
      ```
-     Write the actual resolved directory path value (for example, `specs/003-user-auth`), not the literal string `SPECIFY_FEATURE_DIRECTORY`.
-     This allows downstream commands (`$speckit-plan`, `$speckit-tasks`, etc.) to locate the feature directory without relying on git branch name conventions.
+     Write the actual resolved directory path value, not the literal string `SPECIFY_FEATURE_DIRECTORY`.
 
    **IMPORTANT**:
-   - You must only create one feature per `$speckit-specify` invocation
-   - The spec directory name and the git branch name are independent — they may be the same but that is the user's choice
-   - The spec directory and file are always created by this command, never by the hook
+   - Create only one feature directory per `$speckit-specify` invocation (closely coupled tasks in the same checkpoint may share one directory).
+   - Verify the target directory and `.specify/feature.json` remain gitignored so private tickets are never committed.
 
 4. Use `TEMPLATE_CONTENT` to understand required sections.
 
@@ -141,7 +134,7 @@ Given that feature description, do this:
 
 7. Write the specification to SPEC_FILE using the template structure, replacing placeholders with concrete details derived from the feature description (arguments) while preserving section order and headings.
 
-8. **Specification Quality Validation**: After writing the initial spec, validate it against quality criteria:
+8. **Specification Quality Validation** (Full tier): After writing the initial spec, validate it against quality criteria (Compact-tier tickets skip separate `checklists/requirements.md` generation):
 
    a. **Create Spec Quality Checklist**: Generate a checklist file at `SPECIFY_FEATURE_DIRECTORY/checklists/requirements.md` using the checklist template structure with these validation items:
 
@@ -226,8 +219,8 @@ Given that feature description, do this:
            - Header separator must have at least 3 dashes: `|--------|`
            - Test that the table renders correctly in markdown preview
         5. Number questions sequentially (Q1, Q2, Q3 - max 3 total)
-        6. Present all questions together before waiting for responses
-        7. Wait for user to respond with their choices for all questions (e.g., "Q1: A, Q2: Custom - [details], Q3: B")
+        6. Present only questions involving Owner-reserved decisions (`docs/workflows/DEVELOPMENT.md#escalation`) or genuine material ambiguities; resolve routine technical details via informed defaults without blocking for routine checklist sign-off.
+        7. When Owner input is required, wait for user responses (e.g., "Q1: A, Q2: Custom - [details], Q3: B") while allowing independent eligible work to proceed.
         8. Update the spec by replacing each [NEEDS CLARIFICATION] marker with the user's selected or provided answer
         9. Re-run validation after all clarifications are resolved
 

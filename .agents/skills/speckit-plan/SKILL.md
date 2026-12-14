@@ -55,16 +55,19 @@ You **MUST** consider the user input before proceeding (if not empty).
 
 ## Outline
 
-1. **Setup**: Run `.specify/scripts/powershell/setup-plan.ps1 -Json` from repo root and parse JSON for FEATURE_SPEC, IMPL_PLAN, FEATURE_DIR, BRANCH. For single quotes in args like "I'm Groot", use escape syntax: e.g 'I'\''m Groot' (or double-quote if possible: "I'm Groot").
+1. **Setup**: Run the plan setup script from repo root and parse JSON for `FEATURE_SPEC`, `IMPL_PLAN`, `FEATURE_DIR`, `BRANCH`:
+   - **Linux / macOS / POSIX:** `.specify/scripts/bash/setup-plan.sh --json`
+   - **Windows / PowerShell:** `.specify/scripts/powershell/setup-plan.ps1 -Json`
+   For single quotes in args like "I'm Groot", use escape syntax: e.g 'I'\''m Groot' (or double-quote if possible: "I'm Groot").
 
-2. **Load context**: Read FEATURE_SPEC and `.specify/memory/constitution.md`. Load IMPL_PLAN template (already copied).
+2. **Load context**: Read `FEATURE_SPEC` and `.specify/memory/constitution.md`. Load `IMPL_PLAN` template (already copied via project override).
 
-3. **Execute plan workflow**: Follow the structure in IMPL_PLAN template to:
+3. **Execute plan workflow**: Follow the structure in `IMPL_PLAN` template to:
    - Fill Technical Context (mark unknowns as "NEEDS CLARIFICATION")
    - Fill Constitution Check section from constitution
    - Evaluate gates (ERROR if violations unjustified)
-   - Phase 0: Generate research.md (resolve all NEEDS CLARIFICATION)
-   - Phase 1: Generate data-model.md, contracts/, quickstart.md
+   - Phase 0 (only when needed): Generate `research.md` **only** if genuine technical unknowns or dependency choices need investigation; skip if everything is already settled by ADRs/specs.
+   - Phase 1 (only when needed): Generate `data-model.md` **only** if entities/schemas change, `contracts/` **only** if external/public/IPC/storage contracts change, and `quickstart.md` **only** if a dedicated end-to-end validation runbook is needed. Do not generate empty boilerplate files.
    - Re-evaluate Constitution Check post-design
 
 ## Mandatory Post-Execution Hooks
@@ -108,9 +111,9 @@ Command ends after Phase 1 design. Report branch, IMPL_PLAN path, and generated 
 
 ## Phases
 
-### Phase 0: Outline & Research
+### Phase 0: Outline & Research (create `research.md` only when needed)
 
-1. **Extract unknowns from Technical Context** above:
+1. **Extract unknowns from Technical Context** above (skip Phase 0 file generation if no unresolved technical unknowns exist):
    - For each NEEDS CLARIFICATION → research task
    - For each dependency → best practices task
    - For each integration → patterns task
@@ -131,11 +134,11 @@ Command ends after Phase 1 design. Report branch, IMPL_PLAN path, and generated 
 
 **Output**: research.md with all NEEDS CLARIFICATION resolved
 
-### Phase 1: Design & Contracts
+### Phase 1: Design & Contracts (create artifacts only when applicable)
 
-**Prerequisites:** `research.md` complete
+**Prerequisites:** `research.md` complete (if created)
 
-1. **Extract entities from feature spec** → `data-model.md`:
+1. **Extract entities from feature spec** → `data-model.md` (create only when entities or persisted schemas are added/changed):
    - Entity name, fields, relationships
    - Validation rules from requirements
    - State transitions if applicable
@@ -146,7 +149,7 @@ Command ends after Phase 1 design. Report branch, IMPL_PLAN path, and generated 
    - Examples: public APIs for libraries, command schemas for CLI tools, endpoints for web services, grammars for parsers, UI contracts for applications
    - Skip if project is purely internal (build scripts, one-off tools, etc.)
 
-3. **Create quickstart validation guide** → `quickstart.md`:
+3. **Create quickstart validation guide** → `quickstart.md` (create only when dedicated runnable scenarios beyond `tasks.md` are needed):
    - Document runnable validation scenarios that prove the feature works end-to-end
    - Include prerequisites, setup commands, test/run commands, and expected outcomes
    - Use links or references to contracts and data model details instead of duplicating them

@@ -20,8 +20,8 @@
 | Đầu vào | M4 gateway/planner/workflow/checkpoint. M3 dữ liệu có version, Skill và revision. |
 | Giao diện | UI-06 Tác vụ và UI-07 Cấu hình kết nối/model/ngân sách |
 | Phân rã | 5 gói, 16 task |
-| Nhánh | Nhánh theo phần việc, ví dụ `feature/model-gateway` hoặc `feature/task-queue`. PR vào `rewrite/rust`. |
-| Vai trò | A triển khai và bàn giao. B khác kiểm độc lập đúng candidate. |
+| Nhánh | Nhánh mục đích từ `rewrite/rust` (`feat/...`, `fix/...`, `refactor/...`, `test/...`, `docs/...`) theo [quy trình Git](../../workflows/GIT.md#git-checkpoint). |
+| Vai trò | Mô hình A/B (A triển khai và điều phối) hoặc O/A/B (O điều phối, A được phân công triển khai); Model B độc lập review theo [quy trình](../../workflows/DEVELOPMENT.md). |
 
 Xem [roadmap chung](../ROADMAP.md), [Bước 9](../../design/IMPLEMENTATION_ROADMAP_STEP9.md#phase-05) và [quy tắc repo](../../../AGENTS.md). Tài liệu, dữ liệu thử riêng và bằng chứng giữ ngoài Git.
 
@@ -76,7 +76,7 @@ Windows x64 theo M1 là target bắt buộc hiện hành. Linux/WSL có lượt 
 | D-MODULE | [Bước 4 — Module và ownership](../../design/MODULE_DESIGN_STEP4.md) |
 | D-UI | [Bước 8 — UI/UX](../../design/UI_UX_DESIGN_STEP8.md) |
 | D-ROADMAP | [Bước 9 — Roadmap](../../design/IMPLEMENTATION_ROADMAP_STEP9.md) |
-| R-REVIEW | [Quy trình hai model](../../workflows/DEVELOPMENT.md) |
+| R-REVIEW | [Quy trình điều phối và review (A/B, O/A/B)](../../workflows/DEVELOPMENT.md) · [Spec Kit](../../workflows/SPEC_KIT.md) |
 | R-REPO | [Quy tắc repo](../../../AGENTS.md) |
 
 - **Q05/Q17.** Profile có nguồn/version, limits và bộ đếm. Tính toàn request và kiểm riêng input/output/context. Giữ phần bắt buộc và protected inline. Roles Dịch/Review/Research giữ dữ liệu đúng vai trò, Research có thể dùng cấu hình Review. Đổi model do người dùng chỉ áp dụng phần chưa gửi.
@@ -178,21 +178,21 @@ P05-T01 nhận gateway P04-T01 và revision/outbox P03-T02 đã Đạt; T03 cầ
 
 Danh sách sau giữ ID của task và AC. Chọn CP theo dependency và bằng chứng trong PLAN. Chạy các ca bên dưới trên bản ghép, sau đó giao B [review một lượt cho cả CP](../../workflows/DEVELOPMENT.md#review).
 
-Công bố ngay từng CP đủ điều kiện theo [Git](../../workflows/GIT.md). Khi cần đổi ranh giới CP, ghi lại mapping, bảo toàn AC và dependency, cập nhật graph và review trước khi áp dụng.
+Công bố ngay từng CP đủ điều kiện theo [Git](../../workflows/GIT.md). Áp dụng [Spec Kit](../../workflows/SPEC_KIT.md) theo cấp độ nhiệm vụ và [cleanup bắt buộc](../../workflows/GIT.md#checkpoint-cleanup) sau mỗi checkpoint. Khi cần đổi ranh giới CP, ghi lại mapping, bảo toàn AC và dependency, cập nhật graph và review trước khi áp dụng.
 
 | Checkpoint | Phạm vi 1–3 task | Đầu vào checkpoint | Kiểm trên bản ghép trước commit/push | Tích hợp |
 |---|---|---|---|---|
-| <a id="p05-cp01"></a>P05-CP01 — Connections và provider adapter | [P05-T01](#p05-t01), [P05-T02](#p05-t02) | [P03-CP01](PHASE-03.md#p03-cp01), [P04-CP01](PHASE-04.md#p04-cp01) | P05-T01: V-01 trong phạm vi AC/TC của task; P05-T02: V-02 trong phạm vi AC/TC của task. Kiểm giao tiếp producer/consumer, stale/reopen khi có lưu dữ liệu.  V-00 cho code, B review đúng candidate. | A tích hợp, B review. |
-| <a id="p05-cp02"></a>P05-CP02 — Token, chi phí và hạn mức | [P05-T03](#p05-t03), [P05-T04](#p05-t04), [P05-T05](#p05-t05) | [P04-CP01](PHASE-04.md#p04-cp01), [P05-CP01](#p05-cp01) | P05-T03: V-03 trong phạm vi AC/TC của task; P05-T04: V-04 trong phạm vi AC/TC của task; P05-T05: V-04 trong phạm vi AC/TC của task. Kiểm giao tiếp producer/consumer, stale/reopen khi có lưu dữ liệu.  V-00 cho code, B review đúng candidate. | A tích hợp, B review. |
-| <a id="p05-cp03"></a>P05-CP03 — Request intent bền vững | [P05-T06](#p05-t06) | [P04-CP05](PHASE-04.md#p04-cp05), [P05-CP02](#p05-cp02) | P05-T06: V-05 trong phạm vi AC/TC của task. Kiểm giao tiếp producer/consumer, stale/reopen khi có lưu dữ liệu.  V-00 cho code, B review đúng candidate. | A tích hợp, B review. |
-| <a id="p05-cp04"></a>P05-CP04 — Retry và phản hồi tới muộn | [P05-T07](#p05-t07), [P05-T08](#p05-t08) | [P04-CP02](PHASE-04.md#p04-cp02), [P05-CP01](#p05-cp01), [P05-CP03](#p05-cp03) | P05-T07: V-05 trong phạm vi AC/TC của task; P05-T08: V-05 trong phạm vi AC/TC của task. Kiểm giao tiếp producer/consumer, stale/reopen khi có lưu dữ liệu.  V-00 cho code, B review đúng candidate. | A tích hợp, B review. |
-| <a id="p05-cp05"></a>P05-CP05 — Coordinator và hàng đợi | [P05-T09](#p05-t09), [P05-T10](#p05-t10) | [P03-CP03](PHASE-03.md#p03-cp03), [P03-CP05](PHASE-03.md#p03-cp05), [P05-CP03](#p05-cp03) | P05-T09: V-06 trong phạm vi AC/TC của task; P05-T10: V-06 trong phạm vi AC/TC của task. Kiểm giao tiếp producer/consumer, stale/reopen khi có lưu dữ liệu.  V-00 cho code, B review đúng candidate. | A tích hợp, B review. |
-| <a id="p05-cp06"></a>P05-CP06 — Handoff và phục hồi | [P05-T11](#p05-t11), [P05-T12](#p05-t12) | [P04-CP05](PHASE-04.md#p04-cp05), [P05-CP03](#p05-cp03), [P05-CP04](#p05-cp04), [P05-CP05](#p05-cp05) | P05-T11: V-06, V-07 trong phạm vi AC/TC của task; P05-T12: V-07 trong phạm vi AC/TC của task. Kiểm giao tiếp producer/consumer, stale/reopen khi có lưu dữ liệu.  V-00 cho code, B review đúng candidate. | A tích hợp, B review. |
-| <a id="p05-cp07"></a>P05-CP07 — Giao diện kết nối và ngân sách | [P05-T14](#p05-t14) | [P05-CP01](#p05-cp01), [P05-CP02](#p05-cp02) | P05-T14: V-08, V-11 trong phạm vi AC/TC của task. Kiểm giao tiếp producer/consumer, stale/reopen khi có lưu dữ liệu. V-11 chỉ Connections/Settings/budget của T14; Tasks thuộc CP08, toàn M5 ở CP09. V-00 cho code, B review đúng candidate. | A tích hợp, B review. |
-| <a id="p05-cp08"></a>P05-CP08 — Tasks, CLI và dispatch | [P05-T13](#p05-t13), [P05-T15](#p05-t15) | [P05-CP02](#p05-cp02), [P05-CP04](#p05-cp04), [P05-CP05](#p05-cp05), [P05-CP06](#p05-cp06), [P05-CP07](#p05-cp07) | P05-T13: V-08, V-11 trong phạm vi AC/TC của task; P05-T15: V-09 trong phạm vi AC/TC của task. Kiểm giao tiếp producer/consumer, stale/reopen khi có lưu dữ liệu. V-11 phần Tasks và hồi quy Settings đã có; CLI V-09 thuộc T15. Toàn M5 ở CP09. V-00 cho code, B review đúng candidate. | A tích hợp, B review. |
-| <a id="p05-cp09"></a>P05-CP09 — Nghiệm thu M5 | [P05-T16](#p05-t16) | M4 Đạt, [P05-CP01](#p05-cp01), [P05-CP02](#p05-cp02), [P05-CP03](#p05-cp03), [P05-CP04](#p05-cp04), [P05-CP05](#p05-cp05), [P05-CP06](#p05-cp06), [P05-CP07](#p05-cp07), [P05-CP08](#p05-cp08) | P05-T16: V-07, V-10, V-11, V-00 trong phạm vi AC/TC của task. Kiểm giao tiếp producer/consumer, stale/reopen khi có lưu dữ liệu.  Toàn §12–16, bài tự test và M5; V-00 cho code, B review đúng candidate. | A tích hợp, B review. |
+| <a id="p05-cp01"></a>P05-CP01 — Connections và provider adapter | [P05-T01](#p05-t01), [P05-T02](#p05-t02) | [P03-CP01](PHASE-03.md#p03-cp01), [P04-CP01](PHASE-04.md#p04-cp01) | P05-T01: V-01 trong phạm vi AC/TC của task; P05-T02: V-02 trong phạm vi AC/TC của task. Kiểm giao tiếp producer/consumer, stale/reopen khi có lưu dữ liệu.  V-00 cho code, B review đúng candidate. | A hoặc O tích hợp, B review. |
+| <a id="p05-cp02"></a>P05-CP02 — Token, chi phí và hạn mức | [P05-T03](#p05-t03), [P05-T04](#p05-t04), [P05-T05](#p05-t05) | [P04-CP01](PHASE-04.md#p04-cp01), [P05-CP01](#p05-cp01) | P05-T03: V-03 trong phạm vi AC/TC của task; P05-T04: V-04 trong phạm vi AC/TC của task; P05-T05: V-04 trong phạm vi AC/TC của task. Kiểm giao tiếp producer/consumer, stale/reopen khi có lưu dữ liệu.  V-00 cho code, B review đúng candidate. | A hoặc O tích hợp, B review. |
+| <a id="p05-cp03"></a>P05-CP03 — Request intent bền vững | [P05-T06](#p05-t06) | [P04-CP05](PHASE-04.md#p04-cp05), [P05-CP02](#p05-cp02) | P05-T06: V-05 trong phạm vi AC/TC của task. Kiểm giao tiếp producer/consumer, stale/reopen khi có lưu dữ liệu.  V-00 cho code, B review đúng candidate. | A hoặc O tích hợp, B review. |
+| <a id="p05-cp04"></a>P05-CP04 — Retry và phản hồi tới muộn | [P05-T07](#p05-t07), [P05-T08](#p05-t08) | [P04-CP02](PHASE-04.md#p04-cp02), [P05-CP01](#p05-cp01), [P05-CP03](#p05-cp03) | P05-T07: V-05 trong phạm vi AC/TC của task; P05-T08: V-05 trong phạm vi AC/TC của task. Kiểm giao tiếp producer/consumer, stale/reopen khi có lưu dữ liệu.  V-00 cho code, B review đúng candidate. | A hoặc O tích hợp, B review. |
+| <a id="p05-cp05"></a>P05-CP05 — Coordinator và hàng đợi | [P05-T09](#p05-t09), [P05-T10](#p05-t10) | [P03-CP03](PHASE-03.md#p03-cp03), [P03-CP05](PHASE-03.md#p03-cp05), [P05-CP03](#p05-cp03) | P05-T09: V-06 trong phạm vi AC/TC của task; P05-T10: V-06 trong phạm vi AC/TC của task. Kiểm giao tiếp producer/consumer, stale/reopen khi có lưu dữ liệu.  V-00 cho code, B review đúng candidate. | A hoặc O tích hợp, B review. |
+| <a id="p05-cp06"></a>P05-CP06 — Handoff và phục hồi | [P05-T11](#p05-t11), [P05-T12](#p05-t12) | [P04-CP05](PHASE-04.md#p04-cp05), [P05-CP03](#p05-cp03), [P05-CP04](#p05-cp04), [P05-CP05](#p05-cp05) | P05-T11: V-06, V-07 trong phạm vi AC/TC của task; P05-T12: V-07 trong phạm vi AC/TC của task. Kiểm giao tiếp producer/consumer, stale/reopen khi có lưu dữ liệu.  V-00 cho code, B review đúng candidate. | A hoặc O tích hợp, B review. |
+| <a id="p05-cp07"></a>P05-CP07 — Giao diện kết nối và ngân sách | [P05-T14](#p05-t14) | [P05-CP01](#p05-cp01), [P05-CP02](#p05-cp02) | P05-T14: V-08, V-11 trong phạm vi AC/TC của task. Kiểm giao tiếp producer/consumer, stale/reopen khi có lưu dữ liệu. V-11 chỉ Connections/Settings/budget của T14; Tasks thuộc CP08, toàn M5 ở CP09. V-00 cho code, B review đúng candidate. | A hoặc O tích hợp, B review. |
+| <a id="p05-cp08"></a>P05-CP08 — Tasks, CLI và dispatch | [P05-T13](#p05-t13), [P05-T15](#p05-t15) | [P05-CP02](#p05-cp02), [P05-CP04](#p05-cp04), [P05-CP05](#p05-cp05), [P05-CP06](#p05-cp06), [P05-CP07](#p05-cp07) | P05-T13: V-08, V-11 trong phạm vi AC/TC của task; P05-T15: V-09 trong phạm vi AC/TC của task. Kiểm giao tiếp producer/consumer, stale/reopen khi có lưu dữ liệu. V-11 phần Tasks và hồi quy Settings đã có; CLI V-09 thuộc T15. Toàn M5 ở CP09. V-00 cho code, B review đúng candidate. | A hoặc O tích hợp, B review. |
+| <a id="p05-cp09"></a>P05-CP09 — Nghiệm thu M5 | [P05-T16](#p05-t16) | M4 Đạt, [P05-CP01](#p05-cp01), [P05-CP02](#p05-cp02), [P05-CP03](#p05-cp03), [P05-CP04](#p05-cp04), [P05-CP05](#p05-cp05), [P05-CP06](#p05-cp06), [P05-CP07](#p05-cp07), [P05-CP08](#p05-cp08) | P05-T16: V-07, V-10, V-11, V-00 trong phạm vi AC/TC của task. Kiểm giao tiếp producer/consumer, stale/reopen khi có lưu dữ liệu.  Toàn §12–16, bài tự test và M5; V-00 cho code, B review đúng candidate. | A hoặc O tích hợp, B review. |
 
-Cột kiểm chứng liệt kê V theo từng task: chạy toàn bộ AC/TC bắt buộc của task đó và ca giao tiếp/hồi quy đã có trong candidate. Với V là một suite dùng chung, ghi tên/số ca thực chạy thuộc scope trong handoff; không yêu cầu ca của task tương lai để đóng CP sớm và không ghi các ca chưa có là Đạt. Các manual scope được tách rõ ở hàng liên quan; CP cuối chạy trọn phase. V-00 là bốn kiểm tra Rust trong AGENTS, áp dụng đúng nội dung checkpoint. Ca chưa có consumer phải ghi chưa áp dụng và kiểm lại tại checkpoint nhận consumer; không dùng điều này để bỏ AC bắt buộc của task đang đóng. A tích hợp tại root và ghi kết quả vào PLAN. Kết quả B của task không tự thay review bản ghép checkpoint hoặc cổng cuối phase.
+Cột kiểm chứng liệt kê V theo từng task: chạy toàn bộ AC/TC bắt buộc của task đó và ca giao tiếp/hồi quy đã có trong candidate. Với V là một suite dùng chung, ghi tên/số ca thực chạy thuộc scope trong handoff; không yêu cầu ca của task tương lai để đóng CP sớm và không ghi các ca chưa có là Đạt. Các manual scope được tách rõ ở hàng liên quan; CP cuối chạy trọn phase. V-00 là bốn kiểm tra Rust trong AGENTS, áp dụng đúng nội dung checkpoint. Ca chưa có consumer phải ghi chưa áp dụng và kiểm lại tại checkpoint nhận consumer; không dùng điều này để bỏ AC bắt buộc của task đang đóng. Vai trò điều phối (A hoặc O) tích hợp tại root và ghi kết quả vào PLAN. Kết quả B của task không tự thay review bản ghép checkpoint hoặc cổng cuối phase.
 
 ## 11. Thẻ task cho AI
 
@@ -214,11 +214,11 @@ Cột kiểm chứng liệt kê V theo từng task: chạy toàn bộ AC/TC bắ
 
 **Kiểm chứng.** P05-AC01, P05-TC01, V-01. B ưu tiên biến tồn tại nhưng không được chọn, lỗi store và thay key giữa hai request.
 
-**Sáu trường giao việc**
+**Thông tin giao việc**
 
 | Trường | Nội dung cho P05-T01 |
 |---|---|
-| Đầu vào bắt buộc | [P04-T01](PHASE-04.md#p04-t01), [P03-T02](PHASE-03.md#p03-t02). Nhận gateway P04-T01, connection policy và revision/schema P03-T01/T02 đã duyệt. Ghim candidate/report B Đạt, commit checkpoint, contract và hash tài liệu. Dependency ngoài phase phải đã công bố theo §10 và quy tắc chung; không nhận thay đổi đang review. |
+| Đầu vào bắt buộc | [P04-T01](PHASE-04.md#p04-t01), [P03-T02](PHASE-03.md#p03-t02). Nhận gateway P04-T01, connection policy và revision/schema P03-T01/T02 đã duyệt. Điều kiện nhận đầu vào và đối chiếu candidate theo [quy tắc dependency chung](../../workflows/DEVELOPMENT.md#dispatch). |
 | Hợp đồng dùng chung | Cấu hình role lưu key reference và lựa chọn hiệu lực, snapshot theo task, credential lỗi được redaction. Owner đầu ra là A-P05-T01. Quyết định còn mở theo §6 phải được chốt trước consumer. |
 | Phạm vi sở hữu | A-P05-T01 giữ Application config/credential port và `nt-model` phần adapter key theo môi trường. Phần chung do T01 giữ config/credential contract, người tích hợp giữ app registration. |
 | Kiểm thử riêng | P05-AC01 / P05-TC01, gồm các ca chi tiết §13.3. V-01. Đối chiếu Đúng ref/key được chọn, không leak trong DB/log/IPC/UI. |
@@ -241,11 +241,11 @@ Cột kiểm chứng liệt kê V theo từng task: chạy toàn bộ AC/TC bắ
 
 **Kiểm chứng.** P05-AC02, P05-TC02, V-02. B đối chiếu transcript, unknown fields và stream thiếu event hoàn tất.
 
-**Sáu trường giao việc**
+**Thông tin giao việc**
 
 | Trường | Nội dung cho P05-T02 |
 |---|---|
-| Đầu vào bắt buộc | [P05-T01](#p05-t01). Nhận connection được chọn và Gateway DTO M4. Ghim candidate/report B Đạt, commit checkpoint, contract và hash tài liệu. Dependency ngoài phase phải đã công bố theo §10 và quy tắc chung; không nhận thay đổi đang review. |
+| Đầu vào bắt buộc | [P05-T01](#p05-t01). Nhận connection được chọn và Gateway DTO M4. Điều kiện nhận đầu vào và đối chiếu candidate theo [quy tắc dependency chung](../../workflows/DEVELOPMENT.md#dispatch). |
 | Hợp đồng dùng chung | Provider normalize complete/cut/error/usage theo tài liệu chính thức được ghim lúc triển khai, giữ unknown fields trung thực. Owner đầu ra là A-P05-T02. Quyết định còn mở theo §6 phải được chốt trước consumer. |
 | Phạm vi sở hữu | A-P05-T02 giữ `nt-model` transport, capability, normalization và app composition thử. Phần chung do P04-T01 giữ gateway, T02 giữ capability/transport D02. |
 | Kiểm thử riêng | P05-AC02 / P05-TC02, gồm các ca chi tiết §13.3. V-02. Đối chiếu Không bịa field hoặc dùng response dở làm hoàn tất. |
@@ -268,11 +268,11 @@ Cột kiểm chứng liệt kê V theo từng task: chạy toàn bộ AC/TC bắ
 
 **Kiểm chứng.** P05-AC03, P05-TC03, V-03. B thử exact/estimate, trần output nhỏ dù context còn rộng và re-plan chỉ phần chưa gửi.
 
-**Sáu trường giao việc**
+**Thông tin giao việc**
 
 | Trường | Nội dung cho P05-T03 |
 |---|---|
-| Đầu vào bắt buộc | [P05-T02](#p05-t02), [P04-T02](PHASE-04.md#p04-t02). Nhận provider capability và full-payload planner M4. Ghim candidate/report B Đạt, commit checkpoint, contract và hash tài liệu. Dependency ngoài phase phải đã công bố theo §10 và quy tắc chung; không nhận thay đổi đang review. |
+| Đầu vào bắt buộc | [P05-T02](#p05-t02), [P04-T02](PHASE-04.md#p04-t02). Nhận provider capability và full-payload planner M4. Điều kiện nhận đầu vào và đối chiếu candidate theo [quy tắc dependency chung](../../workflows/DEVELOPMENT.md#dispatch). |
 | Hợp đồng dùng chung | Tokenizer/profile có provenance, trả count/estimate với margin và chẩn đoán vượt trần trước send. Owner đầu ra là A-P05-T03. Quyết định còn mở theo §6 phải được chốt trước consumer. |
 | Phạm vi sở hữu | A-P05-T03 giữ Provider capability/tokenizer binding và application preflight. Phần chung do T02 giữ capability, P04-T02 giữ planner, T03 giữ tokenizer binding. |
 | Kiểm thử riêng | P05-AC03 / P05-TC03, gồm các ca chi tiết §13.3. V-03. Đối chiếu Oracle token, diagnostics và request không gửi ở ca bị chặn. |
@@ -295,11 +295,11 @@ Cột kiểm chứng liệt kê V theo từng task: chạy toàn bộ AC/TC bắ
 
 **Kiểm chứng.** P05-AC04, P05-TC04, V-04. B kiểm cached/reasoning, FX khác chiều và việc sửa giá không tính lại lịch sử âm thầm.
 
-**Sáu trường giao việc**
+**Thông tin giao việc**
 
 | Trường | Nội dung cho P05-T04 |
 |---|---|
-| Đầu vào bắt buộc | [P05-T02](#p05-t02). Nhận usage/model identity cùng price/currency inputs được chốt. Ghim candidate/report B Đạt, commit checkpoint, contract và hash tài liệu. Dependency ngoài phase phải đã công bố theo §10 và quy tắc chung; không nhận thay đổi đang review. |
+| Đầu vào bắt buộc | [P05-T02](#p05-t02). Nhận usage/model identity cùng price/currency inputs được chốt. Điều kiện nhận đầu vào và đối chiếu candidate theo [quy tắc dependency chung](../../workflows/DEVELOPMENT.md#dispatch). |
 | Hợp đồng dùng chung | Money/ledger lưu decimal, price snapshot và actual usage theo attempt, phân biệt chưa rõ với zero. Owner đầu ra là A-P05-T04. Quyết định còn mở theo §6 phải được chốt trước consumer. |
 | Phạm vi sở hữu | A-P05-T04 giữ Domain money, application pricing/ledger và persistence cần thiết. Phần chung do T02 giữ usage normalization, T04 giữ DB-09/accounting schema. |
 | Kiểm thử riêng | P05-AC04 / P05-TC04, gồm các ca chi tiết §13.3. V-04. Đối chiếu Số tiền và adjustment đúng oracle, lịch sử còn nguyên. |
@@ -322,11 +322,11 @@ Cột kiểm chứng liệt kê V theo từng task: chạy toàn bộ AC/TC bắ
 
 **Kiểm chứng.** P05-AC05, P05-TC05, V-04. B thử dưới/bằng/trên hạn mức, N và N+1, unlimited có cap và pending reservation.
 
-**Sáu trường giao việc**
+**Thông tin giao việc**
 
 | Trường | Nội dung cho P05-T05 |
 |---|---|
-| Đầu vào bắt buộc | [P05-T03](#p05-t03), [P05-T04](#p05-t04). Nhận token budget, giá và ledger/reservations. Ghim candidate/report B Đạt, commit checkpoint, contract và hash tài liệu. Dependency ngoài phase phải đã công bố theo §10 và quy tắc chung; không nhận thay đổi đang review. |
+| Đầu vào bắt buộc | [P05-T03](#p05-t03), [P05-T04](#p05-t04). Nhận token budget, giá và ledger/reservations. Điều kiện nhận đầu vào và đối chiếu candidate theo [quy tắc dependency chung](../../workflows/DEVELOPMENT.md#dispatch). |
 | Hợp đồng dùng chung | Guard nhận effective cap/limit cùng liabilities, reserve trước send, chặn đủ tiền/call cap theo Q18/19. Owner đầu ra là A-P05-T05. Quyết định còn mở theo §6 phải được chốt trước consumer. |
 | Phạm vi sở hữu | A-P05-T05 giữ Domain budget/cap và application guard, dữ liệu config đã chốt. Phần chung do T03 giữ token count, T04 giữ money, T05 giữ reservation policy. |
 | Kiểm thử riêng | P05-AC05 / P05-TC05, gồm các ca chi tiết §13.3. V-04. Đối chiếu So tổng tiền, slot và số transport thực nhận. |
@@ -349,11 +349,11 @@ Cột kiểm chứng liệt kê V theo từng task: chạy toàn bộ AC/TC bắ
 
 **Kiểm chứng.** P05-AC06, P05-TC06, V-05. B kiểm marker, ACK và causal order từ ghi bền vững đến transport.
 
-**Sáu trường giao việc**
+**Thông tin giao việc**
 
 | Trường | Nội dung cho P05-T06 |
 |---|---|
-| Đầu vào bắt buộc | [P05-T05](#p05-t05), [P04-T10](PHASE-04.md#p04-t10). Nhận budget/reservation cùng checkpoint M4 và generation M3. Ghim candidate/report B Đạt, commit checkpoint, contract và hash tài liệu. Dependency ngoài phase phải đã công bố theo §10 và quy tắc chung; không nhận thay đổi đang review. |
+| Đầu vào bắt buộc | [P05-T05](#p05-t05), [P04-T10](PHASE-04.md#p04-t10). Nhận budget/reservation cùng checkpoint M4 và generation M3. Điều kiện nhận đầu vào và đối chiếu candidate theo [quy tắc dependency chung](../../workflows/DEVELOPMENT.md#dispatch). |
 | Hợp đồng dùng chung | Attempt intent lưu identity/input versions/reservation trước IO, hồi phục phân biệt send gap và known outcome. Owner đầu ra là A-P05-T06. Quyết định còn mở theo §6 phải được chốt trước consumer. |
 | Phạm vi sở hữu | A-P05-T06 giữ Application dispatch boundary, Series ledger và persistence. Kiểm với fake trước khi nối executable. Phần chung do T04/T05 giữ ledger/budget, T06 giữ W7-04 và dispatch seam. |
 | Kiểm thử riêng | P05-AC06 / P05-TC06, gồm các ca chi tiết §13.3. V-05. Đối chiếu So markers, số request và ledger khi mở lại. |
@@ -376,11 +376,11 @@ Cột kiểm chứng liệt kê V theo từng task: chạy toàn bộ AC/TC bắ
 
 **Kiểm chứng.** P05-AC07, P05-TC07, V-05. B thử retry hint dài, clock/restart và timeout local chưa rõ outcome.
 
-**Sáu trường giao việc**
+**Thông tin giao việc**
 
 | Trường | Nội dung cho P05-T07 |
 |---|---|
-| Đầu vào bắt buộc | [P05-T02](#p05-t02), [P05-T06](#p05-t06). Nhận transport errors, intent IDs và timer/cancel seam. Ghim candidate/report B Đạt, commit checkpoint, contract và hash tài liệu. Dependency ngoài phase phải đã công bố theo §10 và quy tắc chung; không nhận thay đổi đang review. |
+| Đầu vào bắt buộc | [P05-T02](#p05-t02), [P05-T06](#p05-t06). Nhận transport errors, intent IDs và timer/cancel seam. Điều kiện nhận đầu vào và đối chiếu candidate theo [quy tắc dependency chung](../../workflows/DEVELOPMENT.md#dispatch). |
 | Hợp đồng dùng chung | Retry phân loại nguyên nhân, giữ model/counter/deadline qua restart, outcome chưa rõ đi reconciliation. Owner đầu ra là A-P05-T07. Quyết định còn mở theo §6 phải được chốt trước consumer. |
 | Phạm vi sở hữu | A-P05-T07 giữ Application retry/cancel policy và adapter timer/cancellation seam. Phần chung do T02 giữ error class, T06 giữ intent, T07 giữ W7-08/09. |
 | Kiểm thử riêng | P05-AC07 / P05-TC07, gồm các ca chi tiết §13.3. V-05. Đối chiếu Số lần gửi, model, điều kiện và thời điểm đúng. |
@@ -403,11 +403,11 @@ Cột kiểm chứng liệt kê V theo từng task: chạy toàn bộ AC/TC bắ
 
 **Kiểm chứng.** P05-AC08, P05-TC08, V-05. B xem cả trace transport và lịch sử cho từng attempt.
 
-**Sáu trường giao việc**
+**Thông tin giao việc**
 
 | Trường | Nội dung cho P05-T08 |
 |---|---|
-| Đầu vào bắt buộc | [P05-T06](#p05-t06), [P05-T07](#p05-t07), [P04-T05](PHASE-04.md#p04-t05). Nhận attempt state, current revision và guard permit đã mô tả bằng fixture. Ghim candidate/report B Đạt, commit checkpoint, contract và hash tài liệu. Dependency ngoài phase phải đã công bố theo §10 và quy tắc chung; không nhận thay đổi đang review. |
+| Đầu vào bắt buộc | [P05-T06](#p05-t06), [P05-T07](#p05-t07), [P04-T05](PHASE-04.md#p04-t05). Nhận attempt state, current revision và guard permit đã mô tả bằng fixture. Điều kiện nhận đầu vào và đối chiếu candidate theo [quy tắc dependency chung](../../workflows/DEVELOPMENT.md#dispatch). |
 | Hợp đồng dùng chung | Chỉ attempt được phép publish trên nền hiện hành, usage muộn vẫn hạch toán đúng task/attempt. Owner đầu ra là A-P05-T08. Quyết định còn mở theo §6 phải được chốt trước consumer. |
 | Phạm vi sở hữu | A-P05-T08 giữ Application response selection/publication, ledger/history và write guard. Phần chung do T06/T07 giữ attempt, P03-T02 giữ CAS, T08 giữ fencing W7-05. |
 | Kiểm thử riêng | P05-AC08 / P05-TC08, gồm các ca chi tiết §13.3. V-05. Đối chiếu So quyền hiện hành, history, tiền và generation. |
@@ -430,11 +430,11 @@ Cột kiểm chứng liệt kê V theo từng task: chạy toàn bộ AC/TC bắ
 
 **Kiểm chứng.** P05-AC09, P05-TC09, V-06. B tự kiểm hai process, OS lock và trường hợp client không có quyền.
 
-**Sáu trường giao việc**
+**Thông tin giao việc**
 
 | Trường | Nội dung cho P05-T09 |
 |---|---|
-| Đầu vào bắt buộc | [P05-T06](#p05-t06). Nhận intent/task identity và profile/lease contract cần chốt ở ADR-005. Ghim candidate/report B Đạt, commit checkpoint, contract và hash tài liệu. Dependency ngoài phase phải đã công bố theo §10 và quy tắc chung; không nhận thay đổi đang review. |
+| Đầu vào bắt buộc | [P05-T06](#p05-t06). Nhận intent/task identity và profile/lease contract cần chốt ở ADR-005. Điều kiện nhận đầu vào và đối chiếu candidate theo [quy tắc dependency chung](../../workflows/DEVELOPMENT.md#dispatch). |
 | Hợp đồng dùng chung | IPC version/ACL/OS lock xác định Coordinator hợp lệ mỗi profile, trả lỗi hữu hạn khi thiếu quyền. Owner đầu ra là A-P05-T09. Quyết định còn mở theo §6 phải được chốt trước consumer. |
 | Phạm vi sở hữu | A-P05-T09 giữ `nt-coordinator` lifecycle/IPC/lock, workspace lease và app composition. Phần chung do T06 giữ task/attempt IDs, T09 giữ transport/lifecycle D06. |
 | Kiểm thử riêng | P05-AC09 / P05-TC09, gồm các ca chi tiết §13.3. V-06. Đối chiếu Chỉ owner hợp lệ, lỗi hữu hạn và không bypass. |
@@ -457,11 +457,11 @@ Cột kiểm chứng liệt kê V theo từng task: chạy toàn bộ AC/TC bắ
 
 **Kiểm chứng.** P05-AC10, P05-TC10, V-06. B ưu tiên ca A retry wait, B phụ thuộc A và hai thao tác claim cạnh tranh.
 
-**Sáu trường giao việc**
+**Thông tin giao việc**
 
 | Trường | Nội dung cho P05-T10 |
 |---|---|
-| Đầu vào bắt buộc | [P05-T06](#p05-t06), [P05-T09](#p05-t09), [P03-T04](PHASE-03.md#p03-t04), [P03-T10](PHASE-03.md#p03-t10). Nhận Coordinator IPC, durable queue và eligibility từ M3. Ghim candidate/report B Đạt, commit checkpoint, contract và hash tài liệu. Dependency ngoài phase phải đã công bố theo §10 và quy tắc chung; không nhận thay đổi đang review. |
+| Đầu vào bắt buộc | [P05-T06](#p05-t06), [P05-T09](#p05-t09), [P03-T04](PHASE-03.md#p03-t04), [P03-T10](PHASE-03.md#p03-t10). Nhận Coordinator IPC, durable queue và eligibility từ M3. Điều kiện nhận đầu vào và đối chiếu candidate theo [quy tắc dependency chung](../../workflows/DEVELOPMENT.md#dispatch). |
 | Hợp đồng dùng chung | Admission/grant gắn task/profile/sequence, tối đa một permit hợp lệ và replay giữ thứ tự. Owner đầu ra là A-P05-T10. Quyết định còn mở theo §6 phải được chốt trước consumer. |
 | Phạm vi sở hữu | A-P05-T10 giữ Coordinator queue/permit và application eligibility. Phần chung do T09 giữ IPC/lock, T10 giữ queue/permit D07. |
 | Kiểm thử riêng | P05-AC10 / P05-TC10, gồm các ca chi tiết §13.3. V-06. Đối chiếu Trace không có hai grant hợp lệ hoặc hai admission trái phép. |
@@ -484,11 +484,11 @@ Cột kiểm chứng liệt kê V theo từng task: chạy toàn bộ AC/TC bắ
 
 **Kiểm chứng.** P05-AC11, P05-TC11, V-06/V-07. B kiểm marker hai DB, active owner và request trace trước/sau handoff.
 
-**Sáu trường giao việc**
+**Thông tin giao việc**
 
 | Trường | Nội dung cho P05-T11 |
 |---|---|
-| Đầu vào bắt buộc | [P05-T08](#p05-t08), [P05-T10](#p05-t10). Nhận fencing attempt, queue/grant cùng hai ledger. Ghim candidate/report B Đạt, commit checkpoint, contract và hash tài liệu. Dependency ngoài phase phải đã công bố theo §10 và quy tắc chung; không nhận thay đổi đang review. |
+| Đầu vào bắt buộc | [P05-T08](#p05-t08), [P05-T10](#p05-t10). Nhận fencing attempt, queue/grant cùng hai ledger. Điều kiện nhận đầu vào và đối chiếu candidate theo [quy tắc dependency chung](../../workflows/DEVELOPMENT.md#dispatch). |
 | Hợp đồng dùng chung | Grant/ACK/release đối chiếu hai DB theo operation/sequence, task cũ hết quyền gửi sau bàn giao. Owner đầu ra là A-P05-T11. Quyết định còn mở theo §6 phải được chốt trước consumer. |
 | Phạm vi sở hữu | A-P05-T11 giữ Application handoff, Coordinator và Series ledger qua port. Phần chung do T08 giữ publication guard, T10 giữ permit, T11 giữ handoff ADR-006. |
 | Kiểm thử riêng | P05-AC11 / P05-TC11, gồm các ca chi tiết §13.3. V-06, V-07. Đối chiếu Đối chiếu operation/sequence, quyền gửi và attempt ledger. |
@@ -511,11 +511,11 @@ Cột kiểm chứng liệt kê V theo từng task: chạy toàn bộ AC/TC bắ
 
 **Kiểm chứng.** P05-AC12, P05-TC12, V-07. B thử workspace M4 nâng lên, checkpoint/ref lỗi, paused và uncertain.
 
-**Sáu trường giao việc**
+**Thông tin giao việc**
 
 | Trường | Nội dung cho P05-T12 |
 |---|---|
-| Đầu vào bắt buộc | [P05-T06](#p05-t06), [P05-T07](#p05-t07), [P05-T08](#p05-t08), [P05-T09](#p05-t09), [P05-T10](#p05-t10), [P05-T11](#p05-t11), [P04-T10](PHASE-04.md#p04-t10). Nhận attempt/checkpoint/handoff state và schema M4→M5. Ghim candidate/report B Đạt, commit checkpoint, contract và hash tài liệu. Dependency ngoài phase phải đã công bố theo §10 và quy tắc chung; không nhận thay đổi đang review. |
+| Đầu vào bắt buộc | [P05-T06](#p05-t06), [P05-T07](#p05-t07), [P05-T08](#p05-t08), [P05-T09](#p05-t09), [P05-T10](#p05-t10), [P05-T11](#p05-t11), [P04-T10](PHASE-04.md#p04-t10). Nhận attempt/checkpoint/handoff state và schema M4→M5. Điều kiện nhận đầu vào và đối chiếu candidate theo [quy tắc dependency chung](../../workflows/DEVELOPMENT.md#dispatch). |
 | Hợp đồng dùng chung | Resume xác minh quyền, money, căn cứ và pause intent trước tiếp tục, giữ counters/history. Owner đầu ra là A-P05-T12. Quyết định còn mở theo §6 phải được chốt trước consumer. |
 | Phạm vi sở hữu | A-P05-T12 giữ Application recovery, storage migration/readback và Coordinator reconciliation. Phần chung do T06/T11 giữ state writers, T12 giữ recovery/migration. |
 | Kiểm thử riêng | P05-AC12 / P05-TC12, gồm các ca chi tiết §13.3. V-07. Đối chiếu Readback giữ state, không resend hoặc reset. |
@@ -538,11 +538,11 @@ Cột kiểm chứng liệt kê V theo từng task: chạy toàn bộ AC/TC bắ
 
 **Kiểm chứng.** P05-AC13, P05-TC13, V-08/V-11. B xem vị trí nguồn, output sau chỉnh và số request thực ở ca blocked.
 
-**Sáu trường giao việc**
+**Thông tin giao việc**
 
 | Trường | Nội dung cho P05-T13 |
 |---|---|
-| Đầu vào bắt buộc | [P05-T03](#p05-t03), [P05-T10](#p05-t10), [P05-T11](#p05-t11), [P05-T12](#p05-t12). Nhận task/role/model thực, queue, usage và recovery diagnostics. Ghim candidate/report B Đạt, commit checkpoint, contract và hash tài liệu. Dependency ngoài phase phải đã công bố theo §10 và quy tắc chung; không nhận thay đổi đang review. |
+| Đầu vào bắt buộc | [P05-T03](#p05-t03), [P05-T10](#p05-t10), [P05-T11](#p05-t11), [P05-T12](#p05-t12). Nhận task/role/model thực, queue, usage và recovery diagnostics. Điều kiện nhận đầu vào và đối chiếu candidate theo [quy tắc dependency chung](../../workflows/DEVELOPMENT.md#dispatch). |
 | Hợp đồng dùng chung | UI Tasks phân biệt task đang xem với task active, pause/resume qua core, Q05 có vị trí và hành động. Owner đầu ra là A-P05-T13. Quyết định còn mở theo §6 phải được chốt trước consumer. |
 | Phạm vi sở hữu | A-P05-T13 giữ TUI Tasks, read model và hành động pause/resume/chọn B. Phần chung do T10/T12 giữ core commands, T13 giữ Tasks read state, người tích hợp giữ router. |
 | Kiểm thử riêng | P05-AC13 / P05-TC13, gồm các ca chi tiết §13.3. V-08, V-11. Đối chiếu UI state và request trace đúng. Block lỗi chưa gửi. |
@@ -565,11 +565,11 @@ Cột kiểm chứng liệt kê V theo từng task: chạy toàn bộ AC/TC bắ
 
 **Kiểm chứng.** P05-AC14, P05-TC14, V-08/V-11. B đối chiếu effective config, sentinel và các thao tác khi chưa cấp quyền.
 
-**Sáu trường giao việc**
+**Thông tin giao việc**
 
 | Trường | Nội dung cho P05-T14 |
 |---|---|
-| Đầu vào bắt buộc | [P05-T01](#p05-t01), [P05-T03](#p05-t03), [P05-T04](#p05-t04), [P05-T05](#p05-t05). Nhận effective config, token/price/budget và credential references. Ghim candidate/report B Đạt, commit checkpoint, contract và hash tài liệu. Dependency ngoài phase phải đã công bố theo §10 và quy tắc chung; không nhận thay đổi đang review. |
+| Đầu vào bắt buộc | [P05-T01](#p05-t01), [P05-T03](#p05-t03), [P05-T04](#p05-t04), [P05-T05](#p05-t05). Nhận effective config, token/price/budget và credential references. Điều kiện nhận đầu vào và đối chiếu candidate theo [quy tắc dependency chung](../../workflows/DEVELOPMENT.md#dispatch). |
 | Hợp đồng dùng chung | Settings nhập/lưu qua core, giữ snapshot task đang chạy và che giá trị bí mật ở mọi view. Owner đầu ra là A-P05-T14. Quyết định còn mở theo §6 phải được chốt trước consumer. |
 | Phạm vi sở hữu | A-P05-T14 giữ TUI Settings/connections và app wiring tới ports. Phần chung do T01/T05 giữ config/budget, T14 giữ forms, người tích hợp giữ app wiring. |
 | Kiểm thử riêng | P05-AC14 / P05-TC14, gồm các ca chi tiết §13.3. V-08, V-11. Đối chiếu Không leak/không send, giữ snapshot và counters cũ. |
@@ -592,11 +592,11 @@ Cột kiểm chứng liệt kê V theo từng task: chạy toàn bộ AC/TC bắ
 
 **Kiểm chứng.** P05-AC15, P05-TC15, V-09. B kiểm no-send và hành động tiếp theo ở từng mã thoát, kể cả Q05.
 
-**Sáu trường giao việc**
+**Thông tin giao việc**
 
 | Trường | Nội dung cho P05-T15 |
 |---|---|
-| Đầu vào bắt buộc | [P05-T08](#p05-t08), [P05-T09](#p05-t09), [P05-T10](#p05-t10), [P05-T11](#p05-t11), [P05-T12](#p05-t12), [P05-T14](#p05-t14). Nhận guard/fencing, Coordinator/recovery và config đã nối. Ghim candidate/report B Đạt, commit checkpoint, contract và hash tài liệu. Dependency ngoài phase phải đã công bố theo §10 và quy tắc chung; không nhận thay đổi đang review. |
+| Đầu vào bắt buộc | [P05-T08](#p05-t08), [P05-T09](#p05-t09), [P05-T10](#p05-t10), [P05-T11](#p05-t11), [P05-T12](#p05-t12), [P05-T14](#p05-t14). Nhận guard/fencing, Coordinator/recovery và config đã nối. Điều kiện nhận đầu vào và đối chiếu candidate theo [quy tắc dependency chung](../../workflows/DEVELOPMENT.md#dispatch). |
 | Hợp đồng dùng chung | CLI dispatch dùng đúng permit/reservation, JSON/exit/next_action phản ánh persisted state kể cả Q05. Owner đầu ra là A-P05-T15. Quyết định còn mở theo §6 phải được chốt trước consumer. |
 | Phạm vi sở hữu | A-P05-T15 giữ App CLI/composition và process harness nối Coordinator thật với transport giả. Phần chung do T08/T11/T12 giữ send/recovery, người tích hợp M5 giữ CLI/composition. |
 | Kiểm thử riêng | P05-AC15 / P05-TC15, gồm các ca chi tiết §13.3. V-09. Đối chiếu Output/exit khớp DB và transport. Không đợi stdin. |
@@ -619,11 +619,11 @@ Cột kiểm chứng liệt kê V theo từng task: chạy toàn bộ AC/TC bắ
 
 **Kiểm chứng.** P05-AC16, P05-TC16, V-07/V-10/V-11/V-00. B so quyền/tiền của cả hai task và chứng minh không double publication.
 
-**Sáu trường giao việc**
+**Thông tin giao việc**
 
 | Trường | Nội dung cho P05-T16 |
 |---|---|
-| Đầu vào bắt buộc | [P05-T01](#p05-t01), [P05-T02](#p05-t02), [P05-T03](#p05-t03), [P05-T04](#p05-t04), [P05-T05](#p05-t05), [P05-T06](#p05-t06), [P05-T07](#p05-t07), [P05-T08](#p05-t08), [P05-T09](#p05-t09), [P05-T10](#p05-t10), [P05-T11](#p05-t11), [P05-T12](#p05-t12), [P05-T13](#p05-t13), [P05-T14](#p05-t14), [P05-T15](#p05-t15), M4 Đạt. Nhận candidate model/Coordinator/UI/CLI, clock/failpoints và OS profile riêng. Ghim candidate/report B Đạt, commit checkpoint, contract và hash tài liệu. Dependency ngoài phase phải đã công bố theo §10 và quy tắc chung; không nhận thay đổi đang review. |
+| Đầu vào bắt buộc | [P05-T01](#p05-t01), [P05-T02](#p05-t02), [P05-T03](#p05-t03), [P05-T04](#p05-t04), [P05-T05](#p05-t05), [P05-T06](#p05-t06), [P05-T07](#p05-t07), [P05-T08](#p05-t08), [P05-T09](#p05-t09), [P05-T10](#p05-t10), [P05-T11](#p05-t11), [P05-T12](#p05-t12), [P05-T13](#p05-t13), [P05-T14](#p05-t14), [P05-T15](#p05-t15), M4 Đạt. Nhận candidate model/Coordinator/UI/CLI, clock/failpoints và OS profile riêng. Điều kiện nhận đầu vào và đối chiếu candidate theo [quy tắc dependency chung](../../workflows/DEVELOPMENT.md#dispatch). |
 | Hợp đồng dùng chung | Bằng chứng M5 đối chiếu quyền gửi, hai DB, giá/usage và checkpoint qua crash trên Windows. Owner đầu ra là A-P05-T16. Quyết định còn mở theo §6 phải được chốt trước consumer. |
 | Phạm vi sở hữu | A-P05-T16 giữ App fault/integration tests, fixture, tài liệu dùng thật và hồ sơ M5. Phần chung do owners T01–T15 nhận findings của mình, A-T16 tích hợp. |
 | Kiểm thử riêng | P05-AC16 / P05-TC16, gồm các ca chi tiết §13.3. V-07, V-10, V-11, V-00. Đối chiếu So trạng thái trước/sau và trace thật trên Windows. |
@@ -792,7 +792,7 @@ Hậu tố phân rã từng nhóm TC. Một ca có thể chạy nhiều biến t
 
 ## 14. Rà soát chất lượng code
 
-Áp dụng [quy trình hai model](../../workflows/DEVELOPMENT.md). A tự kiểm, tạo candidate/baseline và bàn giao. B đọc AC trước, tự kiểm hành vi và lỗi trên đúng candidate. Khi code, config, hợp đồng hoặc fixture ảnh hưởng kết quả đổi, tạo lượt mới.
+Áp dụng [quy trình điều phối và review](../../workflows/DEVELOPMENT.md) (mô hình A/B hoặc O/A/B). A tự kiểm, vai trò điều phối (A hoặc O) tạo candidate/baseline và bàn giao. B đọc AC trước, tự kiểm hành vi và lỗi trên đúng candidate. Khi code, config, hợp đồng hoặc fixture ảnh hưởng kết quả đổi, A hoặc O tạo lượt mới.
 
 | Phần | B cần đối chiếu |
 |---|---|
@@ -804,7 +804,7 @@ Hậu tố phân rã từng nhóm TC. Một ca có thể chạy nhiều biến t
 
 B ghi ca đã tự chạy, bằng chứng đã đối chiếu và phần chưa xác minh. Với fault hoặc race, đọc marker/transport receipts và DB sau reopen. So ca âm bằng fixture có thể phát hiện sai phiên bản, quyền, tiền hoặc secret.
 
-A công bố khi đủ gate của CP theo [Git](../../workflows/GIT.md). Giữ các kiểm tra parity và điều kiện [GO-FINAL](../ROADMAP.md#go-retirement-plan).
+Vai trò điều phối (A hoặc O) công bố và dọn checkpoint khi đủ gate của CP theo [Git](../../workflows/GIT.md). Giữ các kiểm tra parity và điều kiện [GO-FINAL](../ROADMAP.md#go-retirement-plan).
 
 ## 15. Điều kiện đóng phase
 
@@ -819,7 +819,7 @@ A công bố khi đủ gate của CP theo [Git](../../workflows/GIT.md). Giữ c
 
 ## 16. Bàn giao và bằng chứng
 
-Mỗi checkpoint dùng một [handoff A](../../workflows/templates/HANDOFF.md) và một [review B](../../workflows/templates/REVIEW.md) theo revision trong `docs/roadmap/evidence/phase-05/`. Ghi kết quả từng task trong cùng hồ sơ. Giữ manifest, report và ID finding của các lượt trước. Hồ sơ cổng M5 ghi thêm exit gate và kết quả bắt buộc của milestone.
+Mỗi checkpoint dùng một [handoff tích hợp](../../workflows/templates/HANDOFF.md) và một [review B](../../workflows/templates/REVIEW.md) theo revision trong `docs/roadmap/evidence/phase-05/`. Ghi kết quả từng task trong cùng hồ sơ. Giữ manifest, report và ID finding của các lượt trước. Hồ sơ cổng M5 ghi thêm exit gate và kết quả bắt buộc của milestone.
 
 PLAN nội bộ ghi trạng thái thực, candidate, report A/B, finding và bước kế tiếp. Giữ các kiểm tra bắt buộc còn thiếu ở trạng thái chờ.
 
@@ -906,7 +906,7 @@ Thoát các phiên của hồ sơ thử rồi dùng lệnh tạo lại hồ sơ 
 
 ### 16.5. Bàn giao kết quả
 
-A ghi handoff, B ghi verdict riêng. Sau mỗi lượt, A cập nhật PLAN và liên kết tới receipt. Chỉ mở việc tiếp theo khi đủ đầu vào theo §10 và §11.
+Vai trò điều phối (A hoặc O) ghi handoff, cập nhật PLAN (kèm kết quả cleanup checkpoint theo [Git](../../workflows/GIT.md#checkpoint-cleanup)) và liên kết tới receipt; B ghi verdict riêng. Chỉ mở việc tiếp theo khi đủ đầu vào theo §10, §11 và [quy tắc dependency chung](../../workflows/DEVELOPMENT.md#dispatch).
 
 ### 16.6. Rà và bỏ Go dần
 

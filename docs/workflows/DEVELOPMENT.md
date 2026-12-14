@@ -1,58 +1,115 @@
-# Thực hiện và review tại root
+# Thực hiện, điều phối và review tại root
 
-Owner giao mục tiêu, phạm vi và kế hoạch. A triển khai và mặc định kiêm điều phối. A tự chọn việc đủ đầu vào, sửa kỹ thuật, bàn giao checkpoint cho B do Owner chọn, xử lý finding, xác minh, [công bố và dọn](GIT.md), cập nhật PLAN rồi nhận việc kế tiếp trong phạm vi đã duyệt.
+Quy trình hỗ trợ đồng thời mô hình **A/B** mặc định (Model A triển khai và điều phối; Model B review độc lập) và mô hình **O/A/B** (Orchestrator O lập kế hoạch, chia việc, quản lý `PLAN.md`, Git, candidate, chọn B và cleanup; các Model A được phân công triển khai, viết test và tự kiểm trong lượt viết được cấp; Model B review độc lập). Yêu cầu rõ ràng của Owner về phạm vi (ví dụ chỉ kiểm tra hoặc phân tích) có hiệu lực xuyên suốt và không phát sinh branch, phiếu, commit hay PR.
+
+## Mô hình hoạt động và ma trận quyền hạn
+
+Trong mô hình **A/B**, Model A giữ toàn bộ quyền triển khai và điều phối trong phạm vi được giao (lựa chọn task đủ dependency, nghiên cứu song song bằng agent đọc, sửa implementation đã merge khi cần, bổ sung regression test, xử lý lỗi build/test/CI/conflict, tự chọn B khi Owner chưa chỉ định, quản lý Git/PLAN/cleanup). Trong mô hình **O/A/B**, O có thể giao các phần việc phù hợp cho nhiều A (kể cả model thấp hơn cho tác vụ tương ứng) và trực tiếp rà soát đầu ra của từng A trước khi chuyển sang review B; **hoạt động tự kiểm của chính phiên Orchestrator không được tính là review B**.
+
+| Quyền hạn | O | A khi có O | A thông thường | B |
+|---|:---:|:---:|:---:|:---:|
+| Đọc source và tài liệu | ✓ | ✓ | ✓ | ✓ |
+| Phân tích yêu cầu | ✓ | ✓ | ✓ | ✓ |
+| Lập kế hoạch tổng thể | ✓ | | ✓ | |
+| Phân công agent | ✓ | | ✓ | |
+| Quản lý dependency | ✓ | | ✓ | |
+| Cập nhật `PLAN.md` | ✓ | | ✓ | |
+| Triển khai source code | | ✓ | ✓ | |
+| Viết và sửa test | | ✓ | ✓ | |
+| Chạy kiểm thử | ✓ | ✓ | ✓ | ✓ |
+| Tự kiểm implementation | ✓ | ✓ | ✓ | |
+| Thao tác Git thay đổi trạng thái | ✓ | | ✓ | |
+| Cố định candidate | ✓ | | ✓ | |
+| Chọn reviewer B | ✓ | | ✓ | |
+| Review độc lập | | | | ✓ |
+| Đóng finding độc lập | | | | ✓ |
+| Công bố PR và merge được cấp quyền | ✓ | | ✓ | |
+| Chịu trách nhiệm cleanup | ✓ | | ✓ | |
+
+### Quy tắc lựa chọn Model B
+
+1. Ưu tiên model và cấu hình do Owner chỉ định.
+2. Nếu chưa có chỉ định, A hoặc O tự chọn reviewer phù hợp trong các model khả dụng, ghi nhận model yêu cầu và model thực tế khi xác định được; không ghi cứng tên hay phiên bản model cụ thể trong quy tắc dự án.
+3. B phải chạy trong phiên mới, độc lập với quá trình triển khai và khác tất cả các model A đã tham gia implementation của candidate; B được phép dùng cùng loại model với O nếu chạy trong phiên mới và model đó không tham gia implementation.
+4. B tự đánh giá từ yêu cầu, specification, candidate và bằng chứng cần thiết. Nếu không có B hợp lệ, giữ trạng thái `Chờ review` và tiếp tục các công việc độc lập đủ điều kiện.
+
+<a id="workflow-tiers"></a>
+
+## Phân loại nhiệm vụ và mức kiểm soát
+
+| Công việc | Spec Kit | Review | Công bố |
+|---|---|---|---|
+| Nghiên cứu, phân tích, kiểm tra | Không | Không | Không |
+| Sửa chính tả, liên kết tài liệu thông thường | Không | Tự kiểm | Draft PR |
+| Cập nhật tài liệu thông thường | Không | Tự kiểm | Draft PR |
+| Bug fix nhỏ ngoài roadmap | Rút gọn | Tự kiểm | Draft PR |
+| Refactor nội bộ rủi ro thấp | Rút gọn | Tự kiểm | Draft PR |
+| Điều chỉnh UI nhỏ ngoài roadmap | Rút gọn | Tự kiểm | Draft PR |
+| Sửa nhỏ trong checkpoint roadmap | Rút gọn | B tại checkpoint | Theo quy trình checkpoint |
+| Tính năng roadmap mới | Đầy đủ | B | Theo quy trình checkpoint |
+| Thay đổi kiến trúc, hợp đồng, migration | Đầy đủ | B | Theo quy trình có review |
+| Bảo mật, dữ liệu, quyền agent, CI | Theo ảnh hưởng thiết kế | B | Theo quy trình có review |
+| Milestone và nghiệm thu | Kế thừa hồ sơ | B và con người theo yêu cầu | Theo exit gate |
+
+<a id="high-risk"></a>
+
+### Xác định thay đổi rủi ro cao
+
+Bắt buộc review độc lập B khi thay đổi ảnh hưởng đến kiến trúc nền tảng và ranh giới crate; public API, CLI contract, JSON schema hoặc định dạng lưu trữ; database, migration, transaction và recovery; tính toàn vẹn của EPUB, bản dịch hoặc lịch sử revision; credential, bảo mật và quyền truy cập dữ liệu; provider, ngân sách, chi phí token và cơ chế thực thi; điều kiện nghiệm thu hoặc chất lượng kiểm thử; quyền hạn agent, quy trình review và CI bảo vệ dự án; hoặc thao tác có khả năng làm mất dữ liệu. Khi một nhiệm vụ thuộc nhiều nhóm, áp dụng mức kiểm tra cao nhất có liên quan.
 
 <a id="dispatch"></a>
 
-## Nhận việc
+## Nhận việc và quy tắc dependency
 
-1. Đọc dòng hiện hành trong PLAN, [graph](../roadmap/PARALLEL_TASKS.json), thẻ task và dependency trực tiếp. Ghim phiên bản đặc tả, ADR, AC/TC, đầu vào và quyết định liên quan. Phân xử theo phạm vi và phê duyệt của từng nguồn như [bản đồ tài liệu](../README.md). Nếu thiếu căn cứ, tìm lại đúng bản trước khi xử lý phần phụ thuộc.
-2. Làm một task, hoặc đăng ký trước trong PLAN một nhóm 2–3 task gắn chặt với đầu ra kiểm được. Ghi phạm vi, trách nhiệm đối với hợp đồng chung và ID migration. Dùng [Spec Kit](SPEC_KIT.md) đúng đối tượng. Mỗi checkpoint (CP) có 1–3 task. Giữ thành viên, cạnh và cổng đã duyệt. Thứ tự số CP chỉ giúp tra cứu.
-3. Các task trong cùng CP có thể dùng đầu ra của nhau theo thứ tự dependency và được nghiệm thu cùng nhau. Với đầu vào từ CP khác, chỉ nhận sau verdict Đạt bao phủ task cung cấp. Trong cùng phase có thể nhận trước công bố khi thẻ task cho phép. Giữa các phase phải ghim published head, merge SHA, ancestry, review và hậu kiểm của CP cung cấp. CP chỉ có tài liệu private dùng manifest và verdict đã bàn giao.
-4. Đối chiếu HEAD, index, thay đổi trên đĩa, input local và trạng thái thực với receipt khi tiếp tục phiên. Các trường `status` và `parallelExamples` trong graph chỉ phản ánh kế hoạch. Giữ riêng trạng thái chờ dependency, chờ review, chờ công bố, chờ hậu kiểm và chờ người nghiệm thu.
+| Quan hệ | Điều kiện nhận đầu vào |
+|---|---|
+| Task cùng checkpoint | Đầu ra kỹ thuật sẵn sàng và đã kiểm tra phần liên quan |
+| Checkpoint khác cùng phase | Có verdict B hợp lệ, cho phép nhận trước công bố khi thẻ task quy định |
+| Checkpoint khác phase | Đã review, merge và hậu kiểm |
+| Checkpoint private | Manifest, verdict B và xác nhận bàn giao |
+| Milestone | Đủ điều kiện nghiệm thu tương ứng |
+
+1. Đọc dòng hiện hành trong `PLAN.md`, [graph](../roadmap/PARALLEL_TASKS.json), thẻ task và dependency trực tiếp; ghim phiên bản đặc tả, ADR, AC/TC và quyết định hiệu lực. Dùng [Spec Kit](SPEC_KIT.md) theo đúng cấp độ.
+2. Giữ thành viên checkpoint, cạnh dependency và cổng đã duyệt. Mỗi nhóm task trong cùng checkpoint dùng chung đầu ra theo thứ tự dependency và kiểm tích hợp chung trước khi giao B; không chặn nhầm giữa các task cùng checkpoint để chờ commit hay verdict riêng.
+3. Đối chiếu HEAD, index, thay đổi trên đĩa, input local và receipt khi khôi phục hoặc tiếp nhận phiên. Các trường `status` và `parallelExamples` trong graph chỉ là ảnh chụp khi lập kế hoạch.
 
 <a id="ownership"></a>
 
 ## Một người thao tác root
 
-Dùng duy nhất checkout gốc cho công việc mới. PLAN có một người ghi, mặc định là A. Mỗi việc đang mở chỉ cần mã task/CP, phạm vi, người giữ lượt, candidate, trạng thái, link bằng chứng và bước tiếp. Khi đổi vai, người trước dừng Git, build, test, watcher, formatter và các tác vụ nền có thể ghi. Xác nhận đã nhường quyền trước khi người sau thao tác. Khi mất phiên, kiểm tiến trình và identity trước khi tiếp quản.
+Giữ nguyên nguyên tắc **một người ghi, nhiều người đọc** trên checkout gốc. Nhiều agent có thể nghiên cứu, phân tích, đọc source và chuẩn bị kế hoạch cho nhiệm vụ độc lập song song; khi cần sửa file, O phân lượt viết tuần tự cho từng A và agent nhận lượt chỉ sửa trong phạm vi được giao. Không mặc định tạo worktree, checkout hoặc thư mục `target` riêng cho từng agent.
 
-Chỉ người giữ lượt dùng Git hoặc chạy tác vụ có thể thay đổi trạng thái chung. Nhiều người có thể đọc đầu vào cố định và phân tích song song. Trong lượt B, A dừng ghi kể cả PLAN và con trỏ Spec Kit. B chỉ dùng output thử riêng và ghi report của B. Chọn DB, profile, cổng và fixture biệt lập khi có nguy cơ nhiễm dữ liệu.
+Chỉ người giữ lượt ghi dùng Git hoặc chạy tác vụ thay đổi trạng thái chung. Khi đổi lượt (kể cả bàn giao cho B), người trước dừng build, test, watcher, formatter và tác vụ ghi rồi xác nhận trả lượt; khi mất phiên, kiểm tra tiến trình và trạng thái thực trước khi tiếp quản. Trong lượt B review, A và O dừng mọi thao tác làm thay đổi candidate kể cả `PLAN.md` và `.specify/feature.json`; B chỉ dùng output thử riêng và ghi report B.
 
 <a id="regression"></a>
 
-## Bảo vệ hành vi và hợp đồng
+## Bảo vệ hành vi, hợp đồng và xử lý lỗi
 
-A được sửa implementation đã merge ở bất kỳ phase nào trong phạm vi mục tiêu. Áp dụng cùng tiêu chuẩn cho bug, refactor, tối ưu, đổi ranh giới nội bộ, nâng dependency, xử lý conflict ở core hoặc test và sửa lỗi sau merge.
+A (hoặc O phân công A) được sửa implementation đã merge trong phạm vi mục tiêu cho bug, refactor, tối ưu, đổi ranh giới nội bộ, nâng dependency hoặc xử lý conflict. Mọi thay đổi tuân thủ [ranh giới kiến trúc, hợp đồng dùng chung, xử lý lỗi, đặt tên và tổ chức thành phần](../../AGENTS.md#architecture-and-engineering-rules).
 
-- Nêu lý do, hành vi phải giữ và căn cứ được duyệt. Nếu chạm nhiều miền, lần theo caller, public API/CLI, dạng lưu, lỗi, UX, nền tảng và consumer liên quan. Giữ tương thích dữ liệu cũ và migration đã phát hành. Ghi quyết định kỹ thuật có ảnh hưởng bền vững vào ADR thích hợp.
-- Giữ hoặc bổ sung regression test. Tái hiện lỗi trên baseline khi có thể, kiểm cả đường lỗi và hành vi lân cận. Dùng oracle độc lập. Với thay đổi hiệu năng, so trên đầu vào và môi trường tương đương.
-- Chỉ sửa kỳ vọng sai khi yêu cầu hiện hành xác định rõ kết quả đúng. Ghi căn cứ và kiểm lại coverage của cả hai phía khi giải conflict. Cấm bỏ, skip, nới assertion, đổi golden theo output sai hoặc giảm gate để che regression. B kiểm cả test và implementation.
+- Nêu lý do, hành vi phải giữ và căn cứ được duyệt; theo dõi caller, public API/CLI, dạng lưu, đường lỗi, UX, nền tảng và consumer liên quan. Giữ tương thích dữ liệu cũ và migration đã phát hành; ghi quyết định bền vững vào ADR thích hợp.
+- Giữ hoặc bổ sung regression test bằng oracle độc lập; tái hiện lỗi trên baseline khi có thể; kiểm cả đường lỗi và hành vi lân cận. Cấm bỏ, skip, nới assertion, đổi golden theo output sai hoặc giảm gate để che regression.
 
 <a id="review"></a>
 
-## Cố định và kiểm độc lập
+## Quản lý PLAN, candidate và review độc lập
 
-Trong lúc triển khai, A chạy ca nhỏ khi cần chẩn đoán. Khi hoàn tất CP, A kiểm tất cả AC/TC bắt buộc của từng task và các đường tích hợp trên bản ghép theo [chiến lược kiểm thử](TEST_STRATEGY.md). A chốt candidate đã kiểm, ghi kết quả vào một [handoff](templates/HANDOFF.md) theo revision, chuyển sang `Chờ review` và nhường root. B review một lượt cho toàn CP, kể cả khi CP có nhiều task hoặc chỉ thay tài liệu.
+`PLAN.md` chỉ cần giữ trạng thái hiện hành: mục tiêu và phạm vi, chế độ A/B hoặc O/A/B, người giữ lượt, task và checkpoint hiện tại, branch và candidate, trạng thái review/blocker/dependency, liên kết bằng chứng, kết quả cleanup và bước tiếp theo. Không cập nhật `PLAN.md` sau từng chỉnh sửa nhỏ; chỉ cập nhật khi thay đổi trạng thái công việc có ý nghĩa. Lịch sử chi tiết lưu ở `PLAN.history.md` hoặc kho `docs/roadmap/evidence/`.
 
-- **Bản Git.** Ghi commit nền, base tích hợp, branch và phạm vi. A stage đúng các file cho phép, gồm file mới, sau khi kiểm index không lẫn nội dung ngoài phạm vi. Ghim tree ID bằng `git write-tree`. Ghi diff theo base và parent dự kiến. Ghim thêm cấu hình, dependency, file untracked/ignored, spec, ADR, fixture và quyền ảnh hưởng kết quả bằng revision hoặc SHA-256. Với bản thuần private, dùng danh sách file và hash có thể đọc lại. Bảo toàn input thật khi không thể khôi phục từ Git.
-- **Bắt đầu kiểm.** B dùng phiên và model khác A theo [AGENTS](../../AGENTS.md#independent-review). B đọc yêu cầu, AC và cổng trước nhận định của A. So HEAD, index với tree đã ghim, diff với base, thay đổi chưa stage và nội dung thực trên đĩa, kể cả input ngoài Git. Xử lý quy tắc xuống dòng khi cần so byte. Root có thay đổi độc lập được giữ nếu chứng minh chúng không ảnh hưởng candidate.
-- **Kết luận.** B tự chạy kiểm tra phù hợp, xem assertion, consumer, failure path, test discovery, oracle và kiểm thủ công. Ghi môi trường, lệnh, số ca liên quan thực chạy, kết quả và giới hạn. So lại identity trước khi viết [report độc lập](templates/REVIEW.md). B giữ nguyên source, test chính thức, tài liệu, PLAN và report của A. B trả lượt cho A.
-- **Verdict.** Chọn một trong `Đạt`, `Cần sửa`, `Chưa đủ bằng chứng`. Mỗi finding có ID ổn định, ảnh hưởng, căn cứ và cách tái hiện. P0–P2 vi phạm nghĩa vụ hoặc AC và chặn nghiệm thu phạm vi tương ứng. P3 là đề nghị tùy chọn. Ghi riêng đề nghị tùy chọn. Thiếu kiểm bắt buộc hoặc có writer chen ngang khiến identity bất định thì giữ chờ xác minh. Khi chờ model B do Owner chọn, giữ `Chờ review`.
-- **Sửa và kiểm lại.** A sửa hoặc phản hồi bằng spec/test. Chỉ B đóng hoặc mở lại finding. Giữ report từng vòng. Nếu chỉ bổ sung bằng chứng, đối chiếu lại cùng candidate. Đổi source, test, base, contract hoặc căn cứ thì ghim revision mới và B kiểm lại phần bị ảnh hưởng cùng bản tích hợp. Cập nhật tiến độ thuần túy nằm ngoài candidate.
+- **Xác định candidate:** Dùng baseline commit, Git tree (`git write-tree`) và staged diff để xác định candidate; chỉ bổ sung SHA-256 cho đầu vào ngoài Git có ảnh hưởng thực tế; không sao chép toàn bộ repository hay toàn bộ tài liệu sang thư mục snapshot. Cập nhật tiến độ đơn thuần nằm ngoài candidate.
+- **Handoff:** Công việc thông thường miễn B chỉ cần một bản tổng kết (phạm vi, thay đổi, kiểm thử, kết quả, giới hạn). Checkpoint roadmap hoặc thay đổi rủi ro cao dùng một [handoff tích hợp](templates/HANDOFF.md) chung cho cả lượt (kể cả khi nhiều A tham gia cùng checkpoint).
+- **Review và finding:** B đối chiếu candidate lúc đầu và trước verdict, tự chạy kiểm tra cần thiết trên môi trường phù hợp và ghi một [report độc lập](templates/REVIEW.md) với verdict `Đạt`, `Cần sửa` hoặc `Chưa đủ bằng chứng`. Finding `P0–P2` chặn nghiệm thu phần liên quan; `P3` là khuyến nghị tùy chọn. Chỉ B đóng hoặc mở lại finding độc lập. Khi sửa finding, chạy lại phần kiểm bị ảnh hưởng và đường tích hợp liên quan; tái sử dụng kết quả còn hiệu lực khi candidate, đầu vào và phạm vi không đổi; không lặp nhiều lượt review trùng nhau giữa từng task, checkpoint và PR khi cùng một báo cáo hợp lệ đã bao phủ đúng phạm vi.
 
-## Điều kiện hoàn thành
+<a id="điều-kiện-hoàn-thành"></a>
 
-Để hoàn thành CP, A đồng bộ tài liệu và đáp ứng các AC, phép kiểm bắt buộc của từng task. B ghi một verdict cho các task và phần tích hợp trong cùng báo cáo. Chỉ đóng CP khi B kết luận Đạt trên đúng candidate. Nếu checkpoint và mốc bàn giao PR dùng đúng candidate và cùng đầu vào, dùng lại verdict cùng các kết quả còn hiệu lực. Công bố và xác nhận consumer theo [Git](GIT.md).
+### Điều kiện hoàn thành
 
-Review cuối phase hoặc cổng từng phần kiểm toàn bộ ma trận, phạm vi tích hợp, manual, quyết định còn mở, rollback và exit gate trên candidate cuối. Với M0 giữ từng cổng và giới hạn nền tảng. Với M2–M9 kiểm các milestone tiên quyết, bài thử và xác nhận con người khi được yêu cầu. Kết quả giả lập, test rỗng hoặc một bản build thành công chỉ chứng minh phần đã thực sự kiểm.
+Đóng checkpoint khi hoàn tất AC và kiểm tra bắt buộc của các task trong phạm vi, đồng bộ tài liệu liên quan, nhận verdict `Đạt` từ B trên đúng candidate (tái sử dụng verdict/kết quả còn hiệu lực nếu candidate, đầu vào và phạm vi không đổi), rồi hoàn tất công bố, hậu kiểm và cleanup theo [Git](GIT.md). Review cuối phase hoặc milestone kiểm toàn bộ ma trận, phần tích hợp, manual, quyết định còn mở, rollback, exit gate và xác nhận con người khi được yêu cầu.
 
 <a id="escalation"></a>
 
-## Quyết định thuộc Owner
+## Thẩm quyền quyết định và chuyển Owner
 
-A tự xử lý chi tiết triển khai, tổ chức code, dependency trong giới hạn, lỗi CI, tài liệu, finding, kiểm thử, Git và cleanup được cấp. Truy lại phê duyệt đã có trước khi chuyển quyết định.
+Agent chủ động xử lý tổ chức code trong ranh giới được duyệt, chi tiết triển khai, refactor implementation đã merge trong phạm vi nhiệm vụ, bổ sung/cải thiện test, sửa lỗi build/lint/CI/dependency tương thích, xử lý finding của B, biên tập/tổ chức tài liệu, phân loại mức Spec Kit, chọn B khi Owner chưa chỉ định, và quản lý tài nguyên tạm cùng cleanup được cấp quyền.
 
-Hỏi Owner khi cần đổi mục tiêu, phạm vi hay yêu cầu đã duyệt, kiến trúc nền tảng, hợp đồng quan trọng, UX lớn, ngân sách, ranh giới bảo mật/quyền dữ liệu, hoặc chấp nhận rủi ro mất dữ liệu không phục hồi. Gửi quyết định phát hành và nghiệm thu milestone đến đúng người. Tôn trọng quyền riêng về README và nhánh trong [quy trình Git](GIT.md).
-
-Nêu ngắn vấn đề, lý do cần quyết định, phương án, khuyến nghị và tác động. Ghi blocker, chỉ dừng phần phụ thuộc và tiếp tục việc độc lập đủ điều kiện khi root an toàn. Với trở ngại kỹ thuật, tự thử cách khắc phục hợp lệ, ghi phần chưa xác minh và báo chặn cụ thể nếu hết cách.
+Chỉ chuyển Owner khi cần thay đổi mục tiêu hoặc yêu cầu sản phẩm đã duyệt; thay đổi kiến trúc nền tảng hoặc hợp đồng quan trọng; thay đổi UX lớn; thay đổi ngân sách hoặc quyền dịch vụ trả phí; chấp nhận nguy cơ mất dữ liệu không phục hồi; chỉnh sửa `README.md` gốc và banner; nghiệm thu milestone cần con người; hoặc phát hành chính thức và thay đổi quyền nhánh. Khi gặp quyết định thuộc Owner, chỉ tạm dừng phần phụ thuộc trực tiếp và tiếp tục các công việc độc lập đủ điều kiện.

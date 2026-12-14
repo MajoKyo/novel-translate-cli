@@ -1,0 +1,168 @@
+name: Agent Workflow
+
+on:
+  push:
+    branches:
+      - rewrite/rust
+      - main
+    paths:
+      - AGENTS.md
+      - .gitignore
+      - Cargo.toml
+      - docs/**
+      - .agents/**
+      - .specify/**
+      - scripts/quality/**
+      - .github/workflows/agent-workflow.yml
+  pull_request:
+    paths:
+      - AGENTS.md
+      - .gitignore
+      - Cargo.toml
+      - docs/**
+      - .agents/**
+      - .specify/**
+      - scripts/quality/**
+      - .github/workflows/agent-workflow.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-workflow-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  workflow-quality:
+    name: Workflow quality
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Run static workflow checks
+        shell: bash
+        run: python3 -m scripts.quality
+
+      - name: Run static quality unit tests
+        shell: bash
+        run: python3 -m unittest scripts.quality.tests.test_docs scripts.quality.tests.test_skills scripts.quality.tests.test_roadmap scripts.quality.tests.test_ignore -v
+
+  storage-tests:
+    name: Storage tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Run storage inventory tests (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          python3 -m unittest scripts.quality.tests.test_storage -v
+          python3 -m scripts.quality storage --json > /dev/null
+
+      - name: Run storage inventory tests (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (Get-Command py -ErrorAction SilentlyContinue) {
+            py -3 -m unittest scripts.quality.tests.test_storage -v
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            py -3 -m scripts.quality storage --json | Out-Null
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } else {
+            python -m unittest scripts.quality.tests.test_storage -v
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            python -m scripts.quality storage --json | Out-Null
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+  speckit-linux:
+    name: Spec Kit Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Run Spec Kit Linux tests
+        shell: bash
+        run: |
+          python3 -m unittest scripts.quality.tests.test_speckit -v
+          python3 -m scripts.quality.tests.speckit_scenarios run --platform linux --output "${RUNNER_TEMP}/linux-speckit.json"
+
+      - name: Upload Linux Spec Kit results
+        uses: actions/upload-artifact@v7
+        with:
+          name: speckit-linux-results
+          path: ${{ runner.temp }}/linux-speckit.json
+          if-no-files-found: error
+
+  speckit-windows:
+    name: Spec Kit Windows
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Run Spec Kit Windows tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $outputFile = Join-Path $env:RUNNER_TEMP 'windows-speckit.json'
+          if (Get-Command py -ErrorAction SilentlyContinue) {
+            py -3 -m unittest scripts.quality.tests.test_speckit -v
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            py -3 -m scripts.quality.tests.speckit_scenarios run --platform windows --output $outputFile
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } else {
+            python -m unittest scripts.quality.tests.test_speckit -v
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            python -m scripts.quality.tests.speckit_scenarios run --platform windows --output $outputFile
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+      - name: Upload Windows Spec Kit results
+        uses: actions/upload-artifact@v7
+        with:
+          name: speckit-windows-results
+          path: ${{ runner.temp }}/windows-speckit.json
+          if-no-files-found: error
+
+  compatibility:
+    name: Compatibility
+    runs-on: ubuntu-24.04
+    needs: [speckit-linux, speckit-windows]
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Download Linux Spec Kit results
+        uses: actions/download-artifact@v7
+        with:
+          name: speckit-linux-results
+          path: ${{ runner.temp }}/compare/linux
+
+      - name: Download Windows Spec Kit results
+        uses: actions/download-artifact@v7
+        with:
+          name: speckit-windows-results
+          path: ${{ runner.temp }}/compare/windows
+
+      - name: Compare Linux and Windows Spec Kit results
+        shell: bash
+        run: |
+          python3 -m scripts.quality.tests.speckit_scenarios compare \
+            "${RUNNER_TEMP}/compare/linux/linux-speckit.json" \
+            "${RUNNER_TEMP}/compare/windows/windows-speckit.json"

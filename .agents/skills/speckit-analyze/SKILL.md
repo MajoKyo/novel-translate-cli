@@ -59,7 +59,7 @@ Identify inconsistencies, duplications, ambiguities, and underspecified items ac
 
 ## Operating Constraints
 
-**STRICTLY READ-ONLY**: Do **not** modify any files. Output a structured analysis report. Offer an optional remediation plan (user must explicitly approve before any follow-up editing commands would be invoked manually).
+**STRICTLY READ-ONLY**: Do **not** modify any files, including `.specify/feature.json`. Always set `SPECIFY_FEATURE_NO_PERSIST=1` when invoking prerequisite scripts during analysis, output a structured analysis report, and offer an optional remediation plan (the user or active writer must explicitly authorize follow-up edits before applying them).
 
 **Constitution Authority**: The project constitution (`.specify/memory/constitution.md`) is **non-negotiable** within this analysis scope. Constitution conflicts are automatically CRITICAL and require adjustment of the spec, plan, or tasks—not dilution, reinterpretation, or silent ignoring of the principle. If a principle itself needs to change, that must occur in a separate, explicit constitution update outside `$speckit-analyze`.
 
@@ -67,7 +67,12 @@ Identify inconsistencies, duplications, ambiguities, and underspecified items ac
 
 ### 1. Initialize Analysis Context
 
-Run `.specify/scripts/powershell/check-prerequisites.ps1 -Json -RequireSpec -RequireTasks -IncludeTasks` once from repo root and parse JSON for FEATURE_DIR and AVAILABLE_DOCS. Derive absolute paths:
+Run the prerequisite check **with `SPECIFY_FEATURE_NO_PERSIST=1`** once from repo root so `.specify/feature.json` is never modified even when `SPECIFY_FEATURE_DIRECTORY` is set, and parse JSON for `FEATURE_DIR` and `AVAILABLE_DOCS`:
+
+- **Linux / macOS / POSIX:** `SPECIFY_FEATURE_NO_PERSIST=1 .specify/scripts/bash/check-prerequisites.sh --json --require-spec --require-tasks --include-tasks`
+- **Windows / PowerShell:** `$env:SPECIFY_FEATURE_NO_PERSIST='1'; .specify/scripts/powershell/check-prerequisites.ps1 -Json -RequireSpec -RequireTasks -IncludeTasks`
+
+Derive absolute paths:
 
 - SPEC = FEATURE_DIR/spec.md
 - PLAN = FEATURE_DIR/plan.md
