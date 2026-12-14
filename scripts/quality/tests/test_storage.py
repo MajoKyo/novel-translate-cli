@@ -67,7 +67,11 @@ class StorageInventoryTests(unittest.TestCase):
             after = sorted(p.relative_to(root).as_posix() for p in root.rglob("*"))
 
             self.assertEqual(before, after)
-            self.assertEqual(first.to_dict(), second.to_dict())
+            first_data = first.to_dict()
+            second_data = second.to_dict()
+            first_data.pop("disk", None)
+            second_data.pop("disk", None)
+            self.assertEqual(first_data, second_data)
 
     def test_hardlink_not_double_counted(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

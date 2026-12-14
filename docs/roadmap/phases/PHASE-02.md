@@ -1,12 +1,12 @@
 # PHASE 02 — LƯU TRỮ WORKSPACE VÀ NHẬP EPUB
 
-> CP01–11 đã công bố. [Tương tác chuột T22/CP12](#p02-mouse-input) đã triển khai và được Owner duyệt ngày 05/12/2026 (gộp cùng bản sửa thư mục tập gọn `vol-XX` schema v5, hạn mức bộ nhớ nhập nhiều tập và xử lý Kobo EPUB; Owner miễn B review riêng lượt gộp này). **Phase 02 / M2 vẫn mở** chờ hoàn tất các bước kiểm tra bổ sung và nghiệm thu cuối của Owner.
+> **Owner đã chốt Phase 02 / M2 ngày 12/12/2026.** [Bảng kết quả](#p02-m2) ghi đủ 28 task, 15 checkpoint và bản chốt [#43](https://github.com/MajoKyo/novel-translate-cli/pull/43) trên `rewrite/rust`. Xem [đầu vào Phase 03](../ROADMAP.md#m2-handoff).
 
 > [Task và checkpoint](#p02-schedule) dùng [quy trình triển khai và review](../../workflows/DEVELOPMENT.md). Ghim đầu vào theo revision.
 
-> Áp dụng [quy trình Git](../../workflows/GIT.md). Consumer ngoài phase nhận CP code sau merge và hậu kiểm, hoặc manifest và B review của CP private. Trạng thái trong kế hoạch phản ánh thời điểm lập. Xem PLAN nội bộ khi nhận việc.
+> Áp dụng [quy trình Git](../../workflows/GIT.md). Consumer ngoài phase nhận CP code sau merge và hậu kiểm, hoặc manifest và B review của CP private. Xem [§16.1](#p02-m2) để tra trạng thái cuối và PLAN nội bộ để tra từng lần bàn giao.
 
-> **Căn cứ lịch sử — kế hoạch v0.3 · 09/11/2026, trạng thái ban đầu Chưa bắt đầu.** Bản kế hoạch nhận hợp đồng từ M0-02-r01 (‘phase-00/M0-02.review-r01.md’ trong evidence) và chuẩn bị công việc sau M1. Trạng thái hiện hành ở §1, §16–19; dòng lịch sử này không thay kết quả công bố. Căn cứ là yêu cầu đã chốt và thiết kế. Thay đổi trong code cũ hoặc spike chỉ dùng để nhận diện phần cần bảo toàn và đối chiếu bằng chứng kỹ thuật.
+> **Căn cứ lịch sử — kế hoạch v0.3 · 09/11/2026, trạng thái ban đầu Chưa bắt đầu.** Bản kế hoạch nhận hợp đồng từ M0-02-r01 (‘phase-00/M0-02.review-r01.md’ trong evidence) và chuẩn bị công việc sau M1. Trạng thái hiện hành ở §1, §16–20; dòng lịch sử này không thay kết quả công bố. Căn cứ là yêu cầu đã chốt và thiết kế. Thay đổi trong code cũ hoặc spike chỉ dùng để nhận diện phần cần bảo toàn và đối chiếu bằng chứng kỹ thuật.
 >
 > Giữ truy vết Q02 đã bổ sung ở P00-T01-r02 sau finding F02. T08/AC08/TC08 kiểm quyết định phân loại theo **vị trí, hash EPUB và phiên bản mapping**, gồm hai ca thay từng căn cứ riêng.
 
@@ -16,10 +16,10 @@
 |---|---|
 | ID / milestone | P02 / M2 |
 | Tên | Lưu trữ workspace và nhập EPUB |
-| Trạng thái | CP01–11 đã công bố/hậu kiểm. Yêu cầu chuột T22/CP12 ở §19 đã triển khai và được Owner duyệt (gộp cùng bản sửa thư mục `vol-XX` schema v5 và nhập nhiều tập/Kobo EPUB). **Phase 02 / M2 vẫn mở** chờ kiểm tra bổ sung và xác nhận đóng phase của Owner. |
+| Trạng thái | **M2 đã chốt 12/12/2026.** CP01–15 đã công bố, kết thúc ở [T28](#p02-t28). Owner miễn B riêng cho lượt chốt [#43](https://github.com/MajoKyo/novel-translate-cli/pull/43) (`e40d5127`). Xem [sổ trạng thái](#p02-m2). |
 | Đầu vào chính | M0-02 và M1 đã Đạt trên Windows; M1 merge `9fb133078a126171186a0a12a1359443746363d8` nằm trong CP07 `8edd20965ef7c4c5d156b54fdf5c3e36b6bcd3a2` đã hậu kiểm. |
-| Gói giao diện | UI-02 tạo/mở workspace và UI-03 nhập EPUB, cây nguồn, phân loại, chỉnh mapping |
-| Phân rã | 22 task chức năng, 12 checkpoint: 13 task ban đầu, 5 task bổ sung ở §17, 3 task ảnh ở §18 và 1 task chuột ở §19. Dọn Go theo chỉ đạo riêng của Master là checkpoint bổ sung, không thay một task chức năng. |
+| Gói giao diện | UI-02 tạo/mở workspace, UI-03 nhập EPUB/cây nguồn/phân loại/mapping và nền tảng giao diện TUI v0.4 (Quiet Library Edition) |
+| Phân rã | 28 task chức năng, 15 checkpoint: 13 task ban đầu, 5 task bổ sung ở §17, 3 task ảnh ở §18, 1 task chuột ở §19 và 6 task giao diện TUI v0.4 ở §20. Dọn Go theo chỉ đạo riêng của Master là checkpoint bổ sung, không thay một task chức năng. |
 | Nhánh khi triển khai | Nhánh mục đích từ `rewrite/rust` (`feat/...`, `fix/...`, `refactor/...`, `test/...`, `docs/...`; giữ nhánh `feature/...` đang mở nếu có) theo [quy trình Git](../../workflows/GIT.md#git-checkpoint). |
 | Vai trò | Mô hình A/B (A triển khai và điều phối) hoặc O/A/B (O điều phối, A được phân công triển khai); Model B độc lập review theo [quy trình](../../workflows/DEVELOPMENT.md). |
 
@@ -36,6 +36,7 @@ Sau M2, người dùng tạo hoặc mở một bộ, nhập EPUB cho một tập
 5. Dùng bộ thử của T13 để ngắt trước và sau commit. Mở lại phải đọc mốc cũ hoặc mới trọn vẹn. Thiếu hoặc hỏng object đã tham chiếu phải có chẩn đoán và chặn ghi.
 
 6. Dùng chuột bấm các điều khiển Phase 02, cuộn đúng vùng, mở nhãn minh họa trong chương rồi quay lại đúng chỗ theo [T22/CP12](#p02-mouse-input).
+7. Khởi chạy giao diện TUI v0.4 (Welcome có artwork Sixel/fallback, Hybrid Navigation 4 nhóm, 3 Theme, Shaula Companion `F3`, Volume Hero + bìa bấm mở Quiet Image Viewer, Command Palette `Ctrl+P`, Settings `F10`, Reports/Diagnostics `Ctrl+D`, Help `F1`, và các màn Phase 03–07 hiển thị rõ **`Đang phát triển`**) theo [T23–T28 / CP13–15](#p02-tui-v04).
 
 Các bước người dùng thao tác ở [mục 16.4](#p02-user-test). Kiểm hash, transaction và điểm ngắt có bằng chứng riêng ở mục 13.
 
@@ -200,7 +201,7 @@ Công bố ngay từng CP đủ điều kiện theo [Git](../../workflows/GIT.md
 | <a id="p02-cp04"></a>P02-CP04 — Source ranges và cây chương | [P02-T06](#p02-t06), [P02-T07](#p02-t07) | [P02-CP03](#p02-cp03) | P02-T06: V-05 trong phạm vi AC/TC của task; P02-T07: V-05 trong phạm vi AC/TC của task. Kiểm giao tiếp producer/consumer, stale/reopen khi có lưu dữ liệu.  V-00 cho code, B review đúng candidate. | A hoặc O tích hợp, B review. |
 | <a id="p02-cp05"></a>P02-CP05 — Phạm vi nội dung và import bền vững | [P02-T08](#p02-t08), [P02-T09](#p02-t09) | [P02-CP01](#p02-cp01), [P02-CP02](#p02-cp02), [P02-CP03](#p02-cp03), [P02-CP04](#p02-cp04) | P02-T08: V-09 trong phạm vi AC/TC của task; P02-T09: V-06 trong phạm vi AC/TC của task. Kiểm giao tiếp producer/consumer, stale/reopen khi có lưu dữ liệu.  V-00 cho code, B review đúng candidate. | A hoặc O tích hợp, B review. |
 | <a id="p02-cp06"></a>P02-CP06 — Sửa mapping và giao diện nhập tập | [P02-T10](#p02-t10), [P02-T12](#p02-t12) | [P02-CP02](#p02-cp02), [P02-CP05](#p02-cp05) | P02-T10: V-05, V-06 trong phạm vi AC/TC của task; P02-T12: V-06, V-07, V-10 trong phạm vi AC/TC của task. Kiểm giao tiếp producer/consumer, stale/reopen khi có lưu dữ liệu. V-10 phần import/scope/mapping của T12 cùng hồi quy tạo/mở đã có; trọn bài ở CP07. V-00 cho code, B review đúng candidate. | A hoặc O tích hợp, B review. |
-| <a id="p02-cp07"></a>P02-CP07 — Recovery, migration và M2 | [P02-T13](#p02-t13) | [P02-CP01](#p02-cp01), [P02-CP02](#p02-cp02), [P02-CP03](#p02-cp03), [P02-CP04](#p02-cp04), [P02-CP05](#p02-cp05), [P02-CP06](#p02-cp06) | P02-T13: V-08, V-10, V-00 trong phạm vi AC/TC của task. Kiểm giao tiếp producer/consumer, stale/reopen khi có lưu dữ liệu.  Toàn §12–16, bài tự test và M2; V-00 cho code, B review đúng candidate. | A hoặc O tích hợp, B review. |
+| <a id="p02-cp07"></a>P02-CP07 — Recovery, migration và bàn giao ban đầu | [P02-T13](#p02-t13) | [P02-CP01](#p02-cp01), [P02-CP02](#p02-cp02), [P02-CP03](#p02-cp03), [P02-CP04](#p02-cp04), [P02-CP05](#p02-cp05), [P02-CP06](#p02-cp06) | P02-T13: V-08, V-10, V-00 trong phạm vi AC/TC của task. Kiểm giao tiếp producer/consumer, stale/reopen khi có lưu dữ liệu.  Toàn §12–16, bài tự test và M2; V-00 cho code, B review đúng candidate. | A hoặc O tích hợp, B review. |
 
 Cột kiểm chứng liệt kê V theo từng task: chạy toàn bộ AC/TC bắt buộc của task đó và ca giao tiếp/hồi quy đã có trong candidate. Với V là một suite dùng chung, ghi tên/số ca thực chạy thuộc scope trong handoff; không yêu cầu ca của task tương lai để đóng CP sớm và không ghi các ca chưa có là Đạt. Các manual scope được tách rõ ở hàng liên quan; CP cuối chạy trọn phase. V-00 là bốn kiểm tra Rust trong AGENTS, áp dụng đúng nội dung checkpoint. Ca chưa có consumer phải ghi chưa áp dụng và kiểm lại tại checkpoint nhận consumer; không dùng điều này để bỏ AC bắt buộc của task đang đóng. Vai trò điều phối (A hoặc O) tích hợp tại root và ghi kết quả vào PLAN. Kết quả B của task không tự thay review bản ghép checkpoint hoặc cổng cuối phase.
 
@@ -727,6 +728,8 @@ Vai trò điều phối (A hoặc O) công bố và dọn checkpoint khi đủ g
 
 ## 15. Điều kiện đóng phase
 
+Các kết quả dưới đây gắn với bản được kiểm ở từng checkpoint. V-10 của bản cũ và kết quả B của CP11 không bao phủ những thay đổi sau đó.
+
 - [x] Bổ sung picker T11/UI-02 đã được điều phối cấp assignment/checkpoint, thực hiện và có AC11/TC11e–i, V-10 Windows cùng review B Đạt trên candidate tích hợp M2; CP02 cũ không chứng minh phạm vi này.
 - [x] T01–T13 có AC đã kiểm, tài liệu/ADR đúng consumer và review B **Đạt** còn hiệu lực. Các điểm D01–D08 ảnh hưởng M2 đã có quyết định và bằng chứng.
 - [x] B review **Đạt** bản tích hợp M2 theo [mẫu review phase](../../workflows/templates/REVIEW.md). Candidate gồm code/test/config/dependency và căn cứ nội bộ có định danh. B rà các thay đổi có thể làm bằng chứng task cũ mất hiệu lực.
@@ -736,47 +739,57 @@ Vai trò điều phối (A hoặc O) công bố và dọn checkpoint khi đủ g
 - [x] V-00 và các kiểm tra áp dụng ở mục 13 đạt trên candidate tích hợp, gồm V-11 khi có dependency mới/đổi. Kiểm phần Go bị ảnh hưởng nếu sửa cấu hình chung. Ca bắt buộc chưa chạy giữ trạng thái chưa xác minh.
 - [x] Theo chỉ đạo Master ngày 21/11/2026, README giữ bản gốc; lệnh, layout, nền tảng và bài tự test bàn giao qua guide nội bộ M2 r03 (‘phase-02/CP07-integration-r03/M2.user-test-r03.md’ trong evidence), được B r03 kiểm Đạt. Dữ liệu Go, tài liệu riêng, EPUB, key và output được bảo toàn theo R-REPO.
 - [x] Bàn giao mục 16 đủ để Phase 03 nhận dữ liệu nguồn, lịch sử và hợp đồng ghi.
-- [x] T14–T21 và CP08–CP11 đã được B xác nhận trên bản tích hợp cuối, công bố và hậu kiểm. B r06 Đạt toàn PR31/M2 kỹ thuật, đóng F01/C01 trên tree `e33981e62efd262ebc4cb37a67c2bd2fc0541580`; CI, CodeRabbit và runtime của commit merge đều đạt. B r06 (hồ sơ CP11 trong PLAN nội bộ), biên nhận CP11 (hồ sơ CP11 trong PLAN nội bộ). Nghiệm thu của Master vẫn ở dòng riêng dưới đây.
-- [ ] T22/CP12 hoàn tất [AC22, TC22a–f và UT13–15](#p02-mouse-input), có review, công bố và hậu kiểm trên candidate mới.
-- [ ] Master hoàn tất lượt dùng thử và nghiệm thu Phase 02. Tiếp nhận góp ý thành task có phạm vi, sửa và kiểm/review phần ảnh hưởng trước khi chốt. Chưa có kết luận nghiệm thu của Master.
+- [x] T14–T21 và CP08–CP11 đã được B xác nhận trên bản tích hợp CP11, công bố và hậu kiểm. B r06 Đạt toàn PR31/M2 kỹ thuật, đóng F01/C01 trên tree `e33981e62efd262ebc4cb37a67c2bd2fc0541580`; CI, CodeRabbit và runtime của commit merge đều đạt. B r06 (hồ sơ CP11 trong PLAN nội bộ), biên nhận CP11 (hồ sơ CP11 trong PLAN nội bộ).
+- [x] T22/CP12 đã gộp tại [#34](https://github.com/MajoKyo/novel-translate-cli/pull/34). Kết quả tự động và phạm vi miễn review ngày 05/12 được ghi ở [§19](#p02-mouse-input).
+- [x] T23–T28/CP13–15 đã gộp. Owner chốt M2 ngày 12/12/2026 sau các chỉnh sửa thư viện và terminal ở [#43](https://github.com/MajoKyo/novel-translate-cli/pull/43). [§20](#p02-tui-v04) phân biệt kết quả kỹ thuật và phạm vi kiểm thủ công.
 
-**Kỹ thuật CP01–11 đã hoàn tất trên bản đã bàn giao. M2 còn T22/CP12 theo §19, các UT01–15 và nghiệm thu của Master.** Cả 11 checkpoint chức năng đã công bố; CP11 tại [PR31](https://github.com/MajoKyo/novel-translate-cli/pull/31), head `7b37e43edc2950b87b4dabc44b104cdcb4bfcd7e`, merge `e3da940487a34da2734168ec2923db6aaaab21d0`, tree `e33981e62efd262ebc4cb37a67c2bd2fc0541580`. B r06 Đạt toàn bản tích hợp kỹ thuật; Windows 665, MSRV 665, GNU 636 và 2 ca XFS tùy chọn giữ bỏ qua. CI trước/sau merge, CodeRabbit và gói chạy không cần Go đều đạt theo biên nhận (hồ sơ CP11 trong PLAN nội bộ). Quyền tiếp nhận patch ban đầu đã được Master duyệt và ghi riêng; lịch sử review/proposal cùng các lượt lỗi được giữ nguyên. Go source/CI/build đã dọn tại [PR29](https://github.com/MajoKyo/novel-translate-cli/pull/29); ngoại lệ CodeRabbit chỉ áp dụng việc dọn đó. README/banner giữ nguyên; hồ sơ riêng, EPUB và output không đưa vào Git. Gói thử cuối UT01–12 (‘phase-02/CP11-M2-final-r01/HUONG-DAN-TEST.md’ trong evidence) chưa có kết quả thử hoặc kết luận nghiệm thu của Master.
+**Lịch sử bàn giao CP01–11.** Cả 11 checkpoint chức năng đã công bố; CP11 tại [PR31](https://github.com/MajoKyo/novel-translate-cli/pull/31), head `7b37e43edc2950b87b4dabc44b104cdcb4bfcd7e`, merge `e3da940487a34da2734168ec2923db6aaaab21d0`, tree `e33981e62efd262ebc4cb37a67c2bd2fc0541580`. B r06 Đạt toàn bản tích hợp kỹ thuật; Windows 665, MSRV 665, GNU 636 và 2 ca XFS tùy chọn giữ bỏ qua. CI trước/sau merge, CodeRabbit và gói chạy không cần Go đều đạt theo biên nhận (hồ sơ CP11 trong PLAN nội bộ). Quyền tiếp nhận patch ban đầu đã được Master duyệt và ghi riêng; lịch sử review/proposal cùng các lượt lỗi được giữ nguyên. Go source/CI/build đã dọn tại [PR29](https://github.com/MajoKyo/novel-translate-cli/pull/29); ngoại lệ CodeRabbit chỉ áp dụng việc dọn đó. README/banner giữ nguyên; hồ sơ riêng, EPUB và output không đưa vào Git. Gói UT01–12 thuộc CP11 được giữ theo bản bàn giao lúc đó.
 
 ## 16. Bàn giao và bằng chứng
 
 Mỗi checkpoint dùng một [handoff tích hợp](../../workflows/templates/HANDOFF.md) và một [review B](../../workflows/templates/REVIEW.md) theo revision trong `docs/roadmap/evidence/phase-02/`. Ghi kết quả từng task trong cùng hồ sơ. Giữ manifest, report và ID finding của các lượt trước. Hồ sơ cổng M2 ghi thêm exit gate và kết quả bắt buộc của milestone.
 
-PLAN nội bộ ghi trạng thái thực, candidate, report A/B, finding và bước kế tiếp. Giữ các kiểm tra bắt buộc còn thiếu ở trạng thái chờ.
+Bảng dưới đây tổng hợp phần đã công bố. PLAN nội bộ lưu hồ sơ từng bản, kết quả review, phát hiện và biên nhận.
+
+<a id="p02-m2"></a>
 
 ### 16.1. Sổ trạng thái
 
-Theo dõi 12 checkpoint chức năng: CP01–CP07 tại [§10.2](#p02-checkpoints), [CP08](#p02-cp08)/[CP09](#p02-cp09) tại §17, CP10/CP11 tại §18 và [CP12](#p02-cp12) tại §19. Các checkpoint cũ giữ kết quả theo candidate đã công bố, đích kỹ thuật cuối M2 trong kế hoạch chuyển sang T22/CP12. PLAN và receipt giữ commit, remote SHA, PR và cổng công bố; dọn Go là checkpoint riêng theo chỉ đạo Master. Cập nhật trạng thái này không sửa AC/TC hoặc các bản yêu cầu đã đóng băng của reviewer.
+**M2 đã chốt ngày 12/12/2026.** Có 15 checkpoint chức năng gồm [CP01–07](#p02-checkpoints), [CP08–09](#p02-ux-followup), [CP10–11](#p02-terminal-images), [CP12](#p02-mouse-input) và [CP13–15](#p02-tui-v04). Dọn Go được theo dõi riêng. Các kết quả cũ giữ nguyên phạm vi trên bản đã kiểm.
 
-| Gói | Task / cổng | Trạng thái | Candidate / báo cáo A–B |
+| Gói | Task / cổng | Phạm vi đã công bố | Bản trên `rewrite/rust` |
 |---|---|---|---|
-| P02-A | [T01](#p02-t01) | Đạt, CP01 đã công bố | Hậu kiểm CP01 (‘phase-02/P02-CP01.postmerge-r01.md’ trong evidence) |
-| P02-A | [T02](#p02-t02) | Đạt, CP01 đã công bố | Hậu kiểm CP01 (‘phase-02/P02-CP01.postmerge-r01.md’ trong evidence) |
-| P02-A | [T03](#p02-t03) | Đạt, CP02 đã công bố | Hậu kiểm CP02 (‘phase-02/P02-CP02.postmerge-r01.md’ trong evidence) |
-| P02-B | [T04](#p02-t04) | Đạt, CP03 đã công bố | Hậu kiểm CP03 (‘phase-02/P02-CP03.postmerge-r01.md’ trong evidence) |
-| P02-B | [T05](#p02-t05) | Đạt, CP03 đã công bố | Hậu kiểm CP03 (‘phase-02/P02-CP03.postmerge-r01.md’ trong evidence) |
-| P02-B | [T06](#p02-t06) | Đạt, CP04 đã công bố | B r05 (‘phase-02/CP04-r08-evidence/b-r05/P02-CP04.review-r05.md’ trong evidence), hậu kiểm (‘phase-02/P02-CP04.postmerge-r01.md’ trong evidence) |
-| P02-B | [T07](#p02-t07) | Đạt, CP04 đã công bố | B r05 (‘phase-02/CP04-r08-evidence/b-r05/P02-CP04.review-r05.md’ trong evidence), hậu kiểm (‘phase-02/P02-CP04.postmerge-r01.md’ trong evidence) |
-| P02-B | [T08](#p02-t08) | Đạt, CP05 đã công bố | Hậu kiểm CP05 (‘phase-02/P02-CP05.postmerge-r01.md’ trong evidence) |
-| P02-C | [T09](#p02-t09) | Đạt, CP05 đã công bố | Hậu kiểm CP05 (‘phase-02/P02-CP05.postmerge-r01.md’ trong evidence) |
-| P02-C | [T10](#p02-t10) | Đạt, CP06 đã công bố | Hậu kiểm CP06 (‘phase-02/P02-CP06.postmerge-r01.md’ trong evidence) |
-| P02-D | [T11](#p02-t11) | Đạt, CP02 phạm vi cũ; bổ sung UI-02 đã công bố tại CP07 | Hậu kiểm CP02 (‘phase-02/P02-CP02.postmerge-r01.md’ trong evidence), CP07 (‘phase-02/P02-CP07.postmerge-r01.md’ trong evidence) |
-| P02-D | [T12](#p02-t12) | Đạt, CP06 đã công bố | Hậu kiểm CP06 (‘phase-02/P02-CP06.postmerge-r01.md’ trong evidence) |
-| P02-E | [T13](#p02-t13) | Đạt, CP07 đã công bố | B T13 r02 (‘phase-02/CP07-integration-r02/b-t13-r02/P02-T13.review-r02.md’ trong evidence), hậu kiểm CP07 (‘phase-02/P02-CP07.postmerge-r01.md’ trong evidence) |
-| P02-F | [T14](#p02-t14) | Đã công bố/hậu kiểm CP08, merge5bf2c4d8; nghiệm thu cuối UT06/M2 vẫn chờ | CP08 (‘phase-02/P02-CP08.postmerge-r01.md’ trong evidence) |
-| P02-F | [T15](#p02-t15) | Đã công bố/hậu kiểm CP08 cùng T14; quyết định ban đầu và review tích hợp đã ghi tại receipt | CP08 (‘phase-02/P02-CP08.postmerge-r01.md’ trong evidence) |
-| P02-G | [T16](#p02-t16) | Đã công bố/hậu kiểm CP09, merge0dff0b1f | CP09 (‘phase-02/CP09-correction-r01/merge-postcheck-r01.json’ trong evidence) |
-| P02-G | [T17](#p02-t17) | Đã công bố/hậu kiểm CP09 cùng T16/T18 | CP09 (‘phase-02/CP09-correction-r01/merge-postcheck-r01.json’ trong evidence) |
-| P02-G | [T18](#p02-t18) | Đã công bố/hậu kiểm CP09; native Save/Cancel/Reveal vẫn được đối chiếu khi ghép cuối | CP09 (‘phase-02/CP09-correction-r01/merge-postcheck-r01.json’ trong evidence) |
-| P02-H | [T19](#p02-t19) | Đã công bố/hậu kiểm CP10, PR30/merge7b2d0daf | `PLAN.md` nội bộ |
-| P02-H | [T20](#p02-t20) | Đã công bố/hậu kiểm CP10 cùng T19; Master UT10 hoãn cùng bộ cuối | `PLAN.md` nội bộ |
-| P02-H | [T21](#p02-t21) | B r06 Đạt toàn bản tích hợp, F01/C01 đã đóng; CP11 đã merge và hậu kiểm. Master UT11–12 chờ lượt cuối. | B r06 (hồ sơ CP11 trong PLAN nội bộ), CP11 (hồ sơ CP11 trong PLAN nội bộ) |
-| P02-I | [T22](#p02-t22) | Chờ triển khai tương tác chuột tại CP12. | [Yêu cầu và phép kiểm dự kiến](#p02-mouse-input) |
-| P02-H | M2 | CP01–11 đã công bố/hậu kiểm. Bổ sung T22/CP12 chờ triển khai, UT01–15 và Owner nghiệm thu. | B r06 (hồ sơ CP11 trong PLAN nội bộ), gói thử cuối (‘phase-02/CP11-M2-final-r01/HUONG-DAN-TEST.md’ trong evidence) |
+| P02-A | [T01](#p02-t01) | [CP01](#p02-cp01) · Tạo và mở workspace, cấu trúc dữ liệu | [`7073e42f`](https://github.com/MajoKyo/novel-translate-cli/commit/7073e42f9e18a45e467e3fe903897601474176d9) |
+| P02-A | [T02](#p02-t02) | [CP01](#p02-cp01) · Kho tệp bất biến và tài nguyên nguồn | [`7073e42f`](https://github.com/MajoKyo/novel-translate-cli/commit/7073e42f9e18a45e467e3fe903897601474176d9) |
+| P02-A | [T03](#p02-t03) | [CP02](#p02-cp02) · Khởi tạo generation, ghi và kiểm phiên bản nền | [`f2261e34`](https://github.com/MajoKyo/novel-translate-cli/commit/f2261e34f380bd62a24f1d10a03b6221134a2053) |
+| P02-B | [T04](#p02-t04) | [CP03](#p02-cp03) · Đọc ZIP và giới hạn tài nguyên | [`9a9fedde`](https://github.com/MajoKyo/novel-translate-cli/commit/9a9feddea56de1b970d77cccdbdb622ee3305012) |
+| P02-B | [T05](#p02-t05) | [CP03](#p02-cp03) · OPF, thứ tự đọc và mục lục EPUB | [`9a9fedde`](https://github.com/MajoKyo/novel-translate-cli/commit/9a9feddea56de1b970d77cccdbdb622ee3305012) |
+| P02-B | [T06](#p02-t06) | [CP04](#p02-cp04) · Định danh ổn định của khối và vùng nguồn | [`4dc80e7d`](https://github.com/MajoKyo/novel-translate-cli/commit/4dc80e7d4f09e667620b1ed670396870541ee362) |
+| P02-B | [T07](#p02-t07) | [CP04](#p02-cp04) · Dựng chương và phát hiện ranh giới chưa rõ | [`4dc80e7d`](https://github.com/MajoKyo/novel-translate-cli/commit/4dc80e7d4f09e667620b1ed670396870541ee362) |
+| P02-B | [T08](#p02-t08) | [CP05](#p02-cp05) · Phân loại nội dung và phạm vi mặc định | [`2c470d9f`](https://github.com/MajoKyo/novel-translate-cli/commit/2c470d9f8fe8da924a352a57fd82d56e4078eec3) |
+| P02-C | [T09](#p02-t09) | [CP05](#p02-cp05) · Nhập và lưu tập truyện | [`2c470d9f`](https://github.com/MajoKyo/novel-translate-cli/commit/2c470d9f8fe8da924a352a57fd82d56e4078eec3) |
+| P02-C | [T10](#p02-t10) | [CP06](#p02-cp06) · Gộp, tách, dời và đổi tên chương | [`3155243b`](https://github.com/MajoKyo/novel-translate-cli/commit/3155243be22768a3036c14ed8cf0e1e87bffdcbc) |
+| P02-D | [T11](#p02-t11) | [CP02](#p02-cp02) · Tạo và mở workspace qua UI-02 và CLI. Bổ sung chọn thư mục ở [CP07](#p02-cp07) | [`f2261e34`](https://github.com/MajoKyo/novel-translate-cli/commit/f2261e34f380bd62a24f1d10a03b6221134a2053) và [`8edd2096`](https://github.com/MajoKyo/novel-translate-cli/commit/8edd20965ef7c4c5d156b54fdf5c3e36b6bcd3a2) |
+| P02-D | [T12](#p02-t12) | [CP06](#p02-cp06) · Nhập EPUB, chọn phạm vi và duyệt cây nguồn | [`3155243b`](https://github.com/MajoKyo/novel-translate-cli/commit/3155243be22768a3036c14ed8cf0e1e87bffdcbc) |
+| P02-E | [T13](#p02-t13) | [CP07](#p02-cp07) · Phục hồi và nâng cấp workspace | [`8edd2096`](https://github.com/MajoKyo/novel-translate-cli/commit/8edd20965ef7c4c5d156b54fdf5c3e36b6bcd3a2) |
+| P02-F | [T14](#p02-t14) | [CP08](#p02-cp08) · Di chuyển trong terminal không nháy màn hình | [`5bf2c4d8`](https://github.com/MajoKyo/novel-translate-cli/commit/5bf2c4d8be7090c0534308cfa47ca659888982de) |
+| P02-F | [T15](#p02-t15) | [CP08](#p02-cp08) · Nhập chữ và giữ tiêu điểm đúng ô | [`5bf2c4d8`](https://github.com/MajoKyo/novel-translate-cli/commit/5bf2c4d8be7090c0534308cfa47ca659888982de) |
+| P02-G | [T16](#p02-t16) | [CP09](#p02-cp09) · Đọc mục lục, vị trí ảnh và lý do cần xem lại | [`0dff0b1f`](https://github.com/MajoKyo/novel-translate-cli/commit/0dff0b1f8d78c646da1682414c06288ac130901a) |
+| P02-G | [T17](#p02-t17) | [CP09](#p02-cp09) · Kết quả nhập, cây chương và nguyên tác có ảnh | [`0dff0b1f`](https://github.com/MajoKyo/novel-translate-cli/commit/0dff0b1f8d78c646da1682414c06288ac130901a) |
+| P02-G | [T18](#p02-t18) | [CP09](#p02-cp09) · Mở hoặc lưu ảnh gốc | [`0dff0b1f`](https://github.com/MajoKyo/novel-translate-cli/commit/0dff0b1f8d78c646da1682414c06288ac130901a) |
+| P02-H | [T19](#p02-t19) | [CP10](#p02-cp10) · Nhận diện bìa và liệt kê ảnh | [`7b2d0daf`](https://github.com/MajoKyo/novel-translate-cli/commit/7b2d0dafb2043edb997240d3811f9e18c9c1cba2) |
+| P02-H | [T20](#p02-t20) | [CP10](#p02-cp10) · Hiển thị bìa trong chi tiết tập | [`7b2d0daf`](https://github.com/MajoKyo/novel-translate-cli/commit/7b2d0dafb2043edb997240d3811f9e18c9c1cba2) |
+| P02-H | [T21](#p02-t21) | [CP11](#p02-cp11) · Xem ảnh trong terminal và trở về đúng chỗ | [`e3da9404`](https://github.com/MajoKyo/novel-translate-cli/commit/e3da940487a34da2734168ec2923db6aaaab21d0) · B r06 Đạt, F01/C01 đã đóng |
+| P02-I | [T22](#p02-t22) | [CP12](#p02-cp12) · Chuột, thư mục `vol-XX`, nhập nhiều tập và Kobo EPUB | [#34](https://github.com/MajoKyo/novel-translate-cli/pull/34) `a9783a55` |
+| TUI v0.4 | [T23](#p02-t23) | [CP13](#p02-cp13) · Chủ đề, hộp thoại, điều hướng tiêu điểm và Companion | [#35](https://github.com/MajoKyo/novel-translate-cli/pull/35) `92382497` |
+| TUI v0.4 | [T24](#p02-t24) | [CP13](#p02-cp13) · Điều hướng, màn hình chào và tạo/mở workspace | [#35](https://github.com/MajoKyo/novel-translate-cli/pull/35) `92382497` |
+| TUI v0.4 | [T25](#p02-t25) | [CP14](#p02-cp14) · Thư viện, bìa tập và nhập EPUB | [#36](https://github.com/MajoKyo/novel-translate-cli/pull/36) `edcf96ca` và [#37](https://github.com/MajoKyo/novel-translate-cli/pull/37) `1ec40565` |
+| TUI v0.4 | [T26](#p02-t26) | [CP14](#p02-cp14) · Trình xem ảnh bằng chuột và bàn phím | [#36](https://github.com/MajoKyo/novel-translate-cli/pull/36) `edcf96ca` |
+| TUI v0.4 | [T27](#p02-t27) | [CP15](#p02-cp15) · Bảng lệnh, cài đặt, báo cáo và trợ giúp | [#38](https://github.com/MajoKyo/novel-translate-cli/pull/38) `0ca0ba09` |
+| TUI v0.4 | [T28](#p02-t28) | [CP15](#p02-cp15) · Tích hợp TUI v0.4, kiểm hồi quy và bàn giao | [#38](https://github.com/MajoKyo/novel-translate-cli/pull/38), [#39](https://github.com/MajoKyo/novel-translate-cli/pull/39) `c5519126` và [#43](https://github.com/MajoKyo/novel-translate-cli/pull/43) `e40d5127` |
+| P02 | **M2** | **Owner đã chốt 12/12/2026** · T28/CP15 | [#43](https://github.com/MajoKyo/novel-translate-cli/pull/43) · [CI sau merge 4/4](https://github.com/MajoKyo/novel-translate-cli/actions/runs/48970198235) · [Bàn giao M3](../ROADMAP.md#m2-handoff) |
+
+Bản chốt mở thẳng nội dung chương khi chọn từ cây, có nút đổi kích thước và toàn màn hình, khôi phục màu nền sau khi vẽ ảnh. 779 test Windows đạt trên bản #43. Owner miễn B cho lượt chốt này. Chưa có kết quả riêng cho toàn bộ V-10 và UT01–18 trên cùng bản cuối. Kết quả kiểm thủ công ở các checkpoint trước giữ nguyên.
 
 <a id="162-báo-cáo-mỗi-task"></a>
 
@@ -852,7 +865,7 @@ Ghi bằng chứng parity và nghĩa vụ còn thiếu cho [GO-FINAL](../ROADMAP
 
 ## 17. Sửa trải nghiệm nhập EPUB sau khi người dùng thử M2
 
-**Bổ sung ngày 21/11/2026.** T01–T13 và CP01–CP07 là lịch đã thực hiện. Mốc kỹ thuật gần nhất là CP07 trên `rewrite/rust` tại `8edd20965ef7c4c5d156b54fdf5c3e36b6bcd3a2`. M2 đang chờ người dùng nghiệm thu. Năm task dưới đây tiếp nhận góp ý trên Windows. Tất cả bắt đầu ở trạng thái **Chưa thực hiện**. Kết quả cũ của B chỉ bao phủ candidate cũ.
+**Lịch sử ngày 21/11/2026.** CP07 đã công bố tại `8edd20965ef7c4c5d156b54fdf5c3e36b6bcd3a2`. Năm task dưới đây tiếp nhận góp ý trên Windows. Xem [kết quả CP08–09](#p02-m2). Kết quả cũ của B chỉ bao phủ candidate cũ.
 
 Khi nhập xong, người đọc cần thấy tập vừa nhập, nhìn được các chương theo thứ tự, mở chữ Nhật và tìm từng ảnh ngay tại vị trí xuất hiện. Khi bấm phím hay gõ vào ô nhập, tiêu đề phải đứng yên và người dùng phải nhìn được mục đang chọn. Trong ảnh góp ý, tiêu đề “Chưa có nguồn” xuất hiện cùng một tập đã nhập. “3/12” đếm vị trí trong danh sách có cả phần phụ. “6997 cần kiểm” cộng nhiều loại vấn đề của cả tập. Những con số này là ví dụ quan sát được, không phải số chương, ngưỡng lỗi hay hằng số để đưa vào code.
 
@@ -863,7 +876,7 @@ Khi nhập xong, người đọc cần thấy tập vừa nhập, nhìn được
 | <a id="p02-cp08"></a>**P02-CP08 — Vẽ màn hình và nhập liệu** | [T14](#p02-t14) → [T15](#p02-t15) | Nhận CP07 đã công bố. Chạy V-07, V-10 và V-00 trên bản ghép. B kiểm cả vòng đời terminal và form có chooser. Commit, push và mở/cập nhật draft PR ngay khi đủ cổng. | Giữ phím di chuyển và gõ vào form sau khi quay về từ hộp chọn tệp. |
 | <a id="p02-cp09"></a>**P02-CP09 — Duyệt chương và ảnh sau khi nhập** | [T16](#p02-t16) → [T17](#p02-t17) → [T18](#p02-t18) | Nhận đúng SHA của CP08 sau merge và hậu kiểm. B kiểm bản ghép với EPUB 2/3 qua luồng nhập thật, các ca §17.7 và V-00. Commit, push và mở/cập nhật draft PR của CP09 ngay khi đủ cổng. | Từ tập vừa nhập tìm được Chương 1, ảnh trong chương, lý do cần xem lại và tệp ảnh trong Explorer. |
 
-**Lịch sử mở rộng.** T14–T18 bổ sung CP08–09 sau CP07. Consumer đã nhận CP05/CP06 dùng đúng bản đã bàn giao. Consumer cần M2 đầy đủ chờ hậu kiểm CP11 và nghiệm thu của Owner theo §18.
+**Lịch sử mở rộng.** T14–T18 bổ sung CP08–09 sau CP07. Consumer đã nhận CP05/CP06 dùng đúng bản đã bàn giao. Consumer cần M2 đầy đủ xem [bản chốt](#p02-m2).
 
 Giai đoạn này đưa lịch từ 112 task/64 CP lên 117/66. Xem [graph](../PARALLEL_TASKS.json) cho các bổ sung tiếp theo.
 
@@ -992,7 +1005,7 @@ CP08–09 đã công bố. Khi có phản hồi, dùng [Spec Kit](../../workflow
 
 ## 18. Bìa tập và ảnh EPUB ngay trong terminal
 
-**Bổ sung ngày 26/11/2026 · Cập nhật kết quả 04/12/2026:** CP10/T19–T20 và CP11/T21 đã được B duyệt, công bố và hậu kiểm. CP11 merge `e3da940487a34da2734168ec2923db6aaaab21d0` tại [PR31](https://github.com/MajoKyo/novel-translate-cli/pull/31); biên nhận (hồ sơ CP11 trong PLAN nội bộ) và `PLAN.md` nội bộ giữ danh tính/bằng chứng. Master yêu cầu thử toàn bộ một lượt sau khi xong kỹ thuật; UT01–UT12 còn chờ kết quả, M2 nhận thêm yêu cầu chuột theo [§19](#p02-mouse-input) trước nghiệm thu cuối. Khi mở chi tiết một tập, người đọc thấy hình bìa ở góc trên bên trái của vùng chi tiết và có thể mở ảnh EPUB ngay tại terminal theo từng checkpoint dưới đây. Phần này nối sau [CP09](#p02-cp09). Phiếu, quyền sửa và tiêu chí đã ghim của T16–T18 tiếp tục theo §17. Xem [hợp đồng TUI](../../spec/TUI_CLI_SPEC.md#volume-terminal-images), [thiết kế màn tập](../../design/UI_UX_DESIGN_STEP8.md#volume-images-layout), [nguồn EPUB](../../spec/EPUB_INPUT_SPEC.md), [định danh đường dẫn](../../decisions/ADR-003.md), [ranh giới crate](../../decisions/ADR-008.md) và [phạm vi ảnh chỉnh/xuất](../../spec/IMAGE_EDIT_SPEC.md).
+**Bổ sung ngày 26/11/2026 · Cập nhật kết quả 04/12/2026:** CP10/T19–T20 và CP11/T21 đã được B duyệt, công bố và hậu kiểm. CP11 merge `e3da940487a34da2734168ec2923db6aaaab21d0` tại [PR31](https://github.com/MajoKyo/novel-translate-cli/pull/31); biên nhận (hồ sơ CP11 trong PLAN nội bộ) và `PLAN.md` nội bộ giữ danh tính/bằng chứng. Sau gói UT01–12, phạm vi mở rộng sang [chuột](#p02-mouse-input) và [TUI v0.4](#p02-tui-v04). Khi mở chi tiết một tập, người đọc thấy hình bìa ở góc trên bên trái của vùng chi tiết và có thể mở ảnh EPUB ngay tại terminal theo từng checkpoint dưới đây. Phần này nối sau [CP09](#p02-cp09). Phiếu, quyền sửa và tiêu chí đã ghim của T16–T18 tiếp tục theo §17. Xem [hợp đồng TUI](../../spec/TUI_CLI_SPEC.md#volume-terminal-images), [thiết kế màn tập](../../design/UI_UX_DESIGN_STEP8.md#volume-images-layout), [nguồn EPUB](../../spec/EPUB_INPUT_SPEC.md), [định danh đường dẫn](../../decisions/ADR-003.md), [ranh giới crate](../../decisions/ADR-008.md) và [phạm vi ảnh chỉnh/xuất](../../spec/IMAGE_EDIT_SPEC.md).
 
 ### 18.1. Lịch nhận việc
 
@@ -1001,7 +1014,7 @@ CP08–09 đã công bố. Khi có phản hồi, dùng [Spec Kit](../../workflow
 | <a id="p02-cp10"></a>P02-CP10 | CP09 đã review, merge và hậu kiểm. P02-T19 → P02-T20. | Reader ảnh theo bản nguồn và bìa thật trong chi tiết tập. B kiểm bản ghép, giao UT10. |
 | <a id="p02-cp11"></a>P02-CP11 | CP10 đã review, merge và hậu kiểm. P02-T21. | Xem trực tiếp cả tập, quay lại đúng chỗ. B kiểm tích hợp và hồi quy, giao UT11–12. |
 
-T21/CP11 là mốc kỹ thuật cuối của phạm vi ảnh ở §18. M2 nhận thêm [T22/CP12](#p02-mouse-input) theo yêu cầu ngày 05/12/2026. Giữ gate kỹ thuật CP09, điều kiện mở T19 sau CP09 đã merge và hậu kiểm, cùng yêu cầu nghiệm thu của Owner theo §19. Giữ receipt của các consumer đã ghim.
+T21/CP11 là mốc kỹ thuật cuối của phạm vi ảnh ở §18. M2 nhận thêm [T22/CP12](#p02-mouse-input) theo yêu cầu ngày 05/12/2026. Giữ gate kỹ thuật CP09, điều kiện mở T19 sau CP09 đã merge và hậu kiểm, cùng [kết quả nghiệm thu cuối](#p02-m2). Giữ receipt của các consumer đã ghim.
 
 <a id="p02-t19"></a>
 
@@ -1073,15 +1086,15 @@ Giới hạn ở Phase 02. Kiểm AC19–21, TC19–21 và hồi quy liên quan.
 
 ## 19. Tương tác chuột cho luồng Phase 02
 
-**Cập nhật ngày 05/12/2026 · Đã triển khai và được Owner duyệt (Phase 02 / M2 vẫn mở).** P02-T22/CP12 đã hoàn tất triển khai tại `crates/nt-tui` và vượt qua bộ kiểm tự động (V-00 và các ca TC22a–f cùng hồi quy toàn workspace). Ngày 05/12/2026, Owner duyệt T22 và chỉ định gộp công bố cùng bản sửa thư mục tập gọn `vol-XX` (schema v5), cân chỉnh hạn mức bộ nhớ nhập nhiều tập và xử lý Kobo EPUB (`kobo.js`, đồng cấp `xmlns`), đồng thời miễn cổng B review riêng cho đợt gộp này; Phase 02 / M2 tiếp tục giữ mở. Nguồn hành vi nằm ở [hợp đồng chuột Phase 02](../../spec/TUI_CLI_SPEC.md#phase02-mouse). Giữ các kết quả CP01–11, gói UT01–12 và đầu vào nghiệm thu theo đúng revision.
+**Đã gộp tại [#34](https://github.com/MajoKyo/novel-translate-cli/pull/34) ngày 05/12/2026.** P02-T22/CP12 đã hoàn tất triển khai tại `crates/nt-tui` và vượt qua bộ kiểm tự động (V-00 và các ca TC22a–f cùng hồi quy toàn workspace). Ngày 05/12/2026, Owner duyệt T22 và chỉ định gộp công bố cùng bản sửa thư mục tập gọn `vol-XX` (schema v5), cân chỉnh hạn mức bộ nhớ nhập nhiều tập và xử lý Kobo EPUB (`kobo.js`, đồng cấp `xmlns`), đồng thời miễn cổng B review riêng cho đợt gộp này. Nguồn hành vi nằm ở [hợp đồng chuột Phase 02](../../spec/TUI_CLI_SPEC.md#phase02-mouse). Giữ các kết quả CP01–11, gói UT01–12 và đầu vào nghiệm thu theo đúng revision.
 
 ### 19.1. Checkpoint và điều kiện nhận việc
 
 | Checkpoint | Task và dependency | Bản bàn giao cần có |
 |---|---|---|
-| <a id="p02-cp12"></a>P02-CP12 | [P02-T22](#p02-t22), sau T21/CP11 đã công bố và hậu kiểm. | Chuột trên luồng workspace, tập, chương và ảnh. Chạy ca của task và hồi quy tích hợp, B review một lượt cho CP12, công bố qua PR và hậu kiểm. |
+| <a id="p02-cp12"></a>P02-CP12 | [P02-T22](#p02-t22), sau T21/CP11 đã công bố và hậu kiểm. | Chuột trên luồng workspace, tập, chương và ảnh. TC22a–f và hồi quy tích hợp đã chạy. Owner miễn B riêng lần gộp [#34](https://github.com/MajoKyo/novel-translate-cli/pull/34). |
 
-Mốc cuối của M2 trong kế hoạch hiện hành chuyển sang T22/CP12. Nghiệm thu cuối cần kết quả CP12, UT13–15 và các UT01–12 còn chờ. Consumer đã ghim CP cũ tiếp tục đối chiếu đúng hợp đồng và receipt đã nhận. Việc thêm kế hoạch chưa chứng minh tương tác chuột đã hoạt động.
+T22/CP12 là đầu vào của [CP13](#p02-cp13). Mốc cuối của M2 là [T28/CP15](#p02-m2). Consumer đã ghim CP cũ tiếp tục đối chiếu đúng hợp đồng và biên nhận đã nhận.
 
 <a id="p02-t22"></a>
 
@@ -1096,16 +1109,16 @@ Mốc cuối của M2 trong kế hoạch hiện hành chuyển sang T22/CP12. Ng
 
 | Trường | Nội dung giao việc |
 |---|---|
-| Trạng thái | Đã triển khai và đạt kiểm tự động (TC22a–f, hồi quy workspace, V-00); Owner đã duyệt T22 và miễn B review cho lượt công bố gộp ngày 05/12/2026. Phase 02 / M2 vẫn mở. |
+| Trạng thái | Đã công bố tại [#34](https://github.com/MajoKyo/novel-translate-cli/pull/34) (`a9783a55`). TC22a–f, hồi quy workspace và V-00 đạt. Owner duyệt T22 và miễn B riêng lần gộp này. |
 | Đầu vào | T21/CP11 đã công bố. Đọc quy tắc TUI, nguồn/locator và hành vi T11–T21 theo candidate hiện hành. |
 | AC | **P02-AC22**. Click, wheel, tọa độ sau cuộn/resize, ảnh và quay lại đạt bảng TC22a–f. |
 | Kiểm tự động | V-06, V-07, V-00 trên bản triển khai. Sự kiện tổng hợp, fixture tự soạn và oracle độc lập. |
 | Kiểm thủ công | V-10 trên terminal Windows thật, xác minh host và đường nhận chuột. Kết quả buffer/sự kiện tổng hợp ghi riêng. |
-| Review và bàn giao | A kiểm bản tích hợp, ghim candidate và giao B do Owner chọn. Nộp report, regression, binary/hướng dẫn thử đúng bản, UT13–15 và phần chưa kiểm. |
+| Review và bàn giao | A kiểm bản tích hợp, ghim bản đã thử và hướng dẫn UT13–15. Ngoại lệ review và phạm vi kiểm thủ công ghi tại [§16.1](#p02-m2). |
 
 ### 19.3. Ma trận kiểm thử dự kiến
 
-**Các ca tự động TC22a–f đã chạy và Đạt** trên `crates/nt-tui` (`cargo test --workspace --all-features --locked`, 233/233 test `nt-tui` cùng toàn bộ hồi quy workspace Đạt). Kiểm thủ công trên terminal Windows thật (V-10) và nghiệm thu cuối M2 tiếp tục theo dõi khi Phase 02 còn mở.
+**Các ca tự động TC22a–f đã chạy và Đạt** trên `crates/nt-tui` (`cargo test --workspace --all-features --locked`, 233/233 test `nt-tui` cùng toàn bộ hồi quy workspace Đạt). Xem [ghi nhận kiểm thủ công](#p02-m2).
 
 | Ca / AC | Tình huống | Kỳ vọng |
 |---|---|---|
@@ -1127,8 +1140,148 @@ Mốc cuối của M2 trong kế hoạch hiện hành chuyển sang T22/CP12. Ng
 ### 19.5. Điều kiện kết thúc
 
 - [x] T22/CP12 có AC22, TC22a–f, các kiểm hồi quy và V-00 đạt trên đúng bản tích hợp.
-- [ ] V-10 có host, bản ứng dụng, kích thước, thao tác click/wheel thực và kết quả từng ca (Owner duyệt gộp T22 trước, giữ Phase 02 mở).
+- V-10 của CP12 cần ghi host, bản ứng dụng, kích thước và kết quả click/wheel theo từng ca. Xem phạm vi xác nhận ở [§16.1](#p02-m2).
 - [x] Cổng review trước PR/merge cho lượt gộp T22 + thư mục `vol-XX`/nhập nhiều tập/Kobo EPUB ngày 05/12/2026 được Owner duyệt và miễn B review; PR, CI và hậu kiểm thực hiện theo [quy trình Git](../../workflows/GIT.md).
-- [ ] Owner có kết quả UT13–15 và các UT01–12 còn chờ trước khi xác nhận đóng M2 / Phase 02.
+- UT13–15 là các ca kiểm chuột bổ sung cho UT01–12. Chỉ ghi đạt khi có kết quả từng ca.
 
-Ngoại lệ miễn B ngày 05/12/2026 áp dụng riêng theo chỉ thị Owner cho lượt kế hoạch và lượt gộp T22/CP12 cùng bản sửa thư mục tập gọn `vol-XX`/nhập nhiều tập/Kobo EPUB. Các đợt tiếp theo tiếp tục dùng các cổng review và nghiệm thu hiện hành; **Phase 02 chưa đóng**.
+Ngoại lệ miễn B ngày 05/12/2026 áp dụng riêng theo chỉ thị Owner cho lượt kế hoạch và lượt gộp T22/CP12 cùng bản sửa thư mục tập gọn `vol-XX`/nhập nhiều tập/Kobo EPUB. Quyết định của Owner ngày 12/12/2026 cho #43 được ghi riêng ở [§16.1](#p02-m2).
+
+<a id="p02-tui-v04"></a>
+
+## 20. Làm lại giao diện TUI v0.4 (Quiet Library Edition)
+
+**Kế hoạch ngày 05/12/2026 · Đã công bố CP13–15.** Owner quyết định làm lại toàn bộ giao diện `crates/nt-tui` bám sát nguyên mẫu v0.4 (`design/tui-prototype/index.html`, SHA-256 `D4773F986078A180DFB3AEC76F996B1DE36928D0A55E7927601C807145F8F31F`) ngay trong Phase 02 trước khi nghiệm thu đóng M2. Nguồn hành vi nằm ở [hợp đồng TUI v0.4](../../spec/TUI_CLI_SPEC.md#phase02-tui-v04). Các màn hình/tính năng thuộc Phase 03–07 nằm đúng trong kiến trúc Hybrid Navigation mới và hiển thị rõ trạng thái **`Đang phát triển`** kèm mốc phase; toàn bộ hợp đồng lưu trữ, CLI, bất biến nguồn, Sixel và chuột Phase 02 được bảo toàn.
+
+### 20.1. Checkpoints và điều kiện nhận việc
+
+| Checkpoint | Task và dependency | Bản bàn giao cần có |
+|---|---|---|
+| <a id="p02-cp13"></a>P02-CP13 | [P02-T23](#p02-t23), [P02-T24](#p02-t24), sau [P02-CP12](#p02-cp12) (`PR #34`, `a9783a55`) đã công bố vào `rewrite/rust`. | Hệ thống 3 Theme (22 tokens) + `NO_COLOR`/ASCII, Overlay Stack + RGB Backdrop Dim + Focus Scope, Shaula Companion (`F3`/`Alt+C`), Hybrid Navigation Shell v0.4 (5 mốc kích thước), Welcome artwork (Sixel + fallback), Workspace Form (Native Picker + SSH fallback), Overview và màn **`Đang phát triển`** cho Phase 03–07. Đạt V-06, V-07, V-00 và B review. |
+| <a id="p02-cp14"></a>P02-CP14 | [P02-T25](#p02-t25), [P02-T26](#p02-t26), sau [P02-CP13](#p02-cp13). | Volume Hero + bìa Sixel clickable + Volume Switcher trực tiếp + Library không che Topbar (giữ nguyên `F2` Thao tác khác), Import EPUB trong shell mới và Quiet Image Viewer (`image-browser` v0.4) đầy đủ chuột/bàn phím (`O`/`S`/`U`, `←`/`→`, `Esc` trả đúng chỗ). Đạt V-06, V-07, V-10, V-00 và B review. |
+| <a id="p02-cp15"></a>P02-CP15 | [P02-T27](#p02-t27), [P02-T28](#p02-t28), sau [P02-CP14](#p02-cp14). | Command Palette (`Ctrl+P`), Settings (`F10`: 3 Theme, 4 chế độ Companion, Unicode/ASCII, tab AI Provider `Đang phát triển`), Reports/Diagnostics (`Ctrl+D` nối `DiagnosticStore`), Help (`F1` có tìm kiếm), toàn bộ hồi quy TC11–28, V-00, hướng dẫn kiểm V-10 trên Windows Terminal thật và bộ UT16–18. Đạt B review tích hợp cuối M2. |
+
+**P02-T28 / P02-CP15 là mốc cuối M2.** Xem [kết quả nghiệm thu và giới hạn kiểm thủ công](#p02-m2). Các consumer đã ghim CP01–12 tiếp tục giữ nguyên hợp đồng và biên nhận đã nhận.
+
+### 20.2. Danh sách Task (P02-T23 đến P02-T28)
+
+<a id="p02-t23"></a>
+
+#### P02-T23 — Hệ thống 3 Theme, Overlay Stack + RGB Backdrop Dim, Focus Scope & Shaula Companion
+
+1. Xây dựng `ThemeTokens` (22 semantic tokens) cho 3 bộ theme bám sát nguyên mẫu v0.4: **Starlight Library** (mặc định), **Sakura Dream** và **Moonlight Archive**. Không hardcode màu hex/RGB trong widget. Tôn trọng `NO_COLOR` và cung cấp chế độ ký tự **Unicode ↔ ASCII Fallback** không yêu cầu Nerd Font.
+2. Xây dựng **Overlay Stack + RGB Backdrop Dim + Focus Scope**: trước khi vẽ lớp nổi trên cùng, làm tối màu RGB trực tiếp trên `ratatui::buffer::Buffer` phía dưới (fallback `Clear` + `Modifier::DIM` khi `NO_COLOR`); nhốt `Tab`/`Shift+Tab` và toàn bộ sự kiện chuột trong lớp overlay trên cùng để không rò rỉ hành động xuống màn phía sau.
+3. Xây dựng **Shaula Companion** đặt trên cùng ngay dưới Topbar với viền trái accent và nền `surface`: 4 chế độ (`Expanded`, `Compact` mặc định 1–2 dòng, `Event-only`, `Hidden`), phản ứng theo sự kiện ứng dụng (không gọi AI, không avatar trong hộp thoại), chuyển chế độ bằng **`F3`** hoặc **`Alt+C`**. Không bao giờ vào Focus Ring, không chiếm focus, không che vùng nhập liệu, không thay thế lỗi kỹ thuật.
+4. Lưu tùy chọn giao diện (theme, chế độ Companion, Unicode/ASCII) vào cấu hình người dùng cục bộ ngoài workspace (không sửa schema SQLite, không ghi file vào workspace dịch).
+
+| Trường | Nội dung giao việc |
+|---|---|
+| Trạng thái | Đã công bố tại [CP13](#p02-cp13) qua [#35](https://github.com/MajoKyo/novel-translate-cli/pull/35) `92382497`. |
+| Đầu vào | P02-CP12 (`a9783a55`), [hợp đồng TUI v0.4](../../spec/TUI_CLI_SPEC.md#phase02-tui-v04), `design/tui-prototype/index.html` (v0.4). |
+| AC | **P02-AC23**. Đủ 3 theme/22 tokens, `NO_COLOR`, Unicode/ASCII, Overlay Stack + RGB Backdrop Dim + Focus Scope, Shaula Companion (`F3`/`Alt+C`) và persistence cấu hình giao diện không đụng workspace. |
+| Kiểm tự động | V-06, V-07, V-00 (`TestBackend` cho cả 3 theme, `NO_COLOR`, ASCII, overlay dim/focus-trap, companion 4 chế độ). |
+
+<a id="p02-t24"></a>
+
+#### P02-T24 — Hybrid Navigation Shell v0.4, Welcome Artwork, Workspace Form & Màn `Đang phát triển`
+
+1. Thay shell sidebar phẳng 8 mục bằng **Hybrid Navigation Shell v0.4**: Header → Primary Topbar 4 nhóm (`1–4` / `Alt+1–4`: Thư viện, Dịch thuật, Ngữ cảnh, Xuất bản; ẩn khi chưa mở workspace) → Shaula Companion → Breadcrumb (ẩn ở Welcome và Volume Hero) → Content Area (Contextual Sidebar `24ch` / rail `5ch` qua `Ctrl+B` + Main Workspace + Inspector `34ch` qua `Ctrl+I`) → Status Bar (ẩn ở Welcome) → Contextual Keybindings Bar. Hỗ trợ `F11` Focus Mode và Text Input Guard (khóa phím đơn khi đang nhập liệu).
+2. Responsive 5 mốc đúng tỷ lệ v0.4: `<80×24` guard bảo toàn state, `80–95` Small (ẩn Sidebar, Keybar 3 chips), `96–115` Compact (Sidebar rail `5ch`, Keybar 4 chips), `116–139` Standard (Sidebar `24ch`, Keybar 6 chips), `>=140` Wide.
+3. **Screen 01 Welcome**: bám sát `.calm-welcome` của v0.4 — nhúng ảnh artwork tròn từ nguyên mẫu vẽ qua pipeline Sixel (`cover_images`, `image-webp`) trên host đồ họa và fallback sạch sang biểu tượng `✦`/`*` trên host text-only; tiêu đề `Novel Translate`, phụ đề `A journey beyond languages`, 3 nút `Tiếp tục hành trình`, `Tạo workspace mới (C)`, `Mở workspace (O)` và dòng workspace gần đây.
+4. **Screen 02 Create / Open Workspace**: giữ nguyên native Windows folder picker (`Chọn nơi lưu…`/`Chọn workspace…`), từ chối legacy `workspace.yaml`, bổ sung tùy chọn nhập đường dẫn trực tiếp cho SSH/headless fallback mà không làm mất luồng mặc định không cần gõ path.
+5. **Screen 03 Overview** (khung tổng quan khi trống hoặc chưa chọn tập) và các màn **Phase 03–07** (`Editor`, `Reviewer`, `Skills`, `Glossary`, `Character Archive`, `Story Context`, `Task Manager`, `Export`): điều hướng đủ trong Topbar/Sidebar/Status Bar và hiển thị khung **`Đang phát triển`** gọn gàng nêu rõ mốc phase, tuyệt đối không giả lập dữ liệu dịch/review.
+
+| Trường | Nội dung giao việc |
+|---|---|
+| Trạng thái | Đã công bố tại [CP13](#p02-cp13) qua [#35](https://github.com/MajoKyo/novel-translate-cli/pull/35) `92382497`. |
+| Đầu vào | P02-T23, `crates/nt-tui/src/cover_images/`, `screens/workspace_form.rs`. |
+| AC | **P02-AC24**. Shell Hybrid 5 mốc kích thước, Text Input Guard, Welcome artwork (Sixel + fallback), Workspace Form (Native Picker + SSH fallback) và đầy đủ màn `Đang phát triển` cho Phase 03–07. |
+| Kiểm tự động | V-06, V-07, V-00 (`TestBackend` tại `72×20`, `80×24`, `100×30`, `120×40`, `160×45`, resize round-trip, Sixel + text-only fallback). |
+
+<a id="p02-t25"></a>
+
+#### P02-T25 — Library / Volume Hero không che Topbar & Import EPUB trong Hybrid Shell
+
+1. Tích hợp `BookBrowser` vào **Hybrid Navigation Shell v0.4** (chấm dứt full-screen takeover che Header/Topbar; trừ khi bật `F11` Focus Mode).
+2. Dựng trang **Volume Hero** (`.volume-page`) bám sát v0.4 cho Overview & Library: ảnh bìa Sixel bên trái (`23ch` / `15ch`, bấm chuột hoặc `Enter` mở thẳng Quiet Image Viewer; thiếu bìa hiện placeholder & lý do rõ), thông tin tập, số liệu thực tế của tập (đánh dấu rõ chỉ số dịch/review là `Đang phát triển (Phase 03–04)` thay vì giả số liệu), thanh **Volume Switcher** trực tiếp khi Sidebar ẩn/thu gọn, và mục **Chương truyện** có ô tìm chương (`/`), danh sách chương, đọc nguyên tác kèm nhãn ảnh inline clickable.
+3. Bảo toàn 100% thao tác Phase 02: đổi phạm vi `AllText`/`Story`, xem mapping status, **`F2` mở "Thao tác khác"** (đổi tên/gộp/tách/dời, không xung đột với `F3` Companion), và màn **Import EPUB** (chọn file gốc, kiểm EPUB 2/3 & DRM, chọn scope, commit generation bất biến, không sửa nguồn gốc).
+
+| Trường | Nội dung giao việc |
+|---|---|
+| Trạng thái | Đã công bố tại [CP14](#p02-cp14) qua [#36](https://github.com/MajoKyo/novel-translate-cli/pull/36) `edcf96ca` và kiểm hồi quy [#37](https://github.com/MajoKyo/novel-translate-cli/pull/37) `1ec40565`. |
+| Đầu vào | P02-CP13, `crates/nt-tui/src/book_browser/`, `screens/import_screen.rs`. |
+| AC | **P02-AC25**. Volume Hero + Cover clickable + Volume Switcher, Library giữ Header/Topbar, `F2` Thao tác khác hoạt động nguyên vẹn, Import EPUB giữ đúng hợp đồng core và hồi quy TC11–18/TC22. |
+| Kiểm tự động | V-06, V-07, V-00; kiểm thủ công V-10 tại CP14/CP15. |
+
+<a id="p02-t26"></a>
+
+#### P02-T26 — Quiet Image Viewer (`image-browser` v0.4) & Đồng bộ Chuột/Bàn phím
+
+1. Nâng cấp trình xem ảnh trong terminal bám sát `.image-browser` v0.4: tự ẩn Contextual Sidebar để mở rộng sân khấu ảnh, thanh đầu gọn (`Hình ảnh · Tập XX` cùng lối `‹ Thư viện` / `Xuất EPUB ›`), cột danh sách ảnh bên trái (`27ch` / `19ch` có `◆`/`◇`), sân khấu Sixel căn giữa bên phải (fallback text-only khi host thiếu đồ họa hoặc ảnh hỏng), thanh chuyển `‹ Trước  i/N  Sau ›` (`←`/`→`) và khối chi tiết thu gọn kèm `O` Mở thư mục / `S` Lưu bản sao / `U` Vị trí trong truyện. Ghi chú rõ phần đối khớp `images/edit/` là `Đang phát triển (Phase 07)`.
+2. Bảo toàn toàn bộ hợp đồng T21 & T22: bấm bìa, ảnh toàn tập, ảnh ngoài spine hoặc nhãn minh họa lặp nhiều lần trong nguyên tác đều mở đúng tài nguyên/lần xuất hiện; `Esc` trả đúng chương, hàng và vị trí cuộn; dọn sạch Sixel cũ khi đóng, mở overlay, resize hoặc đổi tập.
+
+| Trường | Nội dung giao việc |
+|---|---|
+| Trạng thái | Đã công bố tại [CP14](#p02-cp14) qua [#36](https://github.com/MajoKyo/novel-translate-cli/pull/36) `edcf96ca`. |
+| Đầu vào | P02-T25, `crates/nt-tui/src/image_viewer/`, `cover_images/`. |
+| AC | **P02-AC26**. Quiet Image Viewer khớp v0.4 cả Sixel lẫn fallback, đầy đủ phím + chuột (`←`/`→`, `O`/`S`/`U`, `Esc`), không lưu hình cũ, đạt hồi quy TC21–22. |
+| Kiểm tự động | V-06, V-07, V-00; kiểm thủ công V-10 trên Windows Terminal thật có Sixel & host text-only. |
+
+<a id="p02-t27"></a>
+
+#### P02-T27 — Command Palette (`Ctrl+P`), Settings (`F10`), Reports/Diagnostics (`Ctrl+D`) & Help (`F1`)
+
+1. **Command Palette (`Ctrl+P`)**: chạy trên Overlay Stack (RGB Backdrop Dim + Focus Scope), tìm kiếm mờ các lệnh khả dụng theo trạng thái workspace, thực thi bằng bàn phím (`↑`/`↓`/`Enter`/`Esc`) và chuột.
+2. **Settings (`F10`)**: bố cục 2 cột theo v0.4 gồm 4 danh mục — **Giao diện & Theme** (chọn tức thời 3 Theme + chuyển Unicode/ASCII), **Shaula Companion** (chọn 4 chế độ), **Chung & Phím tắt** (phiên bản, cấu hình hiện hành) hoạt động thật; riêng **AI Provider & Budget** hiển thị rõ **`Đang phát triển (Phase 05)`**. Đổi theme/chế độ không làm mất nháp, vị trí cuộn hay focus.
+3. **Reports / Diagnostics (`Ctrl+D`)**: nối `DiagnosticStore` (ring buffer 256 events đã redaction) ra bảng có lọc mức `INFO`/`WARN`/`ERROR` cùng thống kê thật của workspace Phase 02 (tập/chương/ảnh); các chỉ số dịch/review ghi rõ `Đang phát triển (Phase 03–04)`.
+4. **Help / Keyboard Reference (`F1`)**: nâng cấp từ modal tĩnh thành màn/overlay tra cứu phím tắt theo ngữ cảnh có ô lọc tìm kiếm, phản ánh chính xác `F2` (Thao tác khác) và `F3`/`Alt+C` (Shaula Companion).
+
+| Trường | Nội dung giao việc |
+|---|---|
+| Trạng thái | Đã công bố tại [CP15](#p02-cp15) qua [#38](https://github.com/MajoKyo/novel-translate-cli/pull/38) `0ca0ba09`. |
+| Đầu vào | P02-CP14, `crates/nt-tui/src/diagnostics.rs`, `screens/help.rs`. |
+| AC | **P02-AC27**. Command Palette, Settings (đổi theme/companion/ASCII tức thời), Reports nối `DiagnosticStore` đã redaction, và Help có tìm kiếm hoạt động chuẩn cả phím lẫn chuột trên Overlay Stack. |
+| Kiểm tự động | V-06, V-07, V-00 (`TestBackend` cho từng màn + kiểm redaction log + chặn leak click/key qua Palette/Help). |
+
+<a id="p02-t28"></a>
+
+#### P02-T28 — Kiểm chứng tích hợp TUI v0.4, hồi quy Phase 02 & gói bàn giao V-10 / UT16–18
+
+1. Chạy toàn bộ hồi quy Phase 02 (`TC11–22`, `TC23–27`, `phase02_import`, `cli_contract`, `architecture_boundaries`, `nt-storage`, `nt-epub`) và 4 lệnh Rust bắt buộc (`V-00`), xác minh không có regression về dữ liệu, schema, CLI hay bàn phím/chuột.
+2. Hoàn thiện biên bản kiểm chứng trên Windows Terminal thật (`V-10`) cho cả host hỗ trợ Sixel + chuột lẫn host text-only/thiếu chuột tại `80×24`, `100×30`, `120×40`, `160×45` và `<80×24`.
+3. Đóng gói hướng dẫn nghiệm thu và binary release ghim cho Owner chạy UT16–18 cùng UT01–15. Ghi phiên bản đã thử và kết quả từng ca.
+
+| Trường | Nội dung giao việc |
+|---|---|
+| Trạng thái | Đã công bố tại [CP15](#p02-cp15) qua [#38](https://github.com/MajoKyo/novel-translate-cli/pull/38), [#39](https://github.com/MajoKyo/novel-translate-cli/pull/39) `c5519126` và [#43](https://github.com/MajoKyo/novel-translate-cli/pull/43) `e40d5127`. |
+| Đầu vào | P02-T27 và toàn bộ CP01–14. |
+| AC | **P02-AC28**. Toàn bộ AC23–28, hồi quy TC11–22, V-00 và V-10 đạt; sẵn sàng B review tích hợp và Owner UT01–18. |
+| Kiểm tự động & thủ công | V-06, V-07, V-08, V-10, V-00. |
+
+### 20.3. Ma trận kiểm thử dự kiến (TC23–TC28)
+
+**TC23–TC28 chưa chạy** (mới lập kế hoạch ngày 05/12/2026). Tên suite và số ca thực chạy được ghi khi triển khai từng CP.
+
+| Ca / AC | Tình huống | Kỳ vọng |
+|---|---|---|
+| P02-TC23 / P02-AC23 | Đổi qua lại 3 Theme, bật `NO_COLOR`, bật ASCII fallback; mở modal/overlay kiểm RGB Backdrop Dim và Focus Scope; bấm `F3`/`Alt+C` xoay 4 chế độ Shaula Companion. | Mọi thành phần đọc semantic token đúng, `NO_COLOR` không phát mã RGB, modal làm tối nền + nhốt `Tab`/chuột, Companion không lấy focus và không đụng `F2`. |
+| P02-TC24 / P02-AC24 | Khởi động Welcome (Sixel + text-only), tạo/mở workspace (Native Picker + đường dẫn trực tiếp + từ chối `workspace.yaml`), resize qua `72×20`, `80×24`, `100×30`, `120×40`, `160×45`; mở các màn Phase 03–07. | Welcome hiện artwork Sixel hoặc fallback `✦`/`*`, ẩn Topbar/Sidebar/Breadcrumb/Status; resize giữ state; màn Phase 03–07 hiện rõ **`Đang phát triển`** và không giả số liệu. |
+| P02-TC25 / P02-AC25 | Mở Volume Hero, đổi tập bằng Sidebar & Volume Switcher, tìm chương, đọc nguyên tác, đổi scope `AllText`/`Story`, bấm `F2` mở Thao tác khác, nhập EPUB (gồm lỗi DRM/corrupt). | Header/Topbar giữ nguyên (trừ `F11`), bìa Sixel đúng vị trí, `F2` không đụng Companion, import giữ nguyên tính bất biến nguồn & generation. |
+| P02-TC26 / P02-AC26 | Từ bìa / Ảnh toàn tập / nhãn ảnh lặp trong chương mở Quiet Image Viewer; duyệt `←`/`→`, bấm `O`/`S`/`U`, mở overlay/resize/đổi tập rồi `Esc`. | Sidebar tự ẩn, ảnh Sixel + fallback text-only đúng mẫu, không còn hình Sixel cũ, `Esc` trả đúng chương/hàng/vị trí cuộn. |
+| P02-TC27 / P02-AC27 | Mở `Ctrl+P` tìm & chạy lệnh, mở `F10` đổi theme/companion/ASCII tức thời, mở `Ctrl+D` lọc `DiagnosticStore` (kiểm redaction), mở `F1` lọc phím tắt. | Đổi cấu hình tức thời không mất trạng thái, log không lộ secret, `Tab`/chuột bị nhốt đúng trong Palette/Help, tab AI Provider ghi `Đang phát triển (Phase 05)`. |
+| P02-TC28 / P02-AC28 | Hồi quy toàn workspace (`TC11–22`, CLI, storage, EPUB), V-00 và kiểm thủ công V-10 trên Windows Terminal thật (Sixel + chuột & text-only). | 0 hồi quy chức năng/dữ liệu, V-00 đạt 4/4 lệnh, V-10 xác nhận hiển thị thực tế khớp nguyên mẫu v0.4. |
+
+### 20.4. Người dùng thử khi CP13–15 được bàn giao
+
+| Ca | Thao tác | Điều kiện đạt |
+|---|---|---|
+| **P02-UT16 · CP13–15** | Mở app tại Welcome (kiểm artwork + chữ thoáng), đổi 3 Theme (`Starlight`, `Sakura`, `Moonlight`), thử `F3` xoay Shaula Companion, thử `Ctrl+P` Command Palette và kiểm độ tối nền modal. | Giao diện bám sát bản HTML v0.4, đổi theme mượt, Companion không cản thao tác, modal làm tối nền và nhốt phím/chuột rõ ràng. |
+| **P02-UT17 · CP14** | Mở workspace có nhiều tập, chuyển tập trên Volume Hero, bấm bìa mở Quiet Image Viewer, duyệt ảnh và bấm nhãn ảnh trong chương, thử `F2` Thao tác khác và resize `80×24` ↔ `≥120`. | Không còn full-screen takeover che điều hướng, ảnh bìa/viewer sắc nét (hoặc fallback rõ ở host text-only), `F2` hoạt động đúng, trở về đúng chỗ. |
+| **P02-UT18 · CP15** | Mở các nhóm Dịch thuật / Ngữ cảnh / Xuất bản / Tasks / Settings AI Provider, mở `Ctrl+D` Reports & `F1` Help tìm phím tắt. | Mọi tính năng chưa tới phase ghi rõ **`Đang phát triển`** (không giả dữ liệu); Reports hiện log thực tế; Help tra nhanh chính xác. |
+
+### 20.5. Điều kiện kết thúc §20
+
+- [x] CP13 (T23–24), CP14 (T25–26) và CP15 (T27–28) đã công bố. [Sổ trạng thái](#p02-m2) ghi từng PR và bản tích hợp.
+- [x] Các checkpoint CP13–15 có kết quả B theo từng bản bàn giao. Owner miễn review B cho đợt chốt #43 ngày 12/12/2026.
+- [x] Owner xác nhận đóng M2. [Bảng bàn giao](../ROADMAP.md#m2-handoff) ghi kết quả CI và bản nguồn cho Phase 03.
+
+**Phạm vi kiểm tra.** Đối chiếu AC23–28, TC23–28, hồi quy TC11–22 và V-00 theo từng bản. V-10 trên Windows Terminal thật gồm ba chủ đề, màn hình chào, bìa, trình xem ảnh, nền hộp thoại, chuột, bàn phím và chế độ chỉ hiển thị chữ. Chưa có xác nhận đủ từng ca V-10 và UT01–18 trên #43.

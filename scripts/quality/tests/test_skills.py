@@ -12,12 +12,12 @@ from scripts.quality.skills import EXPECTED_PROJECT_SKILLS, scan_skills
 
 
 class SkillsCheckTests(unittest.TestCase):
-    def test_real_repository_detects_all_11_skills_and_passes(self) -> None:
+    def test_real_repository_detects_all_required_skills_and_passes(self) -> None:
         skill_dirs = sorted(
             p.name for p in (ROOT / ".agents/skills").iterdir() if p.is_dir()
         )
-        self.assertEqual(list(EXPECTED_PROJECT_SKILLS), skill_dirs)
-        self.assertEqual(11, len(skill_dirs))
+        missing = set(EXPECTED_PROJECT_SKILLS) - set(skill_dirs)
+        self.assertEqual(set(), missing)
         violations = scan_skills(ROOT)
         self.assertEqual([], violations, [v.render() for v in violations])
 

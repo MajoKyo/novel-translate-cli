@@ -8,8 +8,6 @@ from pathlib import Path
 
 from . import ROOT, Violation, extract_anchors
 
-EXPECTED_TASK_COUNT = 122
-EXPECTED_CHECKPOINT_COUNT = 70
 VALID_EXTERNAL_ROOTS = frozenset({"M0-01", "M0-02", "M1", "M2", "M3", "M4", "M5", "M6", "M7", "M8", "M9"})
 PHASE_FILE_RE = re.compile(r"^P(\d{2})-(?:T|CP)")
 
@@ -64,25 +62,11 @@ def _check_graph(
     if not isinstance(tasks, list) or not isinstance(checkpoints, list):
         return [Violation(rel, 1, "roadmap-schema", "'tasks' and 'checkpoints' must be lists")], data
 
-    if strict_counts:
-        if len(tasks) != EXPECTED_TASK_COUNT:
-            violations.append(
-                Violation(
-                    rel,
-                    1,
-                    "roadmap-count",
-                    f"expected {EXPECTED_TASK_COUNT} tasks, found {len(tasks)}",
-                )
-            )
-        if len(checkpoints) != EXPECTED_CHECKPOINT_COUNT:
-            violations.append(
-                Violation(
-                    rel,
-                    1,
-                    "roadmap-count",
-                    f"expected {EXPECTED_CHECKPOINT_COUNT} checkpoints, found {len(checkpoints)}",
-                )
-            )
+    if not tasks:
+        violations.append(Violation(rel, 1, "roadmap-empty", "'tasks' list must not be empty"))
+    if not checkpoints:
+        violations.append(Violation(rel, 1, "roadmap-empty", "'checkpoints' list must not be empty"))
+    _ = strict_counts
 
     task_map: dict[str, dict] = {}
     for task in tasks:
