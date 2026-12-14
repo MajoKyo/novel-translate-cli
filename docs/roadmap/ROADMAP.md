@@ -1,7 +1,7 @@
 # ROADMAP — KẾ HOẠCH TRIỂN KHAI RUST
 
-**Cập nhật vận hành 04/12/2026.** Thẻ phase, AC/TC và cổng xác định phạm vi nghiệm thu. Dùng PLAN nội bộ và receipt cho trạng thái thực.
-M0 và M1 đã được B duyệt trong phạm vi Windows. Xem [tình trạng bàn giao](#8-phạm-vi-hiện-đã-thực-hiện).
+**Cập nhật ngày 12/12/2026.** [Bảng mốc chính](#phase-status) ghi kết quả nghiệm thu. Thẻ phase, AC/TC và cổng xác định phạm vi kiểm tra.
+M0 và M1 đã được B duyệt trong phạm vi Windows. Owner đã chốt [M2](#m2-handoff). [Kế hoạch M3](phases/PHASE-03.md#p03-plan-review) đang chờ review.
 **Căn cứ:** [36 quyết định](../spec/DESIGN_DECISIONS_36.md), [thiết kế Bước 9](../design/IMPLEMENTATION_ROADMAP_STEP9.md) và [quy tắc repo](../../AGENTS.md).
 
 Lập kế hoạch từ yêu cầu và thiết kế đã duyệt. Đối chiếu implementation và test để xác minh mức đáp ứng. Tài liệu chia sẻ nằm trong Git. PLAN và evidence được giữ riêng.
@@ -10,11 +10,13 @@ Lập kế hoạch từ yêu cầu và thiết kế đã duyệt. Đối chiếu
 
 - Bắt đầu ở [bản đồ](../README.md), dòng PLAN nội bộ và [AGENTS](../../AGENTS.md).
 - Mỗi phase có 16 mục: thông tin; mục tiêu/demo; phạm vi; điều kiện bắt đầu; nguồn/bất biến; ADR; thiết kế; dữ liệu/lỗi/recovery; TUI/CLI; gói việc; task; AC; ma trận test; review code; exit gate; bàn giao.
-- Phase 00–01 có 24 task. [Graph Phase 02–09](PARALLEL_TASKS.json) có 122 task và 70 CP, gồm cả CP gỡ Go riêng. Bảng dưới đếm các task chức năng theo phase.
+- Phase 00–01 có 24 task. [Graph Phase 02–09](PARALLEL_TASKS.json) có 128 task và 73 CP, gồm cả CP gỡ Go riêng. Bảng dưới đếm các task chức năng theo phase.
 - Đọc thẻ task, dependency trực tiếp và quyết định còn mở. Kiểm điều kiện nhận đầu vào, phân cấp [Spec Kit](../workflows/SPEC_KIT.md) và chế độ điều phối A/B hoặc O/A/B theo [quy trình thực hiện](../workflows/DEVELOPMENT.md).
 - Tích hợp từng CP và [công bố, hậu kiểm, dọn](../workflows/GIT.md) bắt buộc ngay khi đủ điều kiện. Vai trò điều phối (A hoặc O) kiểm bản tích hợp và B review độc lập một lượt cho mỗi CP theo [quy trình checkpoint](../workflows/DEVELOPMENT.md#review).
 - Tên module/package/test/command kiểm chứng là mục tiêu cần tạo khi triển khai. Lệnh exit 0 với 0 ca liên quan không được ghi đạt.
 - Tiến độ cập nhật bằng bằng chứng. Kế hoạch viết xong không đồng nghĩa ADR đã chốt hoặc sản phẩm đã có chức năng.
+
+<a id="phase-status"></a>
 
 ## 2. Danh mục phase và milestone
 
@@ -22,8 +24,8 @@ Lập kế hoạch từ yêu cầu và thiết kế đã duyệt. Đối chiếu
 |---|---|---|---|---|---:|
 | [00](phases/PHASE-00.md) | Quyết định kiến trúc | M0-01 cho nền tảng; M0-02 cho storage/import | Không có | Contract UI-01 | 10 |
 | [01](phases/PHASE-01.md) | Nền tảng Rust/CLI/TUI | Build/test/lint, boundaries và shell dùng được | M0-01 | UI-01 | 14 |
-| [02](phases/PHASE-02.md) | Workspace và EPUB | Import → commit → reopen đúng source/mapping | M1 + M0-02 | UI-02/03 | 22 |
-| [03](phases/PHASE-03.md) | Revision và context | Revision/Skill/dependency, sửa tay, approval và reuse có recovery | M2 | UI-04; terms CLI | 15 |
+| [02](phases/PHASE-02.md) | Workspace và EPUB | [**M2 đã chốt 12/12/2026**](#m2-handoff) · Import, lưu, mở lại đúng nguồn và mapping, TUI v0.4 | M1 + M0-02 | UI-02/03 + TUI v0.4 | 28 |
+| [03](phases/PHASE-03.md) | Revision và context | [**M3 chờ review kế hoạch**](phases/PHASE-03.md#p03-plan-review) · Lưu phiên bản, sửa tay, duyệt ngữ cảnh, tái dùng và phục hồi | M2 | UI-04; terms CLI | 15 |
 | [04](phases/PHASE-04.md) | Dịch–Review giả lập | Nhiều lượt, source-only, chapter gate, checkpoint tối thiểu | M3 | UI-05 | 13 |
 | [05](phases/PHASE-05.md) | Model và Coordinator | Attempt/tiền/quyền chạy/recovery an toàn | M4 + ADR money/IPC | UI-06/07 | 16 |
 | [06](phases/PHASE-06.md) | Workflow đầy đủ | Selected/to-end, Research/Repair/approval/exception | M5 | UI-08/09/10 | 16 |
@@ -42,7 +44,7 @@ Nghiệm thu đầy đủ: M2 → M3 → M4 → M5 → M6 → M7 → M8 → M9
 Nhận task đủ dependency qua checkpoint trong PARALLEL_TASKS.json
 ```
 
-Cột đầu vào ở §2 là điều kiện nghiệm thu milestone. Từng task có thể nhận sớm theo §4/§11 của phase và graph. M2 nhận T22/CP12 và nghiệm thu Owner sau các bổ sung [§17](phases/PHASE-02.md#p02-ux-followup), [§18](phases/PHASE-02.md#p02-terminal-images) và [chuột §19](phases/PHASE-02.md#p02-mouse-input). Các cổng mở sớm CP05/CP06 vẫn áp dụng.
+Cột đầu vào ở §2 là điều kiện nghiệm thu milestone. Từng task có thể nhận sớm theo §4/§11 của phase và graph. Owner đã chốt M2 tại [T28/CP15](phases/PHASE-02.md#p02-m2) sau các bổ sung [§17](phases/PHASE-02.md#p02-ux-followup), [§18](phases/PHASE-02.md#p02-terminal-images), [chuột §19](phases/PHASE-02.md#p02-mouse-input) và [giao diện TUI v0.4 §20](phases/PHASE-02.md#p02-tui-v04). Các cổng mở sớm CP05/CP06 vẫn áp dụng.
 
 M0-01 chốt đủ nền tảng, CLI/terminal/API và chiến lược test. M0-02 chốt storage, identity/offset và generation/migration. Phase 01 có thể bắt đầu khi M0-01 đủ; không cần đợi quyết định IPC/export của các phase sau.
 
@@ -50,7 +52,7 @@ M0-01 chốt đủ nền tảng, CLI/terminal/API và chiến lược test. M0-0
 |---|---|---|
 | P00 → P01 | [ADR-001](../decisions/ADR-001.md) và phần nền tảng [ADR-008](../decisions/ADR-008.md), kèm bằng chứng M0-01 | Có bản ghi hướng lựa chọn nghĩa là phiên bản/API và thử nghiệm đã hoàn tất |
 | P00/P01 → P02 | Workspace boundaries, error/UI harness, ADR storage/source/commit | DDL nháp là migration production |
-| P02 → P03 | Snapshot/Block/Range/mapping, immutable store, writer/CAS | Đổi mapping cho phép sửa identity nguồn hoặc mất history |
+| P02 → P03 | [M2 đã bàn giao](#m2-handoff) · Workspace schema v5, snapshot, BlockID/SourceRange, mapping, kho bất biến và writer/CAS | Đổi mapping cho phép sửa identity nguồn hoặc mất history |
 | P03 → P04 | Revision/approval/context/dependency, file sync và reuse có provenance | Candidate hoặc ví dụ là official rule |
 | P04 → P05 | Gateway/Review/workflow và checkpoint tối thiểu | Fake restart đã chứng minh send gap/uncertain usage/IPC |
 | P05 → P06 | Executor/attempt/tiền/permit/recovery | Research/repair được mở transport hoặc tự cấp quyền riêng |
@@ -246,7 +248,22 @@ Nhờ Research đề xuất phân loại được nối ở P06 sau import; impo
 
 ## 8. Phạm vi hiện đã thực hiện
 
-Phase 00 và 01 đã được B duyệt trong phạm vi Windows. Phase 02 đã công bố và hậu kiểm đến [CP11](phases/PHASE-02.md#p02-cp11), và đã triển khai [T22/CP12](phases/PHASE-02.md#p02-cp12) (được Owner duyệt gộp ngày 05/12/2026 cùng bản sửa thư mục tập gọn `vol-XX` và nhập nhiều tập/Kobo EPUB); **Phase 02 / M2 vẫn mở** chờ kiểm tra bổ sung và nghiệm thu cuối của Owner. P09-T02 còn cần kiểm nghĩa của con người. Đối chiếu PLAN khi nhận việc.
+Phase 00 và 01 đã được B duyệt trong phạm vi Windows. P09-T02 còn cần người kiểm nghĩa.
+
+<a id="m2-handoff"></a>
+
+### M2 đã chốt ngày 12/12/2026
+
+Owner đã nghiệm thu [28 task và 15 checkpoint chức năng](phases/PHASE-02.md#p02-m2) trên `rewrite/rust`. Mốc cuối là [P02-T28](phases/PHASE-02.md#p02-t28) thuộc [CP15](phases/PHASE-02.md#p02-cp15). Phần dọn Go được theo dõi riêng.
+
+| Mốc | Bản đã gộp | Kết quả |
+|---|---|---|
+| CP01–12 | Đến [#34](https://github.com/MajoKyo/novel-translate-cli/pull/34) `a9783a55` | Tạo và mở workspace, nhập EPUB nhiều tập, chỉnh chương, xem ảnh, dùng chuột và thư mục `vol-XX` với schema v5. |
+| CP13–15 | [#35](https://github.com/MajoKyo/novel-translate-cli/pull/35) · [#36](https://github.com/MajoKyo/novel-translate-cli/pull/36) · [#37](https://github.com/MajoKyo/novel-translate-cli/pull/37) · [#38](https://github.com/MajoKyo/novel-translate-cli/pull/38) · [#39](https://github.com/MajoKyo/novel-translate-cli/pull/39) | TUI v0.4 từ màn hình chào đến thư viện, trình xem ảnh, cài đặt và trợ giúp. |
+| Bản chốt M2 | [#43](https://github.com/MajoKyo/novel-translate-cli/pull/43) `e40d5127` | Chọn chương mở đúng nội dung, chỉnh kích thước terminal và toàn màn hình, sửa nền sau khi hiển thị ảnh. 779 test Windows đạt, [CI sau merge 4/4](https://github.com/MajoKyo/novel-translate-cli/actions/runs/48970198235). |
+| Đầu vào sau M2 | [#44](https://github.com/MajoKyo/novel-translate-cli/pull/44) `7e6e267e` và [#24](https://github.com/MajoKyo/novel-translate-cli/pull/24) `19276d63` | Cập nhật thư viện, 780 test Windows đạt trên Rust 1.99.1 và 1.88.0, [CI sau merge 4/4](https://github.com/MajoKyo/novel-translate-cli/actions/runs/48971934882). Spec Kit giữ nguyên mã ứng dụng, [CI sau merge 4/4](https://github.com/MajoKyo/novel-translate-cli/actions/runs/48972976250). |
+
+Owner miễn review B cho lượt chốt #43. Phạm vi miễn kết thúc ở lượt này. Kết quả V-10 và UT01–18 chỉ tính theo bằng chứng của từng bản. Xem [kế hoạch Phase 03 và các điểm cần review](phases/PHASE-03.md#p03-plan-review).
 
 <a id="go-retirement-plan"></a>
 

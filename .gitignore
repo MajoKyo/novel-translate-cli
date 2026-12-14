@@ -66,18 +66,18 @@ __pycache__/
 *.cbz
 *.cbr
 /[Vv]ol*
-/*rezero*
-/*ReZero*
-/*re_zero*
-/*Re_Zero*
-/*re-zero*
-/*Re-Zero*
+*rezero*
+*ReZero*
+*re_zero*
+*Re_Zero*
+*re-zero*
+*Re-Zero*
 
 # Personal skills, glossaries & conventions
 /Skills/
 /skills/
-/*quy_uoc*
-/*xung_ho*
+*quy_uoc*
+*xung_ho*
 /*glossary*
 /*Glossary*
 

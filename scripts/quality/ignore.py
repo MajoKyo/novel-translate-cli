@@ -45,8 +45,11 @@ MUST_IGNORE: tuple[str, ...] = (
     "Vol01.txt",
     "my_glossary.md",
     "quy_uoc.md",
+    "tmp/quy_uoc.md",
     "xung_ho.md",
+    "tmp/xung_ho.md",
     "rezero_notes.txt",
+    "notes/rezero_notes.txt",
 )
 
 BROAD_UNANCHORED_LINES = frozenset(
@@ -54,14 +57,6 @@ BROAD_UNANCHORED_LINES = frozenset(
         "[Vv]ol*",
         "*glossary*",
         "*Glossary*",
-        "*quy_uoc*",
-        "*xung_ho*",
-        "*rezero*",
-        "*ReZero*",
-        "*re_zero*",
-        "*Re_Zero*",
-        "*re-zero*",
-        "*Re-Zero*",
     }
 )
 

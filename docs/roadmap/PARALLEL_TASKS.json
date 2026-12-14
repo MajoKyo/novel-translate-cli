@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "date": "2026-12-02",
+  "date": "2026-12-12",
   "baseline": {
     "milestone": "M1-r01",
     "review": "docs/roadmap/evidence/phase-01/M1.review-r01.md",
@@ -13,7 +13,7 @@
     "M1"
   ],
   "milestones": {
-    "M2": "P02-T22",
+    "M2": "P02-T28",
     "M3": "P03-T15",
     "M4": "P04-T13",
     "M5": "P05-T16",
@@ -39,7 +39,7 @@
         "P09-T01",
         "P09-T02"
       ],
-      "status": "Chưa bắt đầu"
+      "status": "Đã công bố CP01 (7073e42f)."
     },
     {
       "id": "P02-T02",
@@ -56,7 +56,7 @@
         "P09-T01",
         "P09-T02"
       ],
-      "status": "Chưa bắt đầu"
+      "status": "Đã công bố CP01 (7073e42f)."
     },
     {
       "id": "P02-T03",
@@ -74,7 +74,7 @@
         "P09-T01",
         "P09-T02"
       ],
-      "status": "Chưa bắt đầu"
+      "status": "Đã công bố CP02 (f2261e34)."
     },
     {
       "id": "P02-T04",
@@ -91,7 +91,7 @@
         "P09-T01",
         "P09-T02"
       ],
-      "status": "Chưa bắt đầu"
+      "status": "Đã công bố CP03 (9a9fedde)."
     },
     {
       "id": "P02-T05",
@@ -108,7 +108,7 @@
         "P09-T01",
         "P09-T02"
       ],
-      "status": "Chưa bắt đầu"
+      "status": "Đã công bố CP03 (9a9fedde)."
     },
     {
       "id": "P02-T06",
@@ -125,7 +125,7 @@
         "P09-T01",
         "P09-T02"
       ],
-      "status": "Chưa bắt đầu"
+      "status": "Đã công bố CP04 (4dc80e7d)."
     },
     {
       "id": "P02-T07",
@@ -143,7 +143,7 @@
         "P09-T01",
         "P09-T02"
       ],
-      "status": "Chưa bắt đầu"
+      "status": "Đã công bố CP04 (4dc80e7d)."
     },
     {
       "id": "P02-T08",
@@ -161,7 +161,7 @@
         "P09-T01",
         "P09-T02"
       ],
-      "status": "Chưa bắt đầu"
+      "status": "Đã công bố CP05 (2c470d9f)."
     },
     {
       "id": "P02-T09",
@@ -185,7 +185,7 @@
         "P09-T01",
         "P09-T02"
       ],
-      "status": "Chưa bắt đầu"
+      "status": "Đã công bố CP05 (2c470d9f)."
     },
     {
       "id": "P02-T10",
@@ -204,7 +204,7 @@
         "P03-T02",
         "P03-T03"
       ],
-      "status": "Chưa bắt đầu"
+      "status": "Đã công bố CP06 (3155243b)."
     },
     {
       "id": "P02-T11",
@@ -224,7 +224,7 @@
         "P09-T01",
         "P09-T02"
       ],
-      "status": "Chưa bắt đầu"
+      "status": "Đã công bố phạm vi ban đầu tại CP02 (f2261e34) và bổ sung chọn thư mục tại CP07 (8edd2096)."
     },
     {
       "id": "P02-T12",
@@ -247,7 +247,7 @@
         "P03-T02",
         "P03-T03"
       ],
-      "status": "Chưa bắt đầu"
+      "status": "Đã công bố CP06 (3155243b)."
     },
     {
       "id": "P02-T13",
@@ -278,7 +278,7 @@
         "P03-T02",
         "P03-T03"
       ],
-      "status": "Chưa bắt đầu"
+      "status": "Đã công bố CP07 (8edd2096)."
     },
     {
       "id": "P02-T14",
@@ -296,7 +296,7 @@
         "P03-T01",
         "P07-T02"
       ],
-      "status": "Chưa bắt đầu"
+      "status": "Đã công bố CP08 (5bf2c4d8)."
     },
     {
       "id": "P02-T15",
@@ -314,7 +314,7 @@
         "P03-T01",
         "P07-T02"
       ],
-      "status": "Chưa bắt đầu"
+      "status": "Đã công bố CP08 (5bf2c4d8)."
     },
     {
       "id": "P02-T16",
@@ -332,7 +332,7 @@
         "P03-T01",
         "P07-T02"
       ],
-      "status": "Đã công bố CP09 tại 0dff0b1f8d78c646da1682414c06288ac130901a; owning PLAN và receipts xác nhận"
+      "status": "Đã công bố CP09 (0dff0b1f)."
     },
     {
       "id": "P02-T17",
@@ -351,7 +351,7 @@
         "P03-T01",
         "P07-T02"
       ],
-      "status": "Đã công bố CP09 tại 0dff0b1f8d78c646da1682414c06288ac130901a; owning PLAN và receipts xác nhận"
+      "status": "Đã công bố CP09 (0dff0b1f)."
     },
     {
       "id": "P02-T18",
@@ -372,7 +372,7 @@
         "P03-T01",
         "P07-T02"
       ],
-      "status": "Đã công bố CP09 tại 0dff0b1f8d78c646da1682414c06288ac130901a; owning PLAN và receipts xác nhận"
+      "status": "Đã công bố CP09 (0dff0b1f)."
     },
     {
       "id": "P02-T19",
@@ -388,7 +388,7 @@
       ],
       "checkpoint": "P02-CP10",
       "parallelExamples": [],
-      "status": "Đãcôngbố CP10 PR30merge7b2d0daf/head986069e3/treec5422018, B780BCC9B…Đạt,CI645firewall613GNU+2/CodeRabbit/runtimepostcheckpass,receipt5CFF1954…"
+      "status": "Đã công bố CP10 (7b2d0daf)."
     },
     {
       "id": "P02-T20",
@@ -405,7 +405,7 @@
       ],
       "checkpoint": "P02-CP10",
       "parallelExamples": [],
-      "status": "Đãcôngbố CP10 PR30merge7b2d0daf/head986069e3/treec5422018, F01F02closed/BĐạt780BCC9B…/allgatespostcheckpass;UT10deferredwithfinaluserbundle"
+      "status": "Đã công bố CP10 (7b2d0daf)."
     },
     {
       "id": "P02-T21",
@@ -423,7 +423,7 @@
       ],
       "checkpoint": "P02-CP11",
       "parallelExamples": [],
-      "status": "Hoàn tất kỹ thuật và bàn giao: CP11published/postchecked PR31mergee3da9404/head7b37e43e/treee339/receipt21D7D327; B06technicalM2Đạt4F13596A and B07deliveryĐạtC30F08C7. Final201inputs14B0FB9C/source315exact, audit169rows=156technicalproved+13ownerpending. MasterUT01–12/explicitM2acceptancepending, phaseopen"
+      "status": "Đã công bố CP11 (e3da9404)."
     },
     {
       "id": "P02-T22",
@@ -440,7 +440,107 @@
       ],
       "checkpoint": "P02-CP12",
       "parallelExamples": [],
-      "status": "Đã triển khai và đạt kiểm tự động TC22a–f/V-00; Owner duyệt T22 ngày 05/12/2026 và miễn B review cho lượt công bố gộp (cùng thư mục tập gọn vol-XX schema v5, hạn mức bộ nhớ nhiều tập và Kobo EPUB). Phase 02 / M2 vẫn mở chờ V-10/UT01–15 và nghiệm thu đóng phase."
+      "status": "Đã công bố CP12 (a9783a55)."
+    },
+    {
+      "id": "P02-T23",
+      "phase": "P02",
+      "title": "Hệ thống 3 Theme, Overlay Stack + RGB Backdrop Dim, Focus Scope và Shaula Companion (F3/Alt+C)",
+      "dependencies": [
+        "P02-T22"
+      ],
+      "checks": [
+        "V-06",
+        "V-07",
+        "V-00"
+      ],
+      "checkpoint": "P02-CP13",
+      "parallelExamples": [],
+      "status": "Đã công bố CP13 (92382497)."
+    },
+    {
+      "id": "P02-T24",
+      "phase": "P02",
+      "title": "Hybrid Navigation Shell v0.4 (5 mốc kích thước), Welcome Artwork, Workspace Form và màn Đang phát triển Phase 03–07",
+      "dependencies": [
+        "P02-T23"
+      ],
+      "checks": [
+        "V-06",
+        "V-07",
+        "V-00"
+      ],
+      "checkpoint": "P02-CP13",
+      "parallelExamples": [],
+      "status": "Đã công bố CP13 (92382497)."
+    },
+    {
+      "id": "P02-T25",
+      "phase": "P02",
+      "title": "Volume Hero, Library không full-screen takeover (giữ F2 Thao tác khác) và Import EPUB trong Hybrid Shell",
+      "dependencies": [
+        "P02-T24"
+      ],
+      "checks": [
+        "V-06",
+        "V-07",
+        "V-10",
+        "V-00"
+      ],
+      "checkpoint": "P02-CP14",
+      "parallelExamples": [],
+      "status": "Đã công bố CP14 (edcf96ca, 1ec40565)."
+    },
+    {
+      "id": "P02-T26",
+      "phase": "P02",
+      "title": "Quiet Image Viewer (image-browser v0.4) và đồng bộ chuột/bàn phím Sixel + fallback",
+      "dependencies": [
+        "P02-T25"
+      ],
+      "checks": [
+        "V-06",
+        "V-07",
+        "V-10",
+        "V-00"
+      ],
+      "checkpoint": "P02-CP14",
+      "parallelExamples": [],
+      "status": "Đã công bố CP14 (edcf96ca, 1ec40565)."
+    },
+    {
+      "id": "P02-T27",
+      "phase": "P02",
+      "title": "Command Palette (Ctrl+P), Settings (F10), Reports/Diagnostics (Ctrl+D) và Help (F1) tìm kiếm",
+      "dependencies": [
+        "P02-T26"
+      ],
+      "checks": [
+        "V-06",
+        "V-07",
+        "V-00"
+      ],
+      "checkpoint": "P02-CP15",
+      "parallelExamples": [],
+      "status": "Đã công bố CP15 (0ca0ba09, c5519126, e40d5127)."
+    },
+    {
+      "id": "P02-T28",
+      "phase": "P02",
+      "title": "Kiểm chứng tích hợp TUI v0.4, hồi quy Phase 02 và bàn giao V-10 / UT16–18 chốt M2",
+      "dependencies": [
+        "P02-T27"
+      ],
+      "checks": [
+        "V-06",
+        "V-07",
+        "V-08",
+        "V-10",
+        "V-00"
+      ],
+      "checkpoint": "P02-CP15",
+      "parallelExamples": [],
+      "status": "Đã công bố CP15 (0ca0ba09, c5519126, e40d5127). Owner chốt M2 ngày 12/12/2026 tại PR #43."
     },
     {
       "id": "P03-T01",
@@ -2513,7 +2613,7 @@
           "scope": "Toàn bộ AC/TC bắt buộc của P02-T02; phần V gắn với các ca đó."
         }
       ],
-      "status": "Chưa mở"
+      "status": "Đã công bố CP01 (7073e42f)."
     },
     {
       "id": "P02-CP02",
@@ -2545,7 +2645,7 @@
           "scope": "Toàn bộ AC/TC bắt buộc của P02-T11; phần V gắn với các ca đó."
         }
       ],
-      "status": "Chưa mở"
+      "status": "Đã công bố CP02 (f2261e34)."
     },
     {
       "id": "P02-CP03",
@@ -2575,7 +2675,7 @@
           "scope": "Toàn bộ AC/TC bắt buộc của P02-T05; phần V gắn với các ca đó."
         }
       ],
-      "status": "Chưa mở"
+      "status": "Đã công bố CP03 (9a9fedde)."
     },
     {
       "id": "P02-CP04",
@@ -2605,7 +2705,7 @@
           "scope": "Toàn bộ AC/TC bắt buộc của P02-T07; phần V gắn với các ca đó."
         }
       ],
-      "status": "Chưa mở"
+      "status": "Đã công bố CP04 (4dc80e7d)."
     },
     {
       "id": "P02-CP05",
@@ -2638,7 +2738,7 @@
           "scope": "Toàn bộ AC/TC bắt buộc của P02-T09; phần V gắn với các ca đó."
         }
       ],
-      "status": "Chưa mở"
+      "status": "Đã công bố CP05 (2c470d9f)."
     },
     {
       "id": "P02-CP06",
@@ -2672,7 +2772,7 @@
           "scope": "Toàn bộ AC/TC bắt buộc của P02-T12; phần V gắn với các ca đó."
         }
       ],
-      "status": "Chưa mở"
+      "status": "Đã công bố CP06 (3155243b)."
     },
     {
       "id": "P02-CP07",
@@ -2701,7 +2801,7 @@
           "scope": "Toàn bộ AC/TC bắt buộc của P02-T13; phần V gắn với các ca đó."
         }
       ],
-      "status": "Chưa mở"
+      "status": "Đã công bố CP07 (8edd2096)."
     },
     {
       "id": "P02-CP08",
@@ -2733,7 +2833,7 @@
           "scope": "Toàn bộ AC/TC của P02-T15. TC14–15, vòng đời terminal và chooser thật trên Windows. V-00 trên bản ghép CP08."
         }
       ],
-      "status": "Chưa mở"
+      "status": "Đã công bố CP08 (5bf2c4d8)."
     },
     {
       "id": "P02-CP09",
@@ -2755,7 +2855,7 @@
             "V-05",
             "V-06"
           ],
-          "scope": "Toàn bộ AC/TC của P02-T16. TC16–18, nhập và mở lại EPUB 2/3, UT06–09 trên Windows. V-00 và nghiệm thu CP09 theo §17; M2 tích hợp sau CP11 theo §18."
+          "scope": "Toàn bộ AC/TC của P02-T16. TC16–18, nhập và mở lại EPUB 2/3, UT06–09 trên Windows. V-00 và nghiệm thu CP09 theo §17. Phần ảnh tích hợp tại CP11 theo §18. Mốc cuối M2 là T28/CP15 theo §20."
         },
         {
           "task": "P02-T17",
@@ -2764,7 +2864,7 @@
             "V-07",
             "V-10"
           ],
-          "scope": "Toàn bộ AC/TC của P02-T17. TC16–18, nhập và mở lại EPUB 2/3, UT06–09 trên Windows. V-00 và nghiệm thu CP09 theo §17; M2 tích hợp sau CP11 theo §18."
+          "scope": "Toàn bộ AC/TC của P02-T17. TC16–18, nhập và mở lại EPUB 2/3, UT06–09 trên Windows. V-00 và nghiệm thu CP09 theo §17. Phần ảnh tích hợp tại CP11 theo §18. Mốc cuối M2 là T28/CP15 theo §20."
         },
         {
           "task": "P02-T18",
@@ -2775,10 +2875,10 @@
             "V-10",
             "V-00"
           ],
-          "scope": "Toàn bộ AC/TC của P02-T18. TC16–18, nhập và mở lại EPUB 2/3, UT06–09 trên Windows. V-00 và nghiệm thu CP09 theo §17; M2 tích hợp sau CP11 theo §18."
+          "scope": "Toàn bộ AC/TC của P02-T18. TC16–18, nhập và mở lại EPUB 2/3, UT06–09 trên Windows. V-00 và nghiệm thu CP09 theo §17. Phần ảnh tích hợp tại CP11 theo §18. Mốc cuối M2 là T28/CP15 theo §20."
         }
       ],
-      "status": "Đã công bố tại 0dff0b1f8d78c646da1682414c06288ac130901a; là ancestor của current base eea1d7fb"
+      "status": "Đã công bố CP09 (0dff0b1f)."
     },
     {
       "id": "P02-CP10",
@@ -2814,7 +2914,7 @@
           "scope": "P02-AC20, TC20a–d theo §18. CP10 native Windows và UT10."
         }
       ],
-      "status": "Đãcôngbố PR30merge7b2d0daf head986069e3 treec5422018 BĐạt/CI645firewall613GNU+2/CodeRabbit/runtimepostcheckpass receipt5CFF1954…;T21opened,UTdeferredfinalbundle"
+      "status": "Đã công bố CP10 (7b2d0daf)."
     },
     {
       "id": "P02-CP11",
@@ -2840,7 +2940,7 @@
           "scope": "P02-AC21, TC21a–d theo §18. CP11 native Windows, UT11–12, hồi quy M2 và nghiệm thu Master."
         }
       ],
-      "status": "Đã công bố/hậu kiểm và sẵn sàng MasterUT: receipt21D7D327/PR31mergee3da9404/head7b37e43e/treee339; B06fullM2technicalĐạt/B07deliveryĐạtC30F08C7. AllCI/firewall/bot/packagegatespass. Final201bundle14B0FB9C +guide/launcher approved; ownerUT01–12/phaseacceptancepending. Cleanupretentionrecorded, no phasecomplete"
+      "status": "Đã công bố CP11 (e3da9404)."
     },
     {
       "id": "P02-CP12",
@@ -2852,7 +2952,7 @@
       "dependencies": [
         "P02-CP11"
       ],
-      "final": true,
+      "final": false,
       "checks": [
         {
           "task": "P02-T22",
@@ -2865,7 +2965,113 @@
           "scope": "P02-AC22, TC22a–f theo §19. Click/wheel đúng vùng tại 80×24 và từ 120 cột, ảnh/locator và quay lại, modal/focus/resize, hồi quy bàn phím và dữ liệu; tự động TC22a–f/V-00 đã đạt, V-10/UT13–15 tiếp tục theo dõi khi Phase 02 còn mở."
         }
       ],
-      "status": "Đã triển khai, Owner duyệt T22 và miễn B review cho lượt công bố gộp ngày 05/12/2026 (cùng schema v5 vol-XX, nhập nhiều tập và Kobo EPUB); Phase 02 / M2 vẫn mở chờ nghiệm thu cuối."
+      "status": "Đã công bố CP12 (a9783a55)."
+    },
+    {
+      "id": "P02-CP13",
+      "phase": "P02",
+      "title": "Nền tảng TUI v0.4: 3 Theme, Overlay Stack/Backdrop, Companion và Hybrid Shell/Welcome",
+      "tasks": [
+        "P02-T23",
+        "P02-T24"
+      ],
+      "dependencies": [
+        "P02-CP12"
+      ],
+      "final": false,
+      "checks": [
+        {
+          "task": "P02-T23",
+          "groups": [
+            "V-06",
+            "V-07",
+            "V-00"
+          ],
+          "scope": "P02-AC23, TC23 theo §20. 3 theme/22 tokens, NO_COLOR, ASCII fallback, Overlay Stack + RGB Backdrop Dim + Focus Scope, Shaula Companion F3/Alt+C, cấu hình cục bộ ngoài workspace."
+        },
+        {
+          "task": "P02-T24",
+          "groups": [
+            "V-06",
+            "V-07",
+            "V-00"
+          ],
+          "scope": "P02-AC24, TC24 theo §20. Hybrid Navigation Shell 5 mốc kích thước, Text Input Guard, Welcome artwork (Sixel + fallback), Workspace Form (Native Picker + SSH fallback), màn Đang phát triển Phase 03–07."
+        }
+      ],
+      "status": "Đã công bố CP13 (92382497)."
+    },
+    {
+      "id": "P02-CP14",
+      "phase": "P02",
+      "title": "Volume Hero, Library không che Topbar, Import EPUB và Quiet Image Viewer v0.4",
+      "tasks": [
+        "P02-T25",
+        "P02-T26"
+      ],
+      "dependencies": [
+        "P02-CP13"
+      ],
+      "final": false,
+      "checks": [
+        {
+          "task": "P02-T25",
+          "groups": [
+            "V-06",
+            "V-07",
+            "V-10",
+            "V-00"
+          ],
+          "scope": "P02-AC25, TC25 theo §20. Volume Hero + Cover clickable + Volume Switcher, Library giữ Header/Topbar, F2 Thao tác khác nguyên vẹn, Import EPUB bất biến nguồn và hồi quy TC11–18/22."
+        },
+        {
+          "task": "P02-T26",
+          "groups": [
+            "V-06",
+            "V-07",
+            "V-10",
+            "V-00"
+          ],
+          "scope": "P02-AC26, TC26 theo §20. Quiet Image Viewer v0.4 (Sixel + fallback text-only), phím và chuột đầy đủ (←/→, O/S/U, Esc trả đúng chỗ), dọn hình Sixel cũ, hồi quy TC21–22."
+        }
+      ],
+      "status": "Đã công bố CP14 (edcf96ca, 1ec40565)."
+    },
+    {
+      "id": "P02-CP15",
+      "phase": "P02",
+      "title": "Command Palette, Settings, Reports, Help và nghiệm thu tích hợp TUI v0.4 chốt M2",
+      "tasks": [
+        "P02-T27",
+        "P02-T28"
+      ],
+      "dependencies": [
+        "P02-CP14"
+      ],
+      "final": true,
+      "checks": [
+        {
+          "task": "P02-T27",
+          "groups": [
+            "V-06",
+            "V-07",
+            "V-00"
+          ],
+          "scope": "P02-AC27, TC27 theo §20. Command Palette Ctrl+P, Settings F10 (3 Theme, Companion, ASCII, tab AI Provider Đang phát triển), Reports Ctrl+D nối DiagnosticStore đã redaction, Help F1 có tìm kiếm."
+        },
+        {
+          "task": "P02-T28",
+          "groups": [
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-10",
+            "V-00"
+          ],
+          "scope": "P02-AC28, TC28 theo §20. Hồi quy toàn Phase 02 (TC11–28), V-00, kiểm thủ công V-10 Windows Terminal thật, gói bàn giao UT16–18 (cùng UT01–15) và B review tích hợp cuối M2."
+        }
+      ],
+      "status": "Đã công bố CP15 (0ca0ba09, c5519126, e40d5127). Owner chốt M2 ngày 12/12/2026 tại PR #43."
     },
     {
       "id": "P03-CP01",
