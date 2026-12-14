@@ -29,8 +29,6 @@ pub(crate) enum PaletteCommandId {
     ToggleSidebar,
     ToggleInspector,
     ToggleFocusMode,
-    TerminalSize(u16, u16),
-    ToggleFullscreen,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -49,7 +47,7 @@ pub(crate) struct PaletteMatch {
     pub(crate) rank: u8,
 }
 
-pub(crate) const PALETTE_COMMANDS: [PaletteCommand; 32] = [
+pub(crate) const PALETTE_COMMANDS: [PaletteCommand; 26] = [
     PaletteCommand {
         id: PaletteCommandId::OpenOverview,
         category: "Thư viện",
@@ -232,48 +230,6 @@ pub(crate) const PALETTE_COMMANDS: [PaletteCommand; 32] = [
         key_hint: "F11",
         requires_workspace: true,
     },
-    PaletteCommand {
-        id: PaletteCommandId::TerminalSize(80, 24),
-        category: "Terminal",
-        label: "80 x 24",
-        key_hint: "",
-        requires_workspace: false,
-    },
-    PaletteCommand {
-        id: PaletteCommandId::TerminalSize(100, 30),
-        category: "Terminal",
-        label: "100 x 30",
-        key_hint: "",
-        requires_workspace: false,
-    },
-    PaletteCommand {
-        id: PaletteCommandId::TerminalSize(120, 40),
-        category: "Terminal",
-        label: "120 x 40",
-        key_hint: "",
-        requires_workspace: false,
-    },
-    PaletteCommand {
-        id: PaletteCommandId::TerminalSize(160, 45),
-        category: "Terminal",
-        label: "160 x 45",
-        key_hint: "",
-        requires_workspace: false,
-    },
-    PaletteCommand {
-        id: PaletteCommandId::TerminalSize(0, 0),
-        category: "Terminal",
-        label: "Theo cửa sổ",
-        key_hint: "",
-        requires_workspace: false,
-    },
-    PaletteCommand {
-        id: PaletteCommandId::ToggleFullscreen,
-        category: "Terminal",
-        label: "Toàn màn hình (bật/tắt)",
-        key_hint: if cfg!(windows) { "Alt+Enter" } else { "" },
-        requires_workspace: false,
-    },
 ];
 
 pub(crate) fn filter_commands(query: &str, workspace_open: bool) -> Vec<PaletteMatch> {
@@ -330,8 +286,6 @@ pub(crate) fn next_enabled_index(matches: &[PaletteMatch], current: usize, down:
 pub(crate) fn apply_palette_command(state: &mut AppState, id: PaletteCommandId) {
     state.close_command_palette();
     match id {
-        PaletteCommandId::ToggleFullscreen => state.fullscreen_requested = true,
-        PaletteCommandId::TerminalSize(w, h) => state.resize_request = Some((w, h)),
         PaletteCommandId::OpenOverview => state.navigate_to(Screen::Overview),
         PaletteCommandId::OpenVolumes => state.navigate_to(Screen::VolumesAndChapters),
         PaletteCommandId::OpenImportEpub => state.navigate_to(Screen::ImportEpub),
