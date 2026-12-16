@@ -149,13 +149,13 @@ jobs:
         uses: actions/checkout@v6
 
       - name: Download Linux Spec Kit results
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: speckit-linux-results
           path: ${{ runner.temp }}/compare/linux
 
       - name: Download Windows Spec Kit results
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: speckit-windows-results
           path: ${{ runner.temp }}/compare/windows
