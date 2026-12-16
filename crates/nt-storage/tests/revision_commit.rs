@@ -70,7 +70,13 @@ impl TestWorkspace {
         }
         if !create_at_v6 {
             conn.execute_batch(
-                "DROP TABLE p03_markdown_outbox;
+                "DROP TABLE p03_local_skill_history;
+                 DROP TABLE p03_local_skill_entries;
+                 DROP TABLE p03_local_skill_documents;
+                 DROP TABLE p03_shared_skill_selections;
+                 DROP TABLE p03_occurrences;
+                 DROP TABLE p03_dependency_edges;
+                 DROP TABLE p03_markdown_outbox;
                  DROP TABLE p03_projection_units;
                  DROP TABLE p03_projections;
                  DROP TABLE p03_state_events;
@@ -544,7 +550,7 @@ fn tc01e_upgrades_v5_copy_with_duplicate_chapter_titles_and_enforces_edit_guard(
     }
 
     let meta = SqliteWorkspaceRepository.open(&ws.root).unwrap();
-    assert_eq!(meta.schema_version, 6);
+    assert_eq!(meta.schema_version, 7);
 
     let (g1, epub1) = ws.import_volume(1, "g0", &ws.vol1, b"epub-vol-1", 10, b"vol-1-source-bytes");
     let (g2, epub2) = ws.import_volume(

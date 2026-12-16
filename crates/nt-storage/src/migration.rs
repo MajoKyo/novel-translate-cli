@@ -15,6 +15,10 @@ pub(super) use migration_v5::{apply_m005, migrate_v4_to_v5, validate_m005};
 mod migration_v6;
 pub(super) use migration_v6::{apply_m006, migrate_v5_to_v6, validate_m006};
 
+#[path = "migration_v7.rs"]
+mod migration_v7;
+pub(super) use migration_v7::{apply_m007, migrate_v6_to_v7, validate_m007};
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -301,6 +305,7 @@ mod tests {
             migrate_v3_to_v4,
             super::migrate_v4_to_v5,
             super::migrate_v5_to_v6,
+            super::migrate_v6_to_v7,
         ];
         for upgrade in upgrades {
             upgrade(temp.path(), &mut other).unwrap();
@@ -309,7 +314,7 @@ mod tests {
         let before = entries();
         for upgrade in upgrades {
             upgrade(temp.path(), &mut delayed).unwrap();
-            assert_eq!(user_version(&delayed), 6);
+            assert_eq!(user_version(&delayed), 7);
             assert_eq!(entries(), before);
         }
     }
