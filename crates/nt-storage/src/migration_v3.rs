@@ -434,7 +434,13 @@ mod tests {
         let connection = Connection::open(root.join("series.sqlite3")).unwrap();
         connection
             .execute_batch(
-                "DROP TABLE IF EXISTS p03_markdown_outbox;
+                "DROP TABLE IF EXISTS p03_local_skill_history;
+             DROP TABLE IF EXISTS p03_local_skill_entries;
+             DROP TABLE IF EXISTS p03_local_skill_documents;
+             DROP TABLE IF EXISTS p03_shared_skill_selections;
+             DROP TABLE IF EXISTS p03_occurrences;
+             DROP TABLE IF EXISTS p03_dependency_edges;
+             DROP TABLE IF EXISTS p03_markdown_outbox;
              DROP TABLE IF EXISTS p03_projection_units;
              DROP TABLE IF EXISTS p03_projections;
              DROP TABLE IF EXISTS p03_state_events;

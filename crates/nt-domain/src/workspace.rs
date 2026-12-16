@@ -2,7 +2,7 @@ use std::fmt;
 
 use crate::object::ObjectReference;
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct SeriesId(String);
 
 impl SeriesId {
@@ -26,7 +26,7 @@ impl fmt::Display for SeriesId {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct VolumeId(String);
 
 impl VolumeId {
