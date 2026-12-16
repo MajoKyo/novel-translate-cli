@@ -194,10 +194,17 @@ pub(super) fn copy_backup_files(
         pins.objects.push(file);
     }
 
+    let has_volume_folders: bool = database
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'volume_folders')",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(map_sqlite_error)?;
     let mut statement = database
         .prepare(
             "SELECT DISTINCT r.volume_id, v.epub_sha256, r.canonical_path,
-                         r.source_relative_path, r.object_hash, r.byte_len
+                         r.source_relative_path, r.object_hash, r.byte_len, r.series_id
          FROM cp05_resource_refs r
          JOIN cp05_volume_versions v USING (series_id, generation_id, volume_id)
          WHERE r.source_relative_path IS NOT NULL ORDER BY r.source_relative_path",
@@ -211,12 +218,29 @@ pub(super) fn copy_backup_files(
         let path: String = row.get(2).map_err(map_sqlite_error)?;
         let relative: String = row.get(3).map_err(map_sqlite_error)?;
         let reference = object_reference(row, 4, 5)?;
+        let series_id: String = row.get(6).map_err(map_sqlite_error)?;
+        let folder = if has_volume_folders {
+            database
+                .query_row(
+                    "SELECT folder_name FROM volume_folders WHERE series_id = ?1 AND volume_id = ?2",
+                    (&series_id, volume.as_str()),
+                    |folder_row| folder_row.get::<_, String>(0),
+                )
+                .optional()
+                .map_err(map_sqlite_error)?
+        } else {
+            None
+        };
         let source = images
             .open_verified_at(&relative, reference)
             .map_err(|_| WorkspaceError::CorruptWorkspace)?;
         if source.relative_path != relative
             || !FileImportSourceStore::is_valid_source_relative_path(
-                &volume, None, epub, &path, &relative,
+                &volume,
+                folder.as_deref(),
+                epub,
+                &path,
+                &relative,
             )
             .unwrap_or(false)
         {
@@ -318,6 +342,12 @@ mod recovery_tests {
         database
             .execute_batch(
                 "BEGIN IMMEDIATE;
+             DROP TABLE IF EXISTS p03_local_skill_history;
+             DROP TABLE IF EXISTS p03_local_skill_entries;
+             DROP TABLE IF EXISTS p03_local_skill_documents;
+             DROP TABLE IF EXISTS p03_shared_skill_selections;
+             DROP TABLE IF EXISTS p03_occurrences;
+             DROP TABLE IF EXISTS p03_dependency_edges;
              DROP TABLE IF EXISTS p03_markdown_outbox;
              DROP TABLE IF EXISTS p03_projection_units;
              DROP TABLE IF EXISTS p03_projections;

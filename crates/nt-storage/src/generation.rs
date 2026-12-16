@@ -132,7 +132,7 @@ pub(super) fn fingerprint_request(
     hasher.finalize().into()
 }
 
-fn hash_field(hasher: &mut Sha256, field: &[u8]) {
+pub(crate) fn hash_field(hasher: &mut Sha256, field: &[u8]) {
     hasher.update((field.len() as u64).to_be_bytes());
     hasher.update(field);
 }
@@ -292,6 +292,132 @@ fn resolve_commit_result(
         .ok_or(GenerationCommitError::CommitOutcomeUnknown)
 }
 
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn run_cas_generation_tx<E>(
+    connection: &mut Connection,
+    store: &impl ImmutableObjectStore,
+    series_id: &SeriesId,
+    operation_id: &OperationId,
+    expected_parent: &GenerationId,
+    result_generation: &GenerationId,
+    fingerprint: [u8; 32],
+    body: impl FnOnce(&Transaction<'_>, i64) -> Result<(), E>,
+) -> Result<GenerationCommitResult, E>
+where
+    E: From<GenerationCommitError>,
+{
+    if expected_parent == result_generation || result_generation.as_str() == "g0" {
+        return Err(E::from(GenerationCommitError::StorageFailure));
+    }
+    if let Some(replayed) = lookup_operation(connection, series_id, operation_id, fingerprint)? {
+        return Ok(replayed);
+    }
+
+    let transaction = connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|e| E::from(map_commit_sqlite_error(e)))?;
+
+    let previous = transaction
+        .query_row(
+            "SELECT request_fingerprint, result_generation_id \
+             FROM generation_operations WHERE series_id = ?1 AND operation_id = ?2",
+            (series_id.as_str(), operation_id.as_str()),
+            |row| Ok((row.get::<_, Vec<u8>>(0)?, row.get::<_, String>(1)?)),
+        )
+        .optional()
+        .map_err(|e| E::from(map_commit_sqlite_error(e)))?;
+    if let Some((previous_fingerprint, previous_generation)) = previous {
+        if previous_fingerprint.as_slice() != fingerprint {
+            return Err(E::from(GenerationCommitError::OperationConflict));
+        }
+        let generation_id = GenerationId::parse(previous_generation)
+            .map_err(|_| E::from(GenerationCommitError::CorruptWorkspace))?;
+        drop(transaction);
+        return Ok(GenerationCommitResult {
+            generation_id,
+            replayed: true,
+        });
+    }
+
+    let current: String = transaction
+        .query_row(
+            "SELECT generation_id FROM current_generation WHERE singleton = 1 AND series_id = ?1",
+            [series_id.as_str()],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|e| E::from(map_commit_sqlite_error(e)))?
+        .ok_or_else(|| E::from(GenerationCommitError::CorruptWorkspace))?;
+    if current != expected_parent.as_str() {
+        return Err(E::from(GenerationCommitError::StaleGeneration));
+    }
+
+    let _active_import_pins =
+        crate::import::pin_active_for_generic(&transaction, store, series_id)?;
+
+    let committed_at = now_utc_ms()?;
+    transaction
+        .execute(
+            "INSERT INTO generations(series_id, generation_id, parent_generation_id, created_at_utc_ms) \
+             VALUES (?1, ?2, ?3, ?4)",
+            (
+                series_id.as_str(),
+                result_generation.as_str(),
+                expected_parent.as_str(),
+                committed_at,
+            ),
+        )
+        .map_err(|e| E::from(map_commit_sqlite_error(e)))?;
+
+    transaction
+        .execute(
+            "INSERT INTO generation_operations( \
+                 series_id, operation_id, request_fingerprint, expected_parent_generation_id, \
+                 result_generation_id, committed_at_utc_ms \
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            (
+                series_id.as_str(),
+                operation_id.as_str(),
+                fingerprint.as_slice(),
+                expected_parent.as_str(),
+                result_generation.as_str(),
+                committed_at,
+            ),
+        )
+        .map_err(|e| E::from(map_commit_sqlite_error(e)))?;
+
+    let updated = transaction
+        .execute(
+            "UPDATE current_generation SET generation_id = ?1 \
+             WHERE singleton = 1 AND series_id = ?2 AND generation_id = ?3",
+            (
+                result_generation.as_str(),
+                series_id.as_str(),
+                expected_parent.as_str(),
+            ),
+        )
+        .map_err(|e| E::from(map_commit_sqlite_error(e)))?;
+    if updated != 1 {
+        return Err(E::from(GenerationCommitError::StaleGeneration));
+    }
+
+    body(&transaction, committed_at)?;
+
+    #[cfg(target_os = "linux")]
+    _active_import_pins
+        .require_sources_current(&transaction, &[])
+        .map_err(|error| match error {
+            nt_application::volume_import::ImportWriteError::Generation(error) => E::from(error),
+            _ => E::from(GenerationCommitError::CorruptWorkspace),
+        })?;
+
+    let commit_result = transaction.commit();
+    resolve_commit_result(commit_result, result_generation, || {
+        lookup_operation(connection, series_id, operation_id, fingerprint)
+    })
+    .map_err(E::from)
+}
+
 pub(super) fn lookup_operation(
     connection: &Connection,
     series_id: &SeriesId,
@@ -319,6 +445,15 @@ pub(super) fn lookup_operation(
         generation_id,
         replayed: true,
     }))
+}
+
+pub(crate) fn lookup_operation_reconcile(
+    connection: &Connection,
+    series_id: &SeriesId,
+    operation_id: &OperationId,
+    fingerprint: [u8; 32],
+) -> Result<Option<GenerationCommitResult>, GenerationCommitError> {
+    lookup_operation(connection, series_id, operation_id, fingerprint)
 }
 
 pub(super) fn verify_objects(
