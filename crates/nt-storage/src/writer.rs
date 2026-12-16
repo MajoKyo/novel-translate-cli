@@ -7,26 +7,45 @@ use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::thread::{self, JoinHandle};
 
+use nt_application::dependency::{
+    DependencyStorageError, DependencyWriteRequest, InvalidationCommitOutcome,
+    InvalidationCommitRequest,
+};
 use nt_application::generation::GenerationRepository;
 use nt_application::object_store::ImmutableObjectStore;
 use nt_application::revision::{
     OutboxJobSnapshot, OutboxJobStatus, RevisionCommitError, RevisionCommitOutcome,
     StateTransitionOutcome, StateTransitionWriteRequest,
 };
+use nt_application::skills::{
+    ConfirmLocalSkillImportRequest, ConfirmedLocalSkillDocument, LocalSkillPublishOutcome,
+    SeriesSharedSelection, SkillServiceError,
+};
 use nt_application::workspace::{WorkspaceError, WorkspaceRepository};
 use nt_domain::object::ObjectReference;
 use nt_domain::revision::{OutboxJobId, RevisionValidationError, RevisionWriteRequest};
 use nt_domain::workspace::{
-    GenerationCommitError, GenerationCommitResult, GenerationWriteRequest, OperationId, SeriesId,
+    GenerationCommitError, GenerationCommitResult, GenerationId, GenerationWriteRequest,
+    OperationId, SeriesId,
 };
 use rusqlite::{Connection, OpenFlags};
 
 use crate::FileObjectStore;
-use crate::generation::{commit_request, fingerprint_request, lookup_operation};
+use crate::dependency_store::{
+    commit_dependencies_tx, commit_invalidation_tx, fingerprint_dependency_write,
+    fingerprint_invalidation, reconcile_invalidation_unknown,
+};
+use crate::generation::{
+    commit_request, fingerprint_request, lookup_operation, lookup_operation_reconcile,
+};
 use crate::revision_writer::{
     commit_revision_request, commit_state_transition_request, fingerprint_revision_request,
     fingerprint_state_transition, lookup_revision_operation, lookup_state_operation,
     record_outbox_status_tx, stage_rendered_markdown, verify_utf8_body_object,
+};
+use crate::skill_store::{
+    commit_empty_local_skill_tx, commit_local_skill_confirm_tx, commit_shared_selection_tx,
+    fingerprint_empty_local_skill, fingerprint_local_skill_confirm, fingerprint_shared_selection,
 };
 use crate::workspace::{
     SCHEMA_VERSION, SqliteWorkspaceRepository, configure_existing_database,
@@ -71,6 +90,41 @@ enum WriterMessage {
         status: OutboxJobStatus,
         last_error: Option<String>,
         reply: SyncSender<Result<OutboxJobSnapshot, RevisionCommitError>>,
+    },
+    CommitDependencies {
+        request: DependencyWriteRequest,
+        fingerprint: [u8; 32],
+        reply: SyncSender<Result<GenerationCommitResult, DependencyStorageError>>,
+    },
+    CommitInvalidation {
+        request: InvalidationCommitRequest,
+        fingerprint: [u8; 32],
+        reply: SyncSender<Result<InvalidationCommitOutcome, DependencyStorageError>>,
+    },
+    CommitSharedSelection {
+        selection: SeriesSharedSelection,
+        operation_id: OperationId,
+        expected_parent: GenerationId,
+        result_generation: GenerationId,
+        fingerprint: [u8; 32],
+        reply: SyncSender<Result<GenerationCommitResult, SkillServiceError>>,
+    },
+    CreateEmptyLocalSkill {
+        series_title: String,
+        relative_path: String,
+        content_sha256: [u8; 32],
+        operation_id: OperationId,
+        expected_parent: GenerationId,
+        result_generation: GenerationId,
+        fingerprint: [u8; 32],
+        reply: SyncSender<Result<GenerationCommitResult, SkillServiceError>>,
+    },
+    CommitLocalSkill {
+        request: Box<ConfirmLocalSkillImportRequest>,
+        doc: Box<ConfirmedLocalSkillDocument>,
+        content_sha256: [u8; 32],
+        fingerprint: [u8; 32],
+        reply: SyncSender<Result<LocalSkillPublishOutcome, SkillServiceError>>,
     },
     Shutdown,
 }
@@ -407,6 +461,293 @@ impl SqliteGenerationWriter {
         }
     }
 
+    pub(crate) fn commit_dependencies(
+        &self,
+        request: DependencyWriteRequest,
+    ) -> Result<GenerationCommitResult, DependencyStorageError> {
+        let fingerprint = fingerprint_dependency_write(&self.inner.series_id, &request);
+        let operation_id = request.operation_id.clone();
+        let (reply_sender, reply_receiver) = mpsc::sync_channel(1);
+        let message = WriterMessage::CommitDependencies {
+            request,
+            fingerprint,
+            reply: reply_sender,
+        };
+        match self.inner.sender.try_send(message) {
+            Ok(()) => {}
+            Err(TrySendError::Full(_)) => {
+                return Err(DependencyStorageError::GenerationCommit(
+                    GenerationCommitError::Busy,
+                ));
+            }
+            Err(TrySendError::Disconnected(_)) => {
+                return Err(DependencyStorageError::GenerationCommit(
+                    GenerationCommitError::WorkerUnavailable,
+                ));
+            }
+        }
+        match reply_receiver.recv() {
+            Ok(result) => result,
+            Err(_) => {
+                let conn = Connection::open_with_flags(
+                    &self.inner.database_path,
+                    OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+                )
+                .map_err(|_| {
+                    DependencyStorageError::GenerationCommit(
+                        GenerationCommitError::CommitOutcomeUnknown,
+                    )
+                })?;
+                let _ = conn.busy_timeout(std::time::Duration::from_secs(2));
+                lookup_operation_reconcile(
+                    &conn,
+                    &self.inner.series_id,
+                    &operation_id,
+                    fingerprint,
+                )?
+                .ok_or(DependencyStorageError::GenerationCommit(
+                    GenerationCommitError::CommitOutcomeUnknown,
+                ))
+            }
+        }
+    }
+
+    pub(crate) fn commit_invalidation(
+        &self,
+        request: InvalidationCommitRequest,
+    ) -> Result<InvalidationCommitOutcome, DependencyStorageError> {
+        let fingerprint = fingerprint_invalidation(&self.inner.series_id, &request);
+        let reconcile_request = request.clone();
+        let (reply_sender, reply_receiver) = mpsc::sync_channel(1);
+        let message = WriterMessage::CommitInvalidation {
+            request,
+            fingerprint,
+            reply: reply_sender,
+        };
+        match self.inner.sender.try_send(message) {
+            Ok(()) => {}
+            Err(TrySendError::Full(_)) => {
+                return Err(DependencyStorageError::GenerationCommit(
+                    GenerationCommitError::Busy,
+                ));
+            }
+            Err(TrySendError::Disconnected(_)) => {
+                return Err(DependencyStorageError::GenerationCommit(
+                    GenerationCommitError::WorkerUnavailable,
+                ));
+            }
+        }
+        match reply_receiver.recv() {
+            Ok(result) => result,
+            Err(_) => {
+                let conn = Connection::open_with_flags(
+                    &self.inner.database_path,
+                    OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+                )
+                .map_err(|_| {
+                    DependencyStorageError::GenerationCommit(
+                        GenerationCommitError::CommitOutcomeUnknown,
+                    )
+                })?;
+                let _ = conn.busy_timeout(std::time::Duration::from_secs(2));
+                reconcile_invalidation_unknown(
+                    &conn,
+                    &self.inner.series_id,
+                    &reconcile_request,
+                    fingerprint,
+                )
+            }
+        }
+    }
+
+    pub(crate) fn commit_shared_selection(
+        &self,
+        selection: SeriesSharedSelection,
+        operation_id: OperationId,
+        expected_parent: GenerationId,
+        result_generation: GenerationId,
+    ) -> Result<GenerationCommitResult, SkillServiceError> {
+        let fingerprint = fingerprint_shared_selection(
+            &self.inner.series_id,
+            &selection,
+            &operation_id,
+            &expected_parent,
+            &result_generation,
+        );
+        let (reply_sender, reply_receiver) = mpsc::sync_channel(1);
+        let message = WriterMessage::CommitSharedSelection {
+            selection,
+            operation_id: operation_id.clone(),
+            expected_parent,
+            result_generation,
+            fingerprint,
+            reply: reply_sender,
+        };
+        match self.inner.sender.try_send(message) {
+            Ok(()) => {}
+            Err(TrySendError::Full(_)) => {
+                return Err(SkillServiceError::GenerationCommit(
+                    GenerationCommitError::Busy,
+                ));
+            }
+            Err(TrySendError::Disconnected(_)) => {
+                return Err(SkillServiceError::GenerationCommit(
+                    GenerationCommitError::WorkerUnavailable,
+                ));
+            }
+        }
+        match reply_receiver.recv() {
+            Ok(result) => result,
+            Err(_) => {
+                let conn = Connection::open_with_flags(
+                    &self.inner.database_path,
+                    OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+                )
+                .map_err(|_| {
+                    SkillServiceError::GenerationCommit(GenerationCommitError::CommitOutcomeUnknown)
+                })?;
+                let _ = conn.busy_timeout(std::time::Duration::from_secs(2));
+                lookup_operation_reconcile(
+                    &conn,
+                    &self.inner.series_id,
+                    &operation_id,
+                    fingerprint,
+                )?
+                .ok_or(SkillServiceError::GenerationCommit(
+                    GenerationCommitError::CommitOutcomeUnknown,
+                ))
+            }
+        }
+    }
+
+    pub(crate) fn create_empty_local_skill(
+        &self,
+        series_title: String,
+        relative_path: String,
+        content_sha256: [u8; 32],
+        operation_id: OperationId,
+        expected_parent: GenerationId,
+        result_generation: GenerationId,
+    ) -> Result<GenerationCommitResult, SkillServiceError> {
+        let fingerprint = fingerprint_empty_local_skill(
+            &self.inner.series_id,
+            &series_title,
+            &relative_path,
+            content_sha256,
+            &operation_id,
+            &expected_parent,
+            &result_generation,
+        );
+        let (reply_sender, reply_receiver) = mpsc::sync_channel(1);
+        let message = WriterMessage::CreateEmptyLocalSkill {
+            series_title,
+            relative_path,
+            content_sha256,
+            operation_id: operation_id.clone(),
+            expected_parent,
+            result_generation,
+            fingerprint,
+            reply: reply_sender,
+        };
+        match self.inner.sender.try_send(message) {
+            Ok(()) => {}
+            Err(TrySendError::Full(_)) => {
+                return Err(SkillServiceError::GenerationCommit(
+                    GenerationCommitError::Busy,
+                ));
+            }
+            Err(TrySendError::Disconnected(_)) => {
+                return Err(SkillServiceError::GenerationCommit(
+                    GenerationCommitError::WorkerUnavailable,
+                ));
+            }
+        }
+        match reply_receiver.recv() {
+            Ok(result) => result,
+            Err(_) => {
+                let conn = Connection::open_with_flags(
+                    &self.inner.database_path,
+                    OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+                )
+                .map_err(|_| {
+                    SkillServiceError::GenerationCommit(GenerationCommitError::CommitOutcomeUnknown)
+                })?;
+                let _ = conn.busy_timeout(std::time::Duration::from_secs(2));
+                lookup_operation_reconcile(
+                    &conn,
+                    &self.inner.series_id,
+                    &operation_id,
+                    fingerprint,
+                )?
+                .ok_or(SkillServiceError::GenerationCommit(
+                    GenerationCommitError::CommitOutcomeUnknown,
+                ))
+            }
+        }
+    }
+
+    pub(crate) fn commit_local_skill(
+        &self,
+        request: ConfirmLocalSkillImportRequest,
+        doc: ConfirmedLocalSkillDocument,
+        content_sha256: [u8; 32],
+    ) -> Result<LocalSkillPublishOutcome, SkillServiceError> {
+        let fingerprint =
+            fingerprint_local_skill_confirm(&self.inner.series_id, &request, content_sha256);
+        let operation_id = request.operation_id.clone();
+        let relative_path = request.relative_path.clone();
+        let published_count = doc.entries.len();
+        let (reply_sender, reply_receiver) = mpsc::sync_channel(1);
+        let message = WriterMessage::CommitLocalSkill {
+            request: Box::new(request),
+            doc: Box::new(doc),
+            content_sha256,
+            fingerprint,
+            reply: reply_sender,
+        };
+        match self.inner.sender.try_send(message) {
+            Ok(()) => {}
+            Err(TrySendError::Full(_)) => {
+                return Err(SkillServiceError::GenerationCommit(
+                    GenerationCommitError::Busy,
+                ));
+            }
+            Err(TrySendError::Disconnected(_)) => {
+                return Err(SkillServiceError::GenerationCommit(
+                    GenerationCommitError::WorkerUnavailable,
+                ));
+            }
+        }
+        match reply_receiver.recv() {
+            Ok(result) => result,
+            Err(_) => {
+                let conn = Connection::open_with_flags(
+                    &self.inner.database_path,
+                    OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+                )
+                .map_err(|_| {
+                    SkillServiceError::GenerationCommit(GenerationCommitError::CommitOutcomeUnknown)
+                })?;
+                let _ = conn.busy_timeout(std::time::Duration::from_secs(2));
+                let generation = lookup_operation_reconcile(
+                    &conn,
+                    &self.inner.series_id,
+                    &operation_id,
+                    fingerprint,
+                )?
+                .ok_or(SkillServiceError::GenerationCommit(
+                    GenerationCommitError::CommitOutcomeUnknown,
+                ))?;
+                Ok(LocalSkillPublishOutcome {
+                    generation,
+                    relative_path,
+                    content_sha256,
+                    published_count,
+                })
+            }
+        }
+    }
+
     fn reconcile_state_unknown(
         inner: &WriterInner,
         request: &StateTransitionWriteRequest,
@@ -610,6 +951,86 @@ fn writer_loop(
                     &job_id,
                     status,
                     last_error.as_deref(),
+                );
+                let _ = reply.send(result);
+            }
+            WriterMessage::CommitDependencies {
+                request,
+                fingerprint,
+                reply,
+            } => {
+                let result =
+                    commit_dependencies_tx(connection, store, series_id, request, fingerprint);
+                let _ = reply.send(result);
+            }
+            WriterMessage::CommitInvalidation {
+                request,
+                fingerprint,
+                reply,
+            } => {
+                let result =
+                    commit_invalidation_tx(connection, store, series_id, request, fingerprint);
+                let _ = reply.send(result);
+            }
+            WriterMessage::CommitSharedSelection {
+                selection,
+                operation_id,
+                expected_parent,
+                result_generation,
+                fingerprint,
+                reply,
+            } => {
+                let result = commit_shared_selection_tx(
+                    connection,
+                    store,
+                    series_id,
+                    selection,
+                    operation_id,
+                    expected_parent,
+                    result_generation,
+                    fingerprint,
+                );
+                let _ = reply.send(result);
+            }
+            WriterMessage::CreateEmptyLocalSkill {
+                series_title,
+                relative_path,
+                content_sha256,
+                operation_id,
+                expected_parent,
+                result_generation,
+                fingerprint,
+                reply,
+            } => {
+                let result = commit_empty_local_skill_tx(
+                    connection,
+                    store,
+                    series_id,
+                    series_title,
+                    relative_path,
+                    content_sha256,
+                    operation_id,
+                    expected_parent,
+                    result_generation,
+                    fingerprint,
+                );
+                let _ = reply.send(result);
+            }
+            WriterMessage::CommitLocalSkill {
+                request,
+                doc,
+                content_sha256,
+                fingerprint,
+                reply,
+            } => {
+                let result = commit_local_skill_confirm_tx(
+                    connection,
+                    store,
+                    series_id,
+                    *request,
+                    *doc,
+                    content_sha256,
+                    fingerprint,
                 );
                 let _ = reply.send(result);
             }

@@ -483,7 +483,7 @@ fn validate_no_reparse_components(path: &Path) -> Result<(), ObjectStoreError> {
     Ok(())
 }
 
-fn is_reparse_point(metadata: &Metadata) -> bool {
+pub(crate) fn is_reparse_point(metadata: &Metadata) -> bool {
     if metadata.file_type().is_symlink() {
         return true;
     }

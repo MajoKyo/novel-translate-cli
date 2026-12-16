@@ -22,7 +22,7 @@ gif = { version = "=0.14.2", default-features = false, features = ["raii_no_pani
 image-webp = "=0.2.5"
 resvg = { version = "=0.50.0", default-features = false }
 usvg = { version = "=0.50.0", default-features = false }
-roxmltree = "=0.21.2"
+roxmltree = "=0.21.3"
 
 [target.'cfg(windows)'.dependencies]
 crossterm_winapi = "=0.9.1"
