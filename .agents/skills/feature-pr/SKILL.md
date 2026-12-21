@@ -71,10 +71,13 @@ Follow [GIT.md](../../../docs/workflows/GIT.md#git-checkpoint):
 - Commit coherent checkpoints using English Conventional Commits (`type(scope): summary` + body bullets), never per-edit commits.
 - Routine `B`-exempt tasks may auto-publish up to a **draft PR** (never auto-merged).
 - `B`-`Đạt` checkpoints and authorized PRs may be transitioned to ready and merged into `rewrite/rust` only after required Windows/Linux CI passes on the exact head, with semantic conflict checks and branch protection intact (never force-push or bypass protection).
+- Before creating a PR merge commit, [check its subject](../../../docs/workflows/GIT.md#merge-commit-title) against `type(scope): summary`. Reuse the PR title if it meets the rule. Otherwise, write a subject that describes the change. Reject the default `Merge pull request #...`. For direct CLI merges, pass `--subject` and `--match-head-commit` explicitly.
 
 ### Step 10 — Verify Post-Merge and Run Mandatory Checkpoint Cleanup
 
-Confirm merge SHA, ancestry, and post-merge CI before admitting downstream consumers. Stop active build/test/watcher processes, run read-only `python3 -m scripts.quality storage --checkpoint <ID>` (`py -3` on Windows) to inventory checkpoint outputs, verify path ownership and safety (symlinks, junctions, mounts, nested checkouts, locks), remove only eligible build/temp outputs while preserving retained artifacts and unique evidence, re-run inventory to verify, and record one cleanup summary line in `PLAN.md` or receipt.
+Confirm merge SHA, ancestry, and post-merge CI before admitting downstream consumers. For a merge commit, compare `git show -s --format=%s <merge-sha>` with the chosen subject and report any mismatch without rewriting published history.
+
+Stop active build/test/watcher processes, run read-only `python3 -m scripts.quality storage --checkpoint <ID>` (`py -3` on Windows) to inventory checkpoint outputs, verify path ownership and safety (symlinks, junctions, mounts, nested checkouts, locks), remove only eligible build/temp outputs while preserving retained artifacts and unique evidence, re-run inventory to verify, and record one cleanup summary line in `PLAN.md` or receipt.
 
 ## Attribution and License
 

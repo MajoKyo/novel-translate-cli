@@ -27,6 +27,14 @@ Người giữ lượt điều phối (A trong mô hình A/B, hoặc O trong mô
 - Nếu sửa code/test/config/căn cứ ảnh hưởng candidate, cập nhật kiểm tra và giao B kiểm phần bị ảnh hưởng trên candidate mới; chỉ tái sử dụng kết quả và verdict còn hiệu lực cho đúng candidate và đầu vào. Với check tự động bổ sung như **CodeRabbit**: khi check CodeRabbit đã pass (xanh/đạt), không tự sửa thêm hay giữ/hold merge vì các bình luận gợi ý của CodeRabbit; chỉ xử lý khi check CodeRabbit fail/chặn cổng hoặc khi Owner yêu cầu riêng.
 - Trước merge (với PR được cấp quyền merge), chuyển draft sang ready sau khi CI Windows/Linux (`rust-ci.yml` và `agent-workflow.yml` khi áp dụng) đạt trên exact head, dùng expected head và strict up-to-date/merge queue của server. Sau merge, xác minh merge SHA, parents, tree, ancestry và CI trên merge SHA rồi mới mở dependency cho consumer; ghi một dòng tổng kết vào receipt/handoff và `PLAN.md`. Không tự xóa branch và worktree trong cleanup checkpoint.
 
+<a id="merge-commit-title"></a>
+
+### Tiêu đề commit merge
+
+1. Dòng đầu của commit merge phải theo [quy tắc đặt tên](#git-checkpoint) `type(scope): summary`, ví dụ `build(project): share the Spec Kit tools`. Trước khi gộp, dùng nguyên tiêu đề PR nếu đã đúng mẫu. Nếu chưa, viết lại tiêu đề merge bằng tiếng Anh, chọn scope theo miền và mở đầu phần tóm tắt bằng động từ. Không dùng mẫu `Merge pull request #...` dù phần mô tả đã chứa tiêu đề đúng.
+2. Khi merge trực tiếp, truyền rõ tiêu đề và SHA của head đã kiểm tra. Với GitHub CLI, dùng `gh pr merge <PR> --merge --match-head-commit <head-sha> --subject "<tiêu đề>"`. Với REST API, đặt `commit_title` và `sha` tương ứng. Nếu nhánh yêu cầu merge queue, tuân thủ hàng đợi và giữ nguyên các quy tắc bảo vệ nhánh.
+3. Sau khi merge và lấy commit về, chạy `git show -s --format=%s <merge-sha>` trên đúng SHA mà PR trả về. Đối chiếu kết quả với tiêu đề đã chọn, kể cả khi qua hàng đợi. Nếu có sai lệch, ghi lại tiêu đề dự kiến và thực tế trong báo cáo hậu kiểm. Không viết lại lịch sử đã công bố.
+
 <a id="checkpoint-cleanup"></a>
 
 ## Quản lý dung lượng Rust và cleanup bắt buộc
