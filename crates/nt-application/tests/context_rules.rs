@@ -967,3 +967,1836 @@ fn tc05m_reuse_subset_strips_source_ids_history_and_reveal_milestones_and_has_no
     assert_eq!(published_a.len(), 10);
     let _ = sid("check-helper");
 }
+
+// ---------------------------------------------------------------------------
+// P03-T06 (TC06a–f) & P03-T07 (TC07a–g): Addressing & Context Resolver (V-05)
+// ---------------------------------------------------------------------------
+
+use nt_application::context::{
+    AddressingException, AddressingQuery, AddressingResolution, AddressingUndeterminedReason,
+    AliasRecord, AliasResolution, AliasUnresolvedReason, CharacterDirectory, CharacterEntity,
+    ClarificationReason, ContentKind, ContextResolutionRequest, ContextStatus, ContextTier,
+    DirectedAddressingRule, ExclusionReason, LocalRuleInput, NarrativePosition,
+    PendingCandidateRule, RuleProvenance, RuleScope, SelectedPayload, SharedDirective,
+    SharedSourceInput, SpeechKind, StoryInterval, StoryPosition,
+    build_addressing_model_from_local_entries, parse_position_label, parse_story_interval_label,
+    resolve_addressing, resolve_context_selection,
+};
+use nt_domain::revision::TranslationUnitId;
+use nt_domain::workspace::VolumeId;
+
+fn series_id(n: u128) -> SeriesId {
+    SeriesId::parse(format!("{n:032x}")).unwrap()
+}
+
+fn vol_id(n: u128) -> VolumeId {
+    VolumeId::parse(format!("{n:032x}")).unwrap()
+}
+
+fn mk_char(id: &str, jp: &str, vi: &str, aliases: Vec<AliasRecord>) -> CharacterEntity {
+    CharacterEntity {
+        id: sid(id),
+        source_name: jp.to_owned(),
+        translated_name: vi.to_owned(),
+        aliases,
+        version: 1,
+        reader_reveal_from: None,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn mk_addr_rule(
+    series: &SeriesId,
+    id: &str,
+    speaker: &str,
+    listener: &str,
+    self_term: &str,
+    call_term: &str,
+    story_interval: StoryInterval,
+    reader_reveal_from: Option<NarrativePosition>,
+) -> DirectedAddressingRule {
+    DirectedAddressingRule {
+        rule_id: sid(id),
+        rule_version: 1,
+        series_id: series.clone(),
+        speaker_id: sid(speaker),
+        listener_id: sid(listener),
+        self_term: self_term.to_owned(),
+        call_term: call_term.to_owned(),
+        context_note: None,
+        story_interval,
+        reader_reveal_from,
+        approved: true,
+        active_synced: true,
+        provenance: RuleProvenance::local(&sid(id), 1, None),
+    }
+}
+
+fn mk_dir_sample() -> CharacterDirectory {
+    CharacterDirectory::new(vec![
+        mk_char(
+            "char-a",
+            "アン",
+            "An",
+            vec![AliasRecord::confirmed("An Nhỏ")],
+        ),
+        mk_char("char-b", "ミン", "Minh", vec![]),
+        mk_char("char-c", "ハナ", "Hoa", vec![]),
+    ])
+    .unwrap()
+}
+
+fn mk_base_request(series: SeriesId, vol: VolumeId) -> ContextResolutionRequest {
+    ContextResolutionRequest {
+        series_id: series,
+        volume_id: vol,
+        chapter_anchor: Some(sid("ch-01")),
+        scene_anchor: Some(sid("sc-01")),
+        unit_id: Some(TranslationUnitId::from_bytes([7; 32])),
+        target_language: "ja-vi".to_owned(),
+        stage: SkillStage::Translation,
+        content_kind: ContentKind::Dialogue,
+        reading_position: NarrativePosition::at_scene(1, 1, 2),
+        story_time: StoryPosition::at_scene(1, 1, 2),
+        is_flashback: false,
+        lookup_keys: Vec::new(),
+        active_entity_ids: BTreeSet::new(),
+        provided_conditions: BTreeSet::new(),
+        addressing_queries: Vec::new(),
+        optional_budget_bytes: None,
+    }
+}
+
+fn mk_local_rule(
+    series: &SeriesId,
+    id: &str,
+    topic: &str,
+    value: &str,
+    scope: RuleScope,
+    version: u64,
+) -> LocalRuleInput {
+    LocalRuleInput {
+        rule_id: sid(id),
+        rule_version: version,
+        series_id: series.clone(),
+        topic_key: topic.to_owned(),
+        directive_value: value.to_owned(),
+        scope,
+        story_interval: None,
+        reader_reveal_from: None,
+        stages: vec![SkillStage::Translation, SkillStage::Review],
+        target_languages: vec!["ja-vi".to_owned()],
+        required_conditions: Vec::new(),
+        entity_ids: Vec::new(),
+        approved: true,
+        active_synced: true,
+        provenance: RuleProvenance::local(&sid(id), 10, None),
+    }
+}
+
+fn mk_shared_source(
+    id: &str,
+    rel_path: &str,
+    enabled: bool,
+    markdown: &str,
+    directives: Vec<SharedDirective>,
+) -> SharedSourceInput {
+    let raw = markdown.as_bytes();
+    let doc = parse_shared_markdown(raw).unwrap();
+    SharedSourceInput {
+        source_id: sid(id),
+        relative_path: rel_path.to_owned(),
+        enabled,
+        stages: vec![SkillStage::Translation, SkillStage::Review],
+        pinned_sha256: sha256_bytes(raw),
+        config_version: 1,
+        document: doc,
+        directives,
+    }
+}
+
+#[test]
+fn tc06a_directed_addressing_separates_a_to_b_b_to_a_and_a_to_c() {
+    let s = series_id(0x060a);
+    let dir = mk_dir_sample();
+    let rules = vec![
+        mk_addr_rule(
+            &s,
+            "addr-ab",
+            "char-a",
+            "char-b",
+            "em",
+            "Senpai",
+            StoryInterval::from(StoryPosition::at_scene(1, 1, 1)),
+            None,
+        ),
+        mk_addr_rule(
+            &s,
+            "addr-ba",
+            "char-b",
+            "char-a",
+            "anh",
+            "em",
+            StoryInterval::from(StoryPosition::at_scene(1, 1, 1)),
+            None,
+        ),
+        mk_addr_rule(
+            &s,
+            "addr-ac",
+            "char-a",
+            "char-c",
+            "tôi",
+            "cậu",
+            StoryInterval::from(StoryPosition::at_scene(1, 1, 1)),
+            None,
+        ),
+    ];
+    let pos = NarrativePosition::at_scene(1, 2, 1);
+
+    // Alias "An Nhỏ" resolves cleanly to char-a and matches A->B.
+    match resolve_addressing(
+        &dir,
+        &rules,
+        &[],
+        &AddressingQuery::dialogue(s.clone(), "An Nhỏ", "Minh", pos),
+    ) {
+        AddressingResolution::Resolved {
+            base_rule_id,
+            self_term,
+            call_term,
+            ..
+        } => {
+            assert_eq!(base_rule_id.as_str(), "addr-ab");
+            assert_eq!(self_term, "em");
+            assert_eq!(call_term, "Senpai");
+        }
+        other => panic!("expected A->B resolved, got {other:?}"),
+    }
+
+    match resolve_addressing(
+        &dir,
+        &rules,
+        &[],
+        &AddressingQuery::dialogue(s.clone(), "Minh", "An", pos),
+    ) {
+        AddressingResolution::Resolved {
+            base_rule_id,
+            self_term,
+            call_term,
+            ..
+        } => {
+            assert_eq!(base_rule_id.as_str(), "addr-ba");
+            assert_eq!(self_term, "anh");
+            assert_eq!(call_term, "em");
+        }
+        other => panic!("expected B->A resolved, got {other:?}"),
+    }
+
+    match resolve_addressing(
+        &dir,
+        &rules,
+        &[],
+        &AddressingQuery::dialogue(s.clone(), "An", "Hoa", pos),
+    ) {
+        AddressingResolution::Resolved {
+            base_rule_id,
+            self_term,
+            call_term,
+            ..
+        } => {
+            assert_eq!(base_rule_id.as_str(), "addr-ac");
+            assert_eq!(self_term, "tôi");
+            assert_eq!(call_term, "cậu");
+        }
+        other => panic!("expected A->C resolved, got {other:?}"),
+    }
+
+    // Reverse C->A has no rule; MUST stay Undetermined (never inferred from A->C!).
+    match resolve_addressing(
+        &dir,
+        &rules,
+        &[],
+        &AddressingQuery::dialogue(s, "Hoa", "An", pos),
+    ) {
+        AddressingResolution::Undetermined { reason, .. } => {
+            assert_eq!(reason, AddressingUndeterminedReason::NoMatchingRule);
+        }
+        other => panic!("expected C->A undetermined, got {other:?}"),
+    }
+}
+
+#[test]
+fn tc06b_flashback_uses_story_time_while_keeping_reading_position_reveal_filter() {
+    let s = series_id(0x060b);
+    let dir = mk_dir_sample();
+    let rules = vec![
+        mk_addr_rule(
+            &s,
+            "addr-early",
+            "char-a",
+            "char-b",
+            "tôi",
+            "cậu",
+            StoryInterval::from(StoryPosition::at_scene(1, 1, 1)),
+            None,
+        ),
+        mk_addr_rule(
+            &s,
+            "addr-later",
+            "char-a",
+            "char-b",
+            "anh",
+            "em",
+            StoryInterval::from(StoryPosition::at_scene(2, 4, 46)),
+            None,
+        ),
+    ];
+
+    // Normal scene at vol 3 uses the later rule.
+    match resolve_addressing(
+        &dir,
+        &rules,
+        &[],
+        &AddressingQuery::dialogue(
+            s.clone(),
+            "An",
+            "Minh",
+            NarrativePosition::at_scene(3, 1, 1),
+        ),
+    ) {
+        AddressingResolution::Resolved {
+            base_rule_id,
+            self_term,
+            call_term,
+            is_flashback,
+            ..
+        } => {
+            assert_eq!(base_rule_id.as_str(), "addr-later");
+            assert_eq!((self_term.as_str(), call_term.as_str()), ("anh", "em"));
+            assert!(!is_flashback);
+        }
+        other => panic!("expected present scene to use later rule, got {other:?}"),
+    }
+
+    // Flashback read at vol 3, set at vol 1 ch 2 MUST select the early tôi–cậu rule!
+    match resolve_addressing(
+        &dir,
+        &rules,
+        &[],
+        &AddressingQuery::flashback_dialogue(
+            s,
+            "An",
+            "Minh",
+            NarrativePosition::at_scene(3, 1, 1),
+            StoryPosition::at_scene(1, 2, 1),
+        ),
+    ) {
+        AddressingResolution::Resolved {
+            base_rule_id,
+            self_term,
+            call_term,
+            is_flashback,
+            ..
+        } => {
+            assert_eq!(base_rule_id.as_str(), "addr-early");
+            assert_eq!((self_term.as_str(), call_term.as_str()), ("tôi", "cậu"));
+            assert!(is_flashback);
+        }
+        other => panic!("expected flashback to use early rule, got {other:?}"),
+    }
+}
+
+#[test]
+fn tc06c_unrevealed_fact_is_blocked_and_scene_exception_stays_bounded() {
+    let s = series_id(0x060c);
+    let dir = mk_dir_sample();
+    let rules = vec![mk_addr_rule(
+        &s,
+        "addr-secret",
+        "char-a",
+        "char-b",
+        "em",
+        "anh",
+        StoryInterval::from(StoryPosition::at_scene(1, 1, 1)),
+        Some(NarrativePosition::at_scene(2, 1, 1)),
+    )];
+
+    // Before reader_reveal_from (vol 1 ch 3 < vol 2 ch 1) -> blocked!
+    match resolve_addressing(
+        &dir,
+        &rules,
+        &[],
+        &AddressingQuery::dialogue(
+            s.clone(),
+            "An",
+            "Minh",
+            NarrativePosition::at_scene(1, 3, 1),
+        ),
+    ) {
+        AddressingResolution::Undetermined { reason, .. } => {
+            assert_eq!(reason, AddressingUndeterminedReason::RuleRevealNotReached);
+        }
+        other => panic!("expected spoiler-blocked rule, got {other:?}"),
+    }
+
+    // After reader_reveal_from -> active, and scene exception applies only inside vol 2 ch 2 sc 1.
+    let exc = AddressingException {
+        exception_id: sid("exc-scene"),
+        exception_version: 1,
+        series_id: s.clone(),
+        related_rule_id: sid("addr-secret"),
+        speaker_id: None,
+        listener_id: None,
+        override_self_term: None,
+        override_call_term: Some("Trưởng ban".to_owned()),
+        scene_scope: StoryInterval::single_scene(2, 2, 1),
+        reader_reveal_from: None,
+        approved: true,
+        active_synced: true,
+        provenance: RuleProvenance::local(&sid("exc-scene"), 5, None),
+    };
+    match resolve_addressing(
+        &dir,
+        &rules,
+        std::slice::from_ref(&exc),
+        &AddressingQuery::dialogue(
+            s.clone(),
+            "An",
+            "Minh",
+            NarrativePosition::at_scene(2, 2, 1),
+        ),
+    ) {
+        AddressingResolution::Resolved {
+            self_term,
+            call_term,
+            applied_exception_id,
+            dependencies,
+            ..
+        } => {
+            assert_eq!(self_term, "em");
+            assert_eq!(call_term, "Trưởng ban");
+            assert_eq!(applied_exception_id, Some(sid("exc-scene")));
+            assert_eq!(dependencies.len(), 2);
+        }
+        other => panic!("expected scene exception override, got {other:?}"),
+    }
+    match resolve_addressing(
+        &dir,
+        &rules,
+        &[exc],
+        &AddressingQuery::dialogue(s, "An", "Minh", NarrativePosition::at_scene(2, 2, 2)),
+    ) {
+        AddressingResolution::Resolved {
+            self_term,
+            call_term,
+            applied_exception_id,
+            ..
+        } => {
+            assert_eq!(self_term, "em");
+            assert_eq!(call_term, "anh");
+            assert!(applied_exception_id.is_none());
+        }
+        other => panic!("expected fallback after scene exception ends, got {other:?}"),
+    }
+}
+
+#[test]
+fn tc06d_ambiguous_alias_missing_listener_narration_and_quote_are_handled_strictly() {
+    let s = series_id(0x060d);
+    let dir = CharacterDirectory::new(vec![
+        mk_char(
+            "char-1",
+            "A",
+            "An",
+            vec![AliasRecord::confirmed("Người Giữ Vé")],
+        ),
+        mk_char(
+            "char-2",
+            "B",
+            "Bình",
+            vec![AliasRecord::confirmed("Người Giữ Vé")],
+        ),
+    ])
+    .unwrap();
+    let rules = vec![mk_addr_rule(
+        &s,
+        "addr-12",
+        "char-1",
+        "char-2",
+        "tôi",
+        "cậu",
+        StoryInterval::from(StoryPosition::at_scene(1, 1, 1)),
+        None,
+    )];
+    let pos = NarrativePosition::at_scene(1, 1, 2);
+
+    // Ambiguous alias -> Undetermined with both candidate IDs.
+    match resolve_addressing(
+        &dir,
+        &rules,
+        &[],
+        &AddressingQuery::dialogue(s.clone(), "Người Giữ Vé", "Bình", pos),
+    ) {
+        AddressingResolution::Undetermined {
+            reason,
+            candidate_ids,
+            ..
+        } => {
+            assert_eq!(reason, AddressingUndeterminedReason::SpeakerAliasUnresolved);
+            assert_eq!(candidate_ids, vec![sid("char-1"), sid("char-2")]);
+        }
+        other => panic!("expected ambiguous speaker, got {other:?}"),
+    }
+
+    // Missing listener -> Undetermined.
+    let mut missing_listener = AddressingQuery::dialogue(s.clone(), "An", "", pos);
+    missing_listener.listener_ref = None;
+    match resolve_addressing(&dir, &rules, &[], &missing_listener) {
+        AddressingResolution::Undetermined { reason, .. } => {
+            assert_eq!(reason, AddressingUndeterminedReason::MissingListener);
+        }
+        other => panic!("expected missing listener, got {other:?}"),
+    }
+
+    // Narration does not apply A->B dialogue pronouns.
+    let mut narration = AddressingQuery::dialogue(s.clone(), "An", "Bình", pos);
+    narration.speech_kind = SpeechKind::Narration;
+    match resolve_addressing(&dir, &rules, &[], &narration) {
+        AddressingResolution::NotApplicable { speech_kind, .. } => {
+            assert_eq!(speech_kind, SpeechKind::Narration);
+        }
+        other => panic!("expected narration not applicable, got {other:?}"),
+    }
+
+    // Quote with explicit quoted speaker/listener and quoted story_time works cleanly.
+    let mut quote = AddressingQuery::dialogue(s, "An", "Bình", pos);
+    quote.speech_kind = SpeechKind::Quote;
+    match resolve_addressing(&dir, &rules, &[], &quote) {
+        AddressingResolution::Resolved { call_term, .. } => assert_eq!(call_term, "cậu"),
+        other => panic!("expected explicit quote to resolve, got {other:?}"),
+    }
+}
+
+#[test]
+fn tc06e_shared_alias_across_reveal_threshold_and_flashback_never_leaks_identity() {
+    let s = series_id(0x060e);
+    let reveal_pos = NarrativePosition::at_scene(2, 1, 1);
+    let dir = CharacterDirectory::new(vec![
+        mk_char(
+            "char-1",
+            "甲",
+            "An",
+            vec![AliasRecord::confirmed("Mặt Nạ Bạc").with_reveal(reveal_pos)],
+        ),
+        mk_char(
+            "char-2",
+            "乙",
+            "Minh",
+            vec![AliasRecord::confirmed("Mặt Nạ Bạc").with_reveal(reveal_pos)],
+        ),
+    ])
+    .unwrap();
+    let rules = vec![
+        mk_addr_rule(
+            &s,
+            "addr-early",
+            "char-1",
+            "char-2",
+            "tôi",
+            "cậu",
+            StoryInterval::from(StoryPosition::at_scene(1, 1, 1)),
+            None,
+        ),
+        mk_addr_rule(
+            &s,
+            "addr-late",
+            "char-1",
+            "char-2",
+            "anh",
+            "em",
+            StoryInterval::from(StoryPosition::at_scene(2, 2, 1)),
+            None,
+        ),
+    ];
+
+    // Before reveal: identity MUST NOT be guessed or leaked.
+    let before = dir.resolve_entity(
+        "Mặt Nạ Bạc",
+        NarrativePosition::at_scene(1, 3, 1),
+        StoryPosition::at_scene(1, 1, 2),
+        None,
+    );
+    match before {
+        AliasResolution::Undetermined { reason, .. } => {
+            assert_eq!(reason, AliasUnresolvedReason::RevealNotReached);
+        }
+        other => panic!("expected reveal-blocked alias, got {other:?}"),
+    }
+
+    // After reveal WITHOUT disambiguation hint: still Ambiguous (both share alias).
+    let after_no_hint = dir.resolve_entity(
+        "Mặt Nạ Bạc",
+        NarrativePosition::at_scene(2, 3, 1),
+        StoryPosition::at_scene(1, 1, 2),
+        None,
+    );
+    assert!(matches!(after_no_hint, AliasResolution::Ambiguous { .. }));
+
+    // After reveal WITH hint in a flashback set at vol 1 ch 1 sc 2: picks early rule + exact direction.
+    let mut fb = AddressingQuery::flashback_dialogue(
+        s,
+        "Mặt Nạ Bạc",
+        "Minh",
+        NarrativePosition::at_scene(2, 3, 1),
+        StoryPosition::at_scene(1, 1, 2),
+    );
+    fb.speaker_hint_id = Some(sid("char-1"));
+    match resolve_addressing(&dir, &rules, &[], &fb) {
+        AddressingResolution::Resolved {
+            speaker_id,
+            base_rule_id,
+            self_term,
+            call_term,
+            ..
+        } => {
+            assert_eq!(speaker_id, sid("char-1"));
+            assert_eq!(base_rule_id, sid("addr-early"));
+            assert_eq!((self_term.as_str(), call_term.as_str()), ("tôi", "cậu"));
+        }
+        other => panic!("expected flashback resolution with hint, got {other:?}"),
+    }
+}
+
+#[test]
+fn tc06f_local_skill_example_addressing_and_station_exception_expire_and_never_reverse() {
+    let example_md = r#"<!-- skill-format: 1 -->
+# Sân ga mùa hạ
+
+## Nhân vật và bí danh
+
+### An
+- ID: char-01
+- Tên gốc: アン
+- Tên dịch: An
+- Bí danh: An Nhỏ
+
+### Minh
+- ID: char-02
+- Tên gốc: ミン
+- Tên dịch: Minh
+
+## Xưng hô
+
+### An nói với Minh
+- ID: addr-01
+- Người nói: char-01
+- Người nghe: char-02
+- Tự xưng: em
+- Cách gọi: Senpai
+- Hiệu lực từ: Lần đầu gặp nhau tại Ga Mây
+- Độc giả biết từ: Tập 1, chương 1, cảnh 2
+
+## Ngoại lệ
+
+### Khi phát thanh ở sân ga
+- ID: exception-01
+- Quy tắc liên quan: addr-01
+- Phạm vi: Tập 1, chương 3, cảnh 1
+- Cách gọi: Trưởng ban
+"#;
+
+    let preview = parse_and_preview_local_skill(example_md.as_bytes()).unwrap();
+    assert!(preview.needs_clarification.is_empty());
+
+    let s = series_id(0x060f);
+    let entries: Vec<_> = preview
+        .readable
+        .into_iter()
+        .map(|e| (e, true, true))
+        .collect();
+
+    // Without milestone binding, prose milestone is surfaced explicitly in `unresolved_entries`.
+    let unbound =
+        build_addressing_model_from_local_entries(&s, &entries, &BTreeMap::new()).unwrap();
+    assert_eq!(unbound.unresolved_entries.len(), 1);
+    assert_eq!(unbound.unresolved_entries[0].entry_id, sid("addr-01"));
+
+    // With explicit milestone binding: test meeting, broadcast exception, post-broadcast fallback, and reverse.
+    let mut milestones = BTreeMap::new();
+    milestones.insert(
+        "Lần đầu gặp nhau tại Ga Mây".to_owned(),
+        StoryPosition::at_scene(1, 1, 2),
+    );
+    let model = build_addressing_model_from_local_entries(&s, &entries, &milestones).unwrap();
+    assert!(model.unresolved_entries.is_empty());
+
+    // Scene 1-1-2: Senpai
+    match resolve_addressing(
+        &model.directory,
+        &model.rules,
+        &model.exceptions,
+        &AddressingQuery::dialogue(
+            s.clone(),
+            "An",
+            "Minh",
+            NarrativePosition::at_scene(1, 1, 2),
+        ),
+    ) {
+        AddressingResolution::Resolved {
+            self_term,
+            call_term,
+            applied_exception_id,
+            ..
+        } => {
+            assert_eq!((self_term.as_str(), call_term.as_str()), ("em", "Senpai"));
+            assert!(applied_exception_id.is_none());
+        }
+        other => panic!("expected Senpai at meeting scene, got {other:?}"),
+    }
+
+    // Scene 1-3-1: Broadcast exception -> Trưởng ban (keeps self_term = em)
+    match resolve_addressing(
+        &model.directory,
+        &model.rules,
+        &model.exceptions,
+        &AddressingQuery::dialogue(
+            s.clone(),
+            "An",
+            "Minh",
+            NarrativePosition::at_scene(1, 3, 1),
+        ),
+    ) {
+        AddressingResolution::Resolved {
+            self_term,
+            call_term,
+            applied_exception_id,
+            ..
+        } => {
+            assert_eq!(
+                (self_term.as_str(), call_term.as_str()),
+                ("em", "Trưởng ban")
+            );
+            assert_eq!(applied_exception_id, Some(sid("exception-01")));
+        }
+        other => panic!("expected Trưởng ban at broadcast scene, got {other:?}"),
+    }
+
+    // Scene 1-3-2: Exception expired -> back to Senpai
+    match resolve_addressing(
+        &model.directory,
+        &model.rules,
+        &model.exceptions,
+        &AddressingQuery::dialogue(
+            s.clone(),
+            "An",
+            "Minh",
+            NarrativePosition::at_scene(1, 3, 2),
+        ),
+    ) {
+        AddressingResolution::Resolved {
+            self_term,
+            call_term,
+            applied_exception_id,
+            ..
+        } => {
+            assert_eq!((self_term.as_str(), call_term.as_str()), ("em", "Senpai"));
+            assert!(applied_exception_id.is_none());
+        }
+        other => panic!("expected fallback to Senpai after exception, got {other:?}"),
+    }
+
+    // Reverse Minh -> An is NOT inferred!
+    match resolve_addressing(
+        &model.directory,
+        &model.rules,
+        &model.exceptions,
+        &AddressingQuery::dialogue(s, "Minh", "An", NarrativePosition::at_scene(1, 3, 1)),
+    ) {
+        AddressingResolution::Undetermined { reason, .. } => {
+            assert_eq!(reason, AddressingUndeterminedReason::NoMatchingRule);
+        }
+        other => panic!("expected reverse Minh->An undetermined, got {other:?}"),
+    }
+}
+
+#[test]
+fn tc07a_order_invariance_local_override_and_disabled_source_exclusion() {
+    let s = series_id(0x070a);
+    let v1 = vol_id(1);
+    let req = mk_base_request(s.clone(), v1.clone());
+    let dir = mk_dir_sample();
+
+    let src_enabled = mk_shared_source(
+        "src-a",
+        "guideline-a.md",
+        true,
+        "# Senpai\nGiữ Senpai.\n",
+        vec![SharedDirective {
+            directive_id: sid("sh-senpai"),
+            topic_key: "term:先輩".to_owned(),
+            directive_value: "Senpai".to_owned(),
+            mandatory: true,
+            languages: vec!["ja-vi".to_owned()],
+            stages: vec![SkillStage::Translation],
+            required_conditions: Vec::new(),
+            source_line: 2,
+        }],
+    );
+    let src_disabled = mk_shared_source(
+        "src-disabled",
+        "off.md",
+        false,
+        "# Off\nIgnored.\n",
+        vec![SharedDirective {
+            directive_id: sid("sh-off"),
+            topic_key: "term:先輩".to_owned(),
+            directive_value: "chú".to_owned(),
+            mandatory: true,
+            languages: vec!["ja-vi".to_owned()],
+            stages: vec![SkillStage::Translation],
+            required_conditions: Vec::new(),
+            source_line: 1,
+        }],
+    );
+    let local_override = mk_local_rule(
+        &s,
+        "local-senpai",
+        "term:先輩",
+        "anh",
+        RuleScope::Volume(v1),
+        2,
+    );
+
+    let res1 = resolve_context_selection(
+        &req,
+        &dir,
+        &[],
+        &[],
+        std::slice::from_ref(&local_override),
+        &[src_enabled.clone(), src_disabled.clone()],
+        &[],
+    );
+    let res2 = resolve_context_selection(
+        &req,
+        &dir,
+        &[],
+        &[],
+        &[local_override],
+        &[src_disabled, src_enabled],
+        &[],
+    );
+
+    assert_eq!(res1.status, ContextStatus::Ready);
+    assert_eq!(res1.selection_fingerprint, res2.selection_fingerprint);
+    assert_eq!(res1.mandatory_items.len(), 1);
+    assert_eq!(res1.mandatory_items[0].item_id, "local-senpai");
+    assert_eq!(res1.superseded_items.len(), 1);
+    assert_eq!(res1.superseded_items[0].item_id, "sh-senpai");
+    assert!(
+        res1.excluded_items.iter().any(|e| {
+            e.item_id == "src-disabled" && e.reason == ExclusionReason::SourceDisabled
+        })
+    );
+}
+
+#[test]
+fn tc07b_conflicting_mandatory_shared_guidelines_report_both_sources() {
+    let s = series_id(0x070b);
+    let v1 = vol_id(1);
+    let req = mk_base_request(s, v1);
+    let dir = mk_dir_sample();
+
+    let src1 = mk_shared_source(
+        "src-1",
+        "guide-1.md",
+        true,
+        "# G1\n",
+        vec![SharedDirective {
+            directive_id: sid("sh-g1"),
+            topic_key: "style:honorific".to_owned(),
+            directive_value: "giữ hậu tố Nhật".to_owned(),
+            mandatory: true,
+            languages: vec!["ja-vi".to_owned()],
+            stages: vec![SkillStage::Translation],
+            required_conditions: Vec::new(),
+            source_line: 3,
+        }],
+    );
+    let src2 = mk_shared_source(
+        "src-2",
+        "guide-2.md",
+        true,
+        "# G2\n",
+        vec![SharedDirective {
+            directive_id: sid("sh-g2"),
+            topic_key: "style:honorific".to_owned(),
+            directive_value: "bỏ hậu tố Nhật".to_owned(),
+            mandatory: true,
+            languages: vec!["ja-vi".to_owned()],
+            stages: vec![SkillStage::Translation],
+            required_conditions: Vec::new(),
+            source_line: 7,
+        }],
+    );
+
+    let res_fwd = resolve_context_selection(
+        &req,
+        &dir,
+        &[],
+        &[],
+        &[],
+        &[src1.clone(), src2.clone()],
+        &[],
+    );
+    let res_rev = resolve_context_selection(&req, &dir, &[], &[], &[], &[src2, src1], &[]);
+
+    assert_eq!(res_fwd.status, ContextStatus::BlockedByConflict);
+    assert_eq!(res_fwd.selection_fingerprint, res_rev.selection_fingerprint);
+    assert_eq!(res_fwd.conflicts.len(), 1);
+    let conflict_ids: Vec<_> = res_fwd.conflicts[0]
+        .sources
+        .iter()
+        .map(|x| x.item_id.as_str())
+        .collect();
+    assert_eq!(conflict_ids, vec!["sh-g1", "sh-g2"]);
+}
+
+#[test]
+fn tc07c_unapproved_candidates_wrong_scope_pending_sync_and_future_rules_are_excluded() {
+    let s = series_id(0x070c);
+    let v1 = vol_id(1);
+    let v2 = vol_id(2);
+    let req = mk_base_request(s.clone(), v1);
+    let dir = mk_dir_sample();
+
+    let wrong_scope = mk_local_rule(&s, "local-v2", "term:a", "A", RuleScope::Volume(v2), 1);
+    let mut pending_sync =
+        mk_local_rule(&s, "local-sync", "term:b", "B", RuleScope::WholeSeries, 1);
+    pending_sync.active_synced = false;
+    let mut future_rule =
+        mk_local_rule(&s, "local-future", "term:c", "C", RuleScope::WholeSeries, 1);
+    future_rule.reader_reveal_from = Some(NarrativePosition::at_scene(3, 1, 1));
+    let pending_cand = PendingCandidateRule {
+        candidate_id: sid("cand-01"),
+        topic_key: "term:d".to_owned(),
+        proposed_value: "D".to_owned(),
+        provenance: RuleProvenance::local(&sid("cand-01"), 1, None),
+    };
+
+    let res = resolve_context_selection(
+        &req,
+        &dir,
+        &[],
+        &[],
+        &[wrong_scope, pending_sync, future_rule],
+        &[],
+        &[pending_cand],
+    );
+
+    assert_eq!(res.status, ContextStatus::Ready);
+    assert!(res.mandatory_items.is_empty());
+    let reasons: BTreeMap<_, _> = res
+        .excluded_items
+        .iter()
+        .map(|e| (e.item_id.as_str(), e.reason))
+        .collect();
+    assert_eq!(
+        reasons.get("local-v2"),
+        Some(&ExclusionReason::ScopeMismatch)
+    );
+    assert_eq!(
+        reasons.get("local-sync"),
+        Some(&ExclusionReason::PendingSync)
+    );
+    assert_eq!(
+        reasons.get("local-future"),
+        Some(&ExclusionReason::FutureRevealFiltered)
+    );
+    assert_eq!(
+        reasons.get("cand-01"),
+        Some(&ExclusionReason::UnapprovedCandidate)
+    );
+}
+
+#[test]
+fn tc07d_supplied_dependencies_include_every_selected_rule_source_and_addressing_pair() {
+    let s = series_id(0x070d);
+    let v1 = vol_id(1);
+    let dir = mk_dir_sample();
+    let addr_rules = vec![mk_addr_rule(
+        &s,
+        "addr-ab",
+        "char-a",
+        "char-b",
+        "em",
+        "Senpai",
+        StoryInterval::from(StoryPosition::at_scene(1, 1, 1)),
+        None,
+    )];
+    let mut req = mk_base_request(s.clone(), v1.clone());
+    req.lookup_keys = vec!["雲".to_owned()];
+    req.addressing_queries = vec![AddressingQuery::dialogue(
+        s.clone(),
+        "An",
+        "Minh",
+        req.reading_position,
+    )];
+    let local = mk_local_rule(
+        &s,
+        "style-01",
+        "style:tone",
+        "câu ngắn",
+        RuleScope::Volume(v1),
+        3,
+    );
+    let shared = mk_shared_source(
+        "src-kanji",
+        "kanji.md",
+        true,
+        "# 雲\nHán-Việt: Vân.\n",
+        Vec::new(),
+    );
+
+    let res = resolve_context_selection(&req, &dir, &addr_rules, &[], &[local], &[shared], &[]);
+    assert_eq!(res.status, ContextStatus::Ready);
+    assert_eq!(res.mandatory_items.len(), 1);
+    assert_eq!(res.optional_items.len(), 1);
+    let dep_keys: BTreeSet<_> = res
+        .supplied_dependencies
+        .iter()
+        .map(|d| d.canonical_key())
+        .collect();
+    assert!(dep_keys.contains("rule:style-01"));
+    assert!(dep_keys.contains("shared_source:src-kanji"));
+    assert!(dep_keys.contains("addressing_pair:addr-ab:char-a:char-b"));
+}
+
+#[test]
+fn tc07e_separates_missing_evidence_clarification_from_mandatory_conflict() {
+    let s = series_id(0x070e);
+    let v1 = vol_id(1);
+    let mut req = mk_base_request(s.clone(), v1);
+    let dir = CharacterDirectory::new(vec![
+        mk_char("c1", "A", "An", vec![AliasRecord::confirmed("Bạn")]),
+        mk_char("c2", "B", "Bình", vec![AliasRecord::confirmed("Bạn")]),
+    ])
+    .unwrap();
+    req.addressing_queries = vec![AddressingQuery::dialogue(
+        s,
+        "Bạn",
+        "Bình",
+        req.reading_position,
+    )];
+
+    let src1 = mk_shared_source(
+        "src-1",
+        "a.md",
+        true,
+        "# A\n",
+        vec![SharedDirective {
+            directive_id: sid("sh-1"),
+            topic_key: "style:quote".to_owned(),
+            directive_value: "dấu ngoặc kép".to_owned(),
+            mandatory: true,
+            languages: vec!["ja-vi".to_owned()],
+            stages: vec![SkillStage::Translation],
+            required_conditions: Vec::new(),
+            source_line: 1,
+        }],
+    );
+    let src2 = mk_shared_source(
+        "src-2",
+        "b.md",
+        true,
+        "# B\n",
+        vec![SharedDirective {
+            directive_id: sid("sh-2"),
+            topic_key: "style:quote".to_owned(),
+            directive_value: "gạch đầu dòng".to_owned(),
+            mandatory: true,
+            languages: vec!["ja-vi".to_owned()],
+            stages: vec![SkillStage::Translation],
+            required_conditions: Vec::new(),
+            source_line: 1,
+        }],
+    );
+
+    let res = resolve_context_selection(&req, &dir, &[], &[], &[], &[src1, src2], &[]);
+    assert_eq!(res.conflicts.len(), 1);
+    assert_eq!(res.conflicts[0].topic_key, "style:quote");
+    assert_eq!(res.clarifications.len(), 1);
+    assert_eq!(
+        res.clarifications[0].reason,
+        ClarificationReason::AmbiguousAlias
+    );
+    assert_eq!(res.status, ContextStatus::BlockedByConflict);
+}
+
+#[test]
+fn tc07f_two_series_sharing_library_with_example_vs_mandatory_guideline() {
+    let series_a = series_id(0x07fa);
+    let series_b = series_id(0x07fb);
+    let v1 = vol_id(1);
+    let dir = mk_dir_sample();
+
+    let shared_with_example = mk_shared_source(
+        "shared-lib",
+        "honorific.md",
+        true,
+        "---\ntype: example\nlanguages: [ja-vi]\n---\n\n# 先輩\n- Gốc: 先輩！\n- Việt: Anh ơi!\n- Giải thích: mẫu tham khảo\n",
+        vec![SharedDirective {
+            directive_id: sid("sh-senpai"),
+            topic_key: "term:先輩".to_owned(),
+            directive_value: "Senpai".to_owned(),
+            mandatory: true,
+            languages: vec!["ja-vi".to_owned()],
+            stages: vec![SkillStage::Translation],
+            required_conditions: Vec::new(),
+            source_line: 6,
+        }],
+    );
+
+    // Series A has no override -> keeps mandatory "Senpai"; example "Anh ơi!" stays advisory!
+    let mut req_a = mk_base_request(series_a, v1.clone());
+    req_a.lookup_keys = vec!["先輩".to_owned()];
+    let res_a = resolve_context_selection(
+        &req_a,
+        &dir,
+        &[],
+        &[],
+        &[],
+        std::slice::from_ref(&shared_with_example),
+        &[],
+    );
+    assert_eq!(res_a.status, ContextStatus::Ready);
+    assert_eq!(res_a.mandatory_items.len(), 1);
+    assert!(matches!(
+        &res_a.mandatory_items[0].payload,
+        SelectedPayload::RuleDirective { value, .. } if value == "Senpai"
+    ));
+    assert!(
+        res_a
+            .optional_items
+            .iter()
+            .any(|i| i.tier == ContextTier::SharedExample)
+    );
+
+    // Series B overrides "先輩" -> "anh" from scene 3 onwards; before scene 3 uses "Senpai".
+    let rule_b = LocalRuleInput {
+        rule_id: sid("b-senpai"),
+        rule_version: 1,
+        series_id: series_b.clone(),
+        topic_key: "term:先輩".to_owned(),
+        directive_value: "anh".to_owned(),
+        scope: RuleScope::WholeSeries,
+        story_interval: Some(StoryInterval::from(StoryPosition::at_scene(1, 1, 3))),
+        reader_reveal_from: None,
+        stages: vec![SkillStage::Translation],
+        target_languages: vec!["ja-vi".to_owned()],
+        required_conditions: Vec::new(),
+        entity_ids: Vec::new(),
+        approved: true,
+        active_synced: true,
+        provenance: RuleProvenance::local(&sid("b-senpai"), 1, None),
+    };
+    let mut req_b_before = mk_base_request(series_b.clone(), v1.clone());
+    req_b_before.story_time = StoryPosition::at_scene(1, 1, 2);
+    let res_b_before = resolve_context_selection(
+        &req_b_before,
+        &dir,
+        &[],
+        &[],
+        std::slice::from_ref(&rule_b),
+        std::slice::from_ref(&shared_with_example),
+        &[],
+    );
+    assert!(matches!(
+        &res_b_before.mandatory_items[0].payload,
+        SelectedPayload::RuleDirective { value, .. } if value == "Senpai"
+    ));
+
+    let mut req_b_after = mk_base_request(series_b, v1);
+    req_b_after.story_time = StoryPosition::at_scene(1, 1, 3);
+    let res_b_after = resolve_context_selection(
+        &req_b_after,
+        &dir,
+        &[],
+        &[],
+        &[rule_b],
+        &[shared_with_example],
+        &[],
+    );
+    assert!(matches!(
+        &res_b_after.mandatory_items[0].payload,
+        SelectedPayload::RuleDirective { value, .. } if value == "anh"
+    ));
+}
+
+#[test]
+fn tc07g_missing_activation_condition_language_stage_and_optional_budget() {
+    let s = series_id(0x0709);
+    let v1 = vol_id(1);
+    let dir = mk_dir_sample();
+
+    let shared = mk_shared_source(
+        "src-cond",
+        "cond.md",
+        true,
+        "# 雲\nHán-Việt: Vân (rất dài để kiểm ngân sách tùy chọn).\n",
+        vec![SharedDirective {
+            directive_id: sid("sh-formal"),
+            topic_key: "style:formal".to_owned(),
+            directive_value: "kính ngữ trang trọng".to_owned(),
+            mandatory: true,
+            languages: vec!["ja-vi".to_owned()],
+            stages: vec![SkillStage::Translation],
+            required_conditions: vec!["court_scene".to_owned()],
+            source_line: 1,
+        }],
+    );
+
+    // Missing `court_scene` condition -> NeedsClarification!
+    let mut req = mk_base_request(s, v1);
+    req.lookup_keys = vec!["雲".to_owned()];
+    req.optional_budget_bytes = Some(4);
+    let res_missing = resolve_context_selection(
+        &req,
+        &dir,
+        &[],
+        &[],
+        &[],
+        std::slice::from_ref(&shared),
+        &[],
+    );
+    assert_eq!(res_missing.status, ContextStatus::NeedsClarification);
+    assert_eq!(res_missing.clarifications.len(), 1);
+    assert_eq!(
+        res_missing.clarifications[0].reason,
+        ClarificationReason::MissingActivationCondition
+    );
+    assert!(
+        res_missing
+            .excluded_items
+            .iter()
+            .any(|e| { e.reason == ExclusionReason::OverOptionalBudget })
+    );
+
+    // Supply `court_scene` condition and switch to Review stage -> Translation-only directive excluded!
+    req.provided_conditions.insert("court_scene".to_owned());
+    let res_ready = resolve_context_selection(
+        &req,
+        &dir,
+        &[],
+        &[],
+        &[],
+        std::slice::from_ref(&shared),
+        &[],
+    );
+    assert_eq!(res_ready.status, ContextStatus::Ready);
+    assert_eq!(res_ready.mandatory_items.len(), 1);
+
+    req.stage = SkillStage::Review;
+    let res_review = resolve_context_selection(
+        &req,
+        &dir,
+        &[],
+        &[],
+        &[],
+        std::slice::from_ref(&shared),
+        &[],
+    );
+    assert_eq!(res_review.status, ContextStatus::Ready);
+    assert!(res_review.mandatory_items.is_empty());
+    assert!(
+        res_review
+            .excluded_items
+            .iter()
+            .any(|e| { e.item_id == "sh-formal" && e.reason == ExclusionReason::StageMismatch })
+    );
+}
+
+// ---------------------------------------------------------------------------
+// P03-CP04 / r02 remediation regressions (CP04-B01..CP04-B07)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn cp04_b01_dialogue_mandatory_rule_is_excluded_on_narration_without_blocking() {
+    let s = series_id(0x0401);
+    let v1 = vol_id(1);
+    let dir = mk_dir_sample();
+
+    let mut local_dialogue = mk_local_rule(
+        &s,
+        "local-dialogue",
+        "style:honorific",
+        "giữ hậu tố Nhật trong thoại",
+        RuleScope::WholeSeries,
+        1,
+    );
+    local_dialogue.required_conditions = vec!["dialogue".to_owned()];
+
+    let shared = mk_shared_source(
+        "src-b01",
+        "dialogue.md",
+        true,
+        "# Quy tắc\n",
+        vec![SharedDirective {
+            directive_id: sid("sh-dialogue"),
+            topic_key: "style:speech".to_owned(),
+            directive_value: "lời thoại tự nhiên".to_owned(),
+            mandatory: true,
+            languages: vec!["ja-vi".to_owned()],
+            stages: vec![SkillStage::Translation],
+            required_conditions: vec!["hội thoại".to_owned()],
+            source_line: 2,
+        }],
+    );
+
+    let mut narration_req = mk_base_request(s.clone(), v1.clone());
+    narration_req.content_kind = ContentKind::Narration;
+    let res = resolve_context_selection(
+        &narration_req,
+        &dir,
+        &[],
+        &[],
+        std::slice::from_ref(&local_dialogue),
+        std::slice::from_ref(&shared),
+        &[],
+    );
+    assert_eq!(res.status, ContextStatus::Ready);
+    assert!(res.clarifications.is_empty());
+    assert!(res.mandatory_items.is_empty());
+    let reasons: BTreeMap<_, _> = res
+        .excluded_items
+        .iter()
+        .map(|e| (e.item_id.as_str(), e.reason))
+        .collect();
+    assert_eq!(
+        reasons.get("local-dialogue"),
+        Some(&ExclusionReason::ContentKindMismatch)
+    );
+    assert_eq!(
+        reasons.get("sh-dialogue"),
+        Some(&ExclusionReason::ContentKindMismatch)
+    );
+
+    // Unknown activation condition still produces NeedsClarification.
+    local_dialogue.required_conditions = vec!["court_scene".to_owned()];
+    let res_unknown =
+        resolve_context_selection(&narration_req, &dir, &[], &[], &[local_dialogue], &[], &[]);
+    assert_eq!(res_unknown.status, ContextStatus::NeedsClarification);
+    assert_eq!(
+        res_unknown.clarifications[0].reason,
+        ClarificationReason::MissingActivationCondition
+    );
+}
+
+#[test]
+fn cp04_b02_supplied_dependencies_include_optional_directives_and_omit_budget_cut_sources() {
+    let s = series_id(0x0402);
+    let v1 = vol_id(1);
+    let dir = mk_dir_sample();
+
+    let src_opt = mk_shared_source(
+        "src-opt",
+        "opt.md",
+        true,
+        "# Tham khảo\n",
+        vec![SharedDirective {
+            directive_id: sid("opt-note"),
+            topic_key: "ref:note".to_owned(),
+            directive_value: "Ghi chú ngắn".to_owned(),
+            mandatory: false,
+            languages: vec!["ja-vi".to_owned()],
+            stages: vec![SkillStage::Translation],
+            required_conditions: Vec::new(),
+            source_line: 1,
+        }],
+    );
+    let src_cut = mk_shared_source(
+        "src-cut",
+        "cut.md",
+        true,
+        "# 雲\nNội dung tra cứu rất dài vượt quá ngân sách nhỏ để kiểm loại dependency.\n",
+        Vec::new(),
+    );
+
+    let mut req = mk_base_request(s, v1);
+    req.lookup_keys = vec!["雲".to_owned()];
+    req.optional_budget_bytes = Some(40);
+    let res = resolve_context_selection(&req, &dir, &[], &[], &[], &[src_opt, src_cut], &[]);
+    assert_eq!(res.status, ContextStatus::Ready);
+    assert!(res.optional_items.iter().any(|i| i.item_id == "opt-note"));
+    assert!(
+        res.excluded_items
+            .iter()
+            .any(|e| e.item_id.starts_with("src-cut:")
+                && e.reason == ExclusionReason::OverOptionalBudget)
+    );
+    let dep_keys: BTreeSet<_> = res
+        .supplied_dependencies
+        .iter()
+        .map(|d| d.canonical_key())
+        .collect();
+    assert!(dep_keys.contains("shared_source:src-opt"));
+    assert!(!dep_keys.contains("shared_source:src-cut"));
+}
+
+#[test]
+fn cp04_b03_bridges_synthetic_v1_fixture_vietnamese_names_and_space_or_block_labels() {
+    assert_eq!(parse_position_label("Tập 1 Chương 1"), Some((1, 1, 0, 0)));
+    assert_eq!(
+        parse_story_interval_label("Tập 02 / Chương 04 / đoạn 046"),
+        Some(StoryInterval::closed(
+            StoryPosition::new(2, 4, 0, 46),
+            StoryPosition::new(2, 4, 0, 46),
+        ))
+    );
+    assert_eq!(
+        parse_story_interval_label("Tập 1 Chương 1"),
+        Some(StoryInterval::single_chapter(1, 1))
+    );
+
+    let preview = parse_and_preview_local_skill(synthetic_series_v1_skill().as_bytes()).unwrap();
+    let s = series_id(0x0403);
+    let entries: Vec<_> = preview
+        .readable
+        .into_iter()
+        .map(|e| (e, true, true))
+        .collect();
+    let model = build_addressing_model_from_local_entries(&s, &entries, &BTreeMap::new()).unwrap();
+    assert!(
+        model.unresolved_entries.is_empty(),
+        "unexpected unresolved entries: {:?}",
+        model.unresolved_entries
+    );
+
+    // `An -> Minh` matches char-01 -> char-02 resolved from Vietnamese names in `synthetic_series_v1_skill()`.
+    match resolve_addressing(
+        &model.directory,
+        &model.rules,
+        &model.exceptions,
+        &AddressingQuery::dialogue(
+            s.clone(),
+            "An",
+            "Minh",
+            NarrativePosition::at_scene(2, 1, 1),
+        ),
+    ) {
+        AddressingResolution::Resolved {
+            self_term,
+            call_term,
+            applied_exception_id,
+            ..
+        } => {
+            assert_eq!((self_term.as_str(), call_term.as_str()), ("em", "anh"));
+            assert!(applied_exception_id.is_none());
+        }
+        other => panic!("expected An->Minh resolved, got {other:?}"),
+    }
+
+    // In Tập 1 Chương 1, exception applies (`tôi / cậu`).
+    match resolve_addressing(
+        &model.directory,
+        &model.rules,
+        &model.exceptions,
+        &AddressingQuery::dialogue(
+            s.clone(),
+            "An",
+            "Minh",
+            NarrativePosition::at_scene(1, 1, 1),
+        ),
+    ) {
+        AddressingResolution::Resolved {
+            call_term,
+            applied_exception_id,
+            ..
+        } => {
+            assert_eq!(call_term, "tôi / cậu");
+            assert!(applied_exception_id.is_some());
+        }
+        other => panic!("expected scene exception in ch 1, got {other:?}"),
+    }
+
+    // Unknown ID `char-999` MUST land in `unresolved_entries`, never silently accepted.
+    let bad_md = r#"<!-- skill-format: 1 -->
+# Thử lỗi ID
+
+## Nhân vật và bí danh
+### An
+- ID: char-01
+- Tên gốc: 安
+- Tên dịch: An
+
+## Xưng hô
+### Sai ID
+- ID: addr-bad
+- Người nói: char-01
+- Người nghe: char-999
+- Tự xưng: tôi
+- Cách gọi: cậu
+- Hiệu lực từ: Tập 1 Chương 1
+"#;
+    let bad_preview = parse_and_preview_local_skill(bad_md.as_bytes()).unwrap();
+    let bad_entries: Vec<_> = bad_preview
+        .readable
+        .into_iter()
+        .map(|e| (e, true, true))
+        .collect();
+    let bad_model =
+        build_addressing_model_from_local_entries(&s, &bad_entries, &BTreeMap::new()).unwrap();
+    assert_eq!(bad_model.rules.len(), 0);
+    assert_eq!(bad_model.unresolved_entries.len(), 1);
+    assert_eq!(bad_model.unresolved_entries[0].entry_id, sid("addr-bad"));
+}
+
+#[test]
+fn cp04_b04_unbounded_exception_rejected_and_overlapping_bounded_vs_open_reports_conflict() {
+    let s = series_id(0x0404);
+    let dir = mk_dir_sample();
+
+    // Builder rejects `Explicit("Toàn bộ bộ truyện")` exception without end bound.
+    let unbounded_md = r#"<!-- skill-format: 1 -->
+# Thử ngoại lệ vô hạn
+
+## Nhân vật và bí danh
+### An
+- ID: char-01
+- Tên gốc: 安
+- Tên dịch: An
+
+### Minh
+- ID: char-02
+- Tên gốc: ミン
+- Tên dịch: Minh
+
+## Xưng hô
+### An nói với Minh
+- ID: addr-01
+- Người nói: An
+- Người nghe: Minh
+- Tự xưng: em
+- Cách gọi: Senpai
+- Hiệu lực từ: Tập 1 Chương 1
+
+## Ngoại lệ
+### Ngoại lệ không kết thúc
+- ID: exc-infinite
+- Quy tắc liên quan: addr-01
+- Cách gọi: Trưởng ban
+- Phạm vi: Toàn bộ bộ truyện
+"#;
+    let preview = parse_and_preview_local_skill(unbounded_md.as_bytes()).unwrap();
+    let entries: Vec<_> = preview
+        .readable
+        .into_iter()
+        .map(|e| (e, true, true))
+        .collect();
+    let model = build_addressing_model_from_local_entries(&s, &entries, &BTreeMap::new()).unwrap();
+    assert!(model.exceptions.is_empty());
+    assert!(
+        model
+            .unresolved_entries
+            .iter()
+            .any(|u| u.entry_id == sid("exc-infinite"))
+    );
+
+    // Direct `resolve_addressing` also excludes unbounded exception.
+    let unbounded_exc = AddressingException {
+        exception_id: sid("exc-direct"),
+        exception_version: 1,
+        series_id: s.clone(),
+        related_rule_id: sid("r-open"),
+        speaker_id: None,
+        listener_id: None,
+        override_self_term: None,
+        override_call_term: Some("Vô hạn".to_owned()),
+        scene_scope: StoryInterval::whole_series(),
+        reader_reveal_from: None,
+        approved: true,
+        active_synced: true,
+        provenance: RuleProvenance::local(&sid("exc-direct"), 1, None),
+    };
+    let older_bounded = mk_addr_rule(
+        &s,
+        "r-bounded-old",
+        "char-a",
+        "char-b",
+        "tôi",
+        "cậu",
+        StoryInterval::closed(
+            StoryPosition::at_scene(1, 1, 1),
+            StoryPosition::at_scene(3, 1, 1),
+        ),
+        None,
+    );
+    let newer_open = mk_addr_rule(
+        &s,
+        "r-open",
+        "char-a",
+        "char-b",
+        "anh",
+        "em",
+        StoryInterval::from(StoryPosition::at_scene(2, 1, 1)),
+        None,
+    );
+    match resolve_addressing(
+        &dir,
+        &[older_bounded, newer_open.clone()],
+        std::slice::from_ref(&unbounded_exc),
+        &AddressingQuery::dialogue(
+            s.clone(),
+            "An",
+            "Minh",
+            NarrativePosition::at_scene(2, 2, 1),
+        ),
+    ) {
+        AddressingResolution::Conflict {
+            conflicting_rule_ids,
+            conflicting_sources,
+            ..
+        } => {
+            assert_eq!(
+                conflicting_rule_ids,
+                vec![sid("r-bounded-old"), sid("r-open")]
+            );
+            assert_eq!(conflicting_sources.len(), 2);
+            assert_eq!(conflicting_sources[0].rule_version, 1);
+            assert_eq!(conflicting_sources[0].call_term, "cậu");
+        }
+        other => {
+            panic!("expected Conflict for overlapping older bounded vs newer open, got {other:?}")
+        }
+    }
+
+    // With only newer open + unbounded exception: unbounded exception is excluded cleanly.
+    match resolve_addressing(
+        &dir,
+        &[newer_open],
+        &[unbounded_exc],
+        &AddressingQuery::dialogue(s, "An", "Minh", NarrativePosition::at_scene(2, 2, 1)),
+    ) {
+        AddressingResolution::Resolved {
+            call_term,
+            applied_exception_id,
+            excluded_rules,
+            ..
+        } => {
+            assert_eq!(call_term, "em");
+            assert!(applied_exception_id.is_none());
+            assert!(
+                excluded_rules
+                    .iter()
+                    .any(|e| e.rule_id == sid("exc-direct"))
+            );
+        }
+        other => panic!("expected unbounded exception excluded, got {other:?}"),
+    }
+}
+
+#[test]
+fn cp04_b05_multirole_section_emits_table_gold_and_guardrail_and_matches_vi_to_ja_vi() {
+    let s = series_id(0x0405);
+    let v1 = vol_id(1);
+    let dir = mk_dir_sample();
+
+    let multi_md = r#"---
+type: lookup
+languages: [vi]
+---
+
+# 雲
+Từ vựng chỉ mây và bảng Hán-Việt.
+
+| Hán tự | Hán-Việt | Ghi chú |
+|---|---|---|
+| 雲 | Vân | mây |
+
+- Gốc: 雲が流れる
+- Việt: Mây trôi
+- Giải thích: mẫu câu tả cảnh
+
+- Sai: Đám khí nước trôi
+- Đúng: Mây trôi
+- Giải thích: dùng từ tự nhiên
+"#;
+    let shared = mk_shared_source("src-multi", "multi.md", true, multi_md, Vec::new());
+    let mut req = mk_base_request(s.clone(), v1.clone());
+    req.lookup_keys = vec!["雲".to_owned()];
+
+    let res = resolve_context_selection(&req, &dir, &[], &[], &[], &[shared], &[]);
+    assert_eq!(res.status, ContextStatus::Ready);
+    assert!(
+        res.optional_items
+            .iter()
+            .any(|i| matches!(i.payload, SelectedPayload::LookupSection { .. }))
+    );
+    assert!(
+        res.optional_items
+            .iter()
+            .any(|i| matches!(i.payload, SelectedPayload::GoldExample { .. }))
+    );
+    assert!(
+        res.optional_items
+            .iter()
+            .any(|i| matches!(i.payload, SelectedPayload::Guardrail { .. }))
+    );
+
+    // Language tag boundary check: `vi` matches `ja-vi`, `en` and `svi` do not!
+    let doc_en =
+        parse_shared_markdown(b"---\nlanguages: [en]\n---\n\n# \xe9\x9b\xb2\nCloud.\n").unwrap();
+    assert!(doc_en.lookup("雲", Some("ja-vi")).is_empty());
+    let doc_svi =
+        parse_shared_markdown(b"---\nlanguages: [svi]\n---\n\n# \xe9\x9b\xb2\nOther.\n").unwrap();
+    assert!(doc_svi.lookup("雲", Some("vi")).is_empty());
+    assert!(doc_svi.lookup("雲", Some("ja-vi")).is_empty());
+}
+
+#[test]
+fn cp04_b06_fingerprint_covers_addressing_deps_values_shadowed_local_unit_none_and_cross_series() {
+    let s = series_id(0x0406);
+    let other_s = series_id(0x0499);
+    let v1 = vol_id(1);
+    let dir = mk_dir_sample();
+
+    // 1. Broader WholeSeries rule shadowed by Volume rule appears in `superseded_items`.
+    let broad = mk_local_rule(
+        &s,
+        "local-broad",
+        "style:tone",
+        "dài",
+        RuleScope::WholeSeries,
+        1,
+    );
+    let narrow = mk_local_rule(
+        &s,
+        "local-narrow",
+        "style:tone",
+        "ngắn",
+        RuleScope::Volume(v1.clone()),
+        1,
+    );
+    // 2. Unit scope with [0; 32] MUST NOT match when `request.unit_id` is `None`.
+    let zero_unit = mk_local_rule(
+        &s,
+        "local-zero-unit",
+        "term:zero",
+        "KHÔNG ĐƯỢC KHỚP",
+        RuleScope::Unit {
+            volume_id: v1.clone(),
+            unit_id: TranslationUnitId::from_bytes([0; 32]),
+        },
+        1,
+    );
+
+    let mut req = mk_base_request(s.clone(), v1.clone());
+    req.unit_id = None;
+    req.addressing_queries = vec![
+        AddressingQuery::dialogue(s.clone(), "An", "Minh", req.reading_position),
+        AddressingQuery::dialogue(other_s, "An", "Minh", req.reading_position),
+    ];
+
+    let addr_v1 = mk_addr_rule(
+        &s,
+        "addr-1",
+        "char-a",
+        "char-b",
+        "em",
+        "Senpai",
+        StoryInterval::from(StoryPosition::at_scene(1, 1, 1)),
+        None,
+    );
+    let mut addr_v2 = addr_v1.clone();
+    addr_v2.call_term = "anh".to_owned();
+
+    let res1 = resolve_context_selection(
+        &req,
+        &dir,
+        &[addr_v1],
+        &[],
+        &[broad.clone(), narrow.clone(), zero_unit.clone()],
+        &[],
+        &[],
+    );
+    let res2 = resolve_context_selection(
+        &req,
+        &dir,
+        &[addr_v2],
+        &[],
+        &[broad, narrow, zero_unit],
+        &[],
+        &[],
+    );
+    assert!(
+        res1.superseded_items
+            .iter()
+            .any(|x| x.item_id == "local-broad" && x.overridden_by_rule_id == sid("local-narrow"))
+    );
+    assert!(
+        res1.excluded_items
+            .iter()
+            .any(|e| e.item_id == "local-zero-unit" && e.reason == ExclusionReason::ScopeMismatch)
+    );
+    assert!(
+        res1.excluded_items
+            .iter()
+            .any(|e| e.reason == ExclusionReason::CrossSeriesExcluded)
+    );
+    assert_eq!(res1.addressing_resolutions.len(), 1);
+    assert_ne!(
+        res1.selection_fingerprint, res2.selection_fingerprint,
+        "fingerprint must change when addressing call_term changes"
+    );
+
+    // 3. Addressing Conflict forwards real `version` and `value` into `ContextConflict.sources`.
+    let c1 = mk_addr_rule(
+        &s,
+        "addr-c1",
+        "char-a",
+        "char-b",
+        "tôi",
+        "cậu",
+        StoryInterval::from(StoryPosition::at_scene(1, 1, 1)),
+        None,
+    );
+    let mut c2 = mk_addr_rule(
+        &s,
+        "addr-c2",
+        "char-a",
+        "char-b",
+        "em",
+        "anh",
+        StoryInterval::from(StoryPosition::at_scene(1, 1, 1)),
+        None,
+    );
+    c2.rule_version = 4;
+    req.addressing_queries = vec![AddressingQuery::dialogue(
+        s,
+        "An",
+        "Minh",
+        req.reading_position,
+    )];
+    let res_conf = resolve_context_selection(&req, &dir, &[c1, c2], &[], &[], &[], &[]);
+    assert_eq!(res_conf.status, ContextStatus::BlockedByConflict);
+    assert_eq!(res_conf.conflicts[0].sources[0].version, 1);
+    assert_eq!(res_conf.conflicts[0].sources[0].value, "tôi / cậu");
+    assert_eq!(res_conf.conflicts[0].sources[1].version, 4);
+    assert_eq!(res_conf.conflicts[0].sources[1].value, "em / anh");
+}
+
+#[test]
+fn cp04_b07_contradictory_disambiguating_hint_returns_hint_mismatch() {
+    let dir = mk_dir_sample();
+    let res = dir.resolve_entity(
+        "An Nhỏ",
+        NarrativePosition::at_scene(1, 1, 1),
+        StoryPosition::at_scene(1, 1, 1),
+        Some(&sid("char-b")),
+    );
+    match res {
+        AliasResolution::Undetermined { reason, .. } => {
+            assert_eq!(reason, AliasUnresolvedReason::HintMismatch);
+        }
+        other => panic!("expected HintMismatch, got {other:?}"),
+    }
+}
