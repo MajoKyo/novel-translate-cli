@@ -225,6 +225,14 @@ pub struct SharedMarkdownDocument {
     pub lookup_index: BTreeMap<String, Vec<usize>>,
 }
 
+/// Matches language tags symmetrically on hyphen boundaries (e.g. `"ja-vi"` matches `"vi"`
+/// and `"vi"` matches `"ja-vi"`, while `"en"` or `"svi"` does not match `"vi"`).
+pub fn language_tag_matches(candidate: &str, target: &str) -> bool {
+    let c = candidate.trim().to_ascii_lowercase();
+    let t = target.trim().to_ascii_lowercase();
+    c == t || c.ends_with(&format!("-{t}")) || t.ends_with(&format!("-{c}"))
+}
+
 impl SharedMarkdownDocument {
     /// Retrieve matching sections for a lookup key (Kanji / heading / term) without loading
     /// the entire library into downstream prompt context (TC05g).
@@ -244,9 +252,10 @@ impl SharedMarkdownDocument {
                 None => true,
                 Some(lang) => {
                     section.languages.is_empty()
-                        || section.languages.iter().any(|l| {
-                            l.eq_ignore_ascii_case(lang) || l.to_ascii_lowercase().ends_with(lang)
-                        })
+                        || section
+                            .languages
+                            .iter()
+                            .any(|l| language_tag_matches(l, lang))
                         || section
                             .gold_examples
                             .iter()
