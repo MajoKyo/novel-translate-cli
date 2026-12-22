@@ -1120,7 +1120,7 @@ fn normalize_series_title(title: &str) -> String {
     }
 }
 
-fn reject_if_reparse_path(path: &Path) -> Result<(), SkillServiceError> {
+pub(crate) fn reject_if_reparse_path(path: &Path) -> Result<(), SkillServiceError> {
     let mut cur = PathBuf::new();
     for comp in path.components() {
         cur.push(comp.as_os_str());
@@ -1159,7 +1159,7 @@ fn same_canonical_path(a: &Path, b: &Path) -> bool {
     }
 }
 
-fn starts_with_canonical(path: &Path, prefix: &Path) -> bool {
+pub(crate) fn starts_with_canonical(path: &Path, prefix: &Path) -> bool {
     #[cfg(windows)]
     {
         let mut p_comps = path.components();
@@ -1432,7 +1432,7 @@ fn decode_registry(encoded: &str) -> Result<Vec<SharedSourceRegistration>, Skill
     Ok(out)
 }
 
-fn encode_local_payload(payload: &LocalSkillPayload) -> String {
+pub(crate) fn encode_local_payload(payload: &LocalSkillPayload) -> String {
     match payload {
         LocalSkillPayload::Style { rule } => encode_fields(&[rule.as_str()]),
         LocalSkillPayload::Character {
@@ -1486,7 +1486,7 @@ fn encode_local_payload(payload: &LocalSkillPayload) -> String {
     }
 }
 
-fn decode_local_payload(
+pub(crate) fn decode_local_payload(
     section: LocalSkillSectionKind,
     encoded: &str,
 ) -> Result<LocalSkillPayload, SkillServiceError> {
@@ -1564,7 +1564,7 @@ fn decode_local_payload(
     }
 }
 
-fn parse_section_kind(raw: &str) -> Result<LocalSkillSectionKind, SkillServiceError> {
+pub(crate) fn parse_section_kind(raw: &str) -> Result<LocalSkillSectionKind, SkillServiceError> {
     LocalSkillSectionKind::ALL
         .iter()
         .copied()

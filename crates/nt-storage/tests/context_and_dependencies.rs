@@ -59,7 +59,7 @@ impl TempWorkspace {
         fs::create_dir_all(&base).unwrap();
         let root = base.join("series");
         let meta = create_workspace(&SqliteWorkspaceRepository, &root).unwrap();
-        assert_eq!(meta.schema_version, 7);
+        assert_eq!(meta.schema_version, 8);
         let vol1 = VolumeId::parse("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").unwrap();
         let vol2 = VolumeId::parse("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb").unwrap();
         let conn = Connection::open(root.join("series.sqlite3")).unwrap();
@@ -834,7 +834,11 @@ fn opening_v5_workspace_with_vol01_imported_images_migrates_cleanly_to_v7() {
 
     let conn = Connection::open(ws.root.join("series.sqlite3")).unwrap();
     conn.execute_batch(
-        "DROP TABLE p03_local_skill_history;
+        "DROP TABLE p03_approval_intents;
+         DROP TABLE p03_candidate_versions;
+         DROP TABLE p03_candidate_occurrences;
+         DROP TABLE p03_candidates;
+         DROP TABLE p03_local_skill_history;
          DROP TABLE p03_local_skill_entries;
          DROP TABLE p03_local_skill_documents;
          DROP TABLE p03_shared_skill_selections;
@@ -856,6 +860,6 @@ fn opening_v5_workspace_with_vol01_imported_images_migrates_cleanly_to_v7() {
 
     // Opening the M2 schema v5 workspace must migrate cleanly v5 -> v6 -> v7 without CorruptWorkspace!
     let opened = SqliteWorkspaceRepository.open(&ws.root).unwrap();
-    assert_eq!(opened.schema_version, 7);
+    assert_eq!(opened.schema_version, 8);
     assert_eq!(opened.current_generation, gen_id(50));
 }

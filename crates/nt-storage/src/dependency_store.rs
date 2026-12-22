@@ -365,84 +365,15 @@ pub(crate) fn commit_invalidation_tx(
         &request.result_generation,
         fingerprint,
         |tx, committed_at| {
-            let mut ordinal: i64 = 0;
-            for (target, reasons) in &request.report.affected {
-                if let InvalidationTarget::Unit { volume_id, unit_id } = target {
-                    let row: Option<(String, String, Option<String>)> = tx
-                        .query_row(
-                            "SELECT current_revision_id, validity_state, validity_reasons
-                             FROM p03_unit_states
-                             WHERE series_id = ?1 AND volume_id = ?2 AND unit_id = ?3",
-                            (series_id.as_str(), volume_id.as_str(), unit_id.to_hex()),
-                            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-                        )
-                        .optional()
-                        .map_err(|e| {
-                            DependencyStorageError::GenerationCommit(map_commit_sqlite_error(e))
-                        })?;
-                    let Some((current_rev, prev_validity, existing_reasons_enc)) = row else {
-                        continue;
-                    };
-                    let mut all_reasons = match existing_reasons_enc.as_deref() {
-                        Some(enc) => decode_invalidation_reasons(enc).map_err(|_| {
-                            DependencyStorageError::GenerationCommit(
-                                GenerationCommitError::CorruptWorkspace,
-                            )
-                        })?,
-                        None => Vec::new(),
-                    };
-                    for r in reasons {
-                        let mapped = map_to_unit_validity_reason(r);
-                        if !all_reasons.contains(&mapped) {
-                            all_reasons.push(mapped);
-                        }
-                    }
-                    let encoded = encode_invalidation_reasons(&all_reasons);
-                    tx.execute(
-                        "UPDATE p03_unit_states
-                         SET validity_state = 'needs_revalidation',
-                             validity_reasons = ?1,
-                             generation_id = ?2,
-                             updated_at_utc_ms = ?3
-                         WHERE series_id = ?4 AND volume_id = ?5 AND unit_id = ?6",
-                        (
-                            &encoded,
-                            request.result_generation.as_str(),
-                            committed_at,
-                            series_id.as_str(),
-                            volume_id.as_str(),
-                            unit_id.to_hex(),
-                        ),
-                    )
-                    .map_err(|e| {
-                        DependencyStorageError::GenerationCommit(map_commit_sqlite_error(e))
-                    })?;
-
-                    tx.execute(
-                        "INSERT INTO p03_state_events (
-                            series_id, operation_id, event_ordinal, volume_id, unit_id, revision_id,
-                            generation_id, axis, from_state, to_state, detail, created_at_utc_ms
-                        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'validity', ?8, ?9, ?10, ?11)",
-                        (
-                            series_id.as_str(),
-                            request.operation_id.as_str(),
-                            ordinal,
-                            volume_id.as_str(),
-                            unit_id.to_hex(),
-                            current_rev,
-                            request.result_generation.as_str(),
-                            prev_validity,
-                            "needs_revalidation",
-                            encoded,
-                            committed_at,
-                        ),
-                    )
-                    .map_err(|e| {
-                        DependencyStorageError::GenerationCommit(map_commit_sqlite_error(e))
-                    })?;
-                    ordinal += 1;
-                }
-            }
+            let _ordinal = apply_invalidation_report_tx(
+                tx,
+                series_id,
+                &request.operation_id,
+                &request.result_generation,
+                committed_at,
+                0,
+                &request.report,
+            )?;
             Ok::<(), DependencyStorageError>(())
         },
     )?;
@@ -452,6 +383,92 @@ pub(crate) fn commit_invalidation_tx(
         invalidated_units,
         invalidated_chapter_reviews,
     })
+}
+
+pub(crate) fn apply_invalidation_report_tx(
+    tx: &Transaction<'_>,
+    series_id: &SeriesId,
+    operation_id: &nt_domain::workspace::OperationId,
+    result_generation: &nt_domain::workspace::GenerationId,
+    committed_at: i64,
+    start_ordinal: i64,
+    report: &nt_domain::dependency::InvalidationReport,
+) -> Result<i64, DependencyStorageError> {
+    let mut ordinal = start_ordinal;
+    for (target, reasons) in &report.affected {
+        if let InvalidationTarget::Unit { volume_id, unit_id } = target {
+            let row: Option<(String, String, Option<String>)> = tx
+                .query_row(
+                    "SELECT current_revision_id, validity_state, validity_reasons
+                     FROM p03_unit_states
+                     WHERE series_id = ?1 AND volume_id = ?2 AND unit_id = ?3",
+                    (series_id.as_str(), volume_id.as_str(), unit_id.to_hex()),
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .optional()
+                .map_err(|e| {
+                    DependencyStorageError::GenerationCommit(map_commit_sqlite_error(e))
+                })?;
+            let Some((current_rev, prev_validity, existing_reasons_enc)) = row else {
+                continue;
+            };
+            let mut all_reasons = match existing_reasons_enc.as_deref() {
+                Some(enc) => decode_invalidation_reasons(enc).map_err(|_| {
+                    DependencyStorageError::GenerationCommit(
+                        GenerationCommitError::CorruptWorkspace,
+                    )
+                })?,
+                None => Vec::new(),
+            };
+            for r in reasons {
+                let mapped = map_to_unit_validity_reason(r);
+                if !all_reasons.contains(&mapped) {
+                    all_reasons.push(mapped);
+                }
+            }
+            let encoded = encode_invalidation_reasons(&all_reasons);
+            tx.execute(
+                "UPDATE p03_unit_states
+                 SET validity_state = 'needs_revalidation',
+                     validity_reasons = ?1,
+                     generation_id = ?2,
+                     updated_at_utc_ms = ?3
+                 WHERE series_id = ?4 AND volume_id = ?5 AND unit_id = ?6",
+                (
+                    &encoded,
+                    result_generation.as_str(),
+                    committed_at,
+                    series_id.as_str(),
+                    volume_id.as_str(),
+                    unit_id.to_hex(),
+                ),
+            )
+            .map_err(|e| DependencyStorageError::GenerationCommit(map_commit_sqlite_error(e)))?;
+
+            tx.execute(
+                "INSERT INTO p03_state_events (
+                    series_id, operation_id, event_ordinal, volume_id, unit_id, revision_id,
+                    generation_id, axis, from_state, to_state, detail, created_at_utc_ms
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'validity', ?8, ?9, ?10, ?11)",
+                (
+                    series_id.as_str(),
+                    operation_id.as_str(),
+                    ordinal,
+                    volume_id.as_str(),
+                    unit_id.to_hex(),
+                    current_rev,
+                    result_generation.as_str(),
+                    prev_validity,
+                    "needs_revalidation",
+                    encoded,
+                    committed_at,
+                ),
+            )
+            .map_err(|e| DependencyStorageError::GenerationCommit(map_commit_sqlite_error(e)))?;
+            ordinal += 1;
+        }
+    }
+    Ok(ordinal)
 }
 
 pub(crate) fn reconcile_invalidation_unknown(
@@ -551,7 +568,7 @@ fn verify_unit_exists_tx(
     Ok(())
 }
 
-fn read_edges_tx(
+pub(crate) fn read_edges_tx(
     tx: &Transaction<'_>,
     series_id: &SeriesId,
 ) -> Result<Vec<DependencyEdge>, DependencyStorageError> {
@@ -607,7 +624,7 @@ fn read_edges_tx(
     Ok(edges)
 }
 
-fn read_occurrences_tx(
+pub(crate) fn read_occurrences_tx(
     tx: &Transaction<'_>,
     series_id: &SeriesId,
 ) -> Result<Vec<OccurrenceRecord>, DependencyStorageError> {
@@ -761,7 +778,7 @@ fn encode_node(node: &DependencyNode) -> String {
     }
 }
 
-fn decode_node(
+pub(crate) fn decode_node(
     kind: DependencyNodeKind,
     encoded: &str,
 ) -> Result<DependencyNode, DependencyStorageError> {

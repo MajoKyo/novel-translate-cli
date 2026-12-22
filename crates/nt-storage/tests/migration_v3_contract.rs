@@ -64,7 +64,11 @@ fn prepare_v2(root: &Path) -> (String, ObjectReference, Vec<u8>) {
     ).unwrap();
     connection
         .execute_batch(
-            "DROP TABLE p03_local_skill_history;
+            "DROP TABLE p03_approval_intents;
+         DROP TABLE p03_candidate_versions;
+         DROP TABLE p03_candidate_occurrences;
+         DROP TABLE p03_candidates;
+         DROP TABLE p03_local_skill_history;
          DROP TABLE p03_local_skill_entries;
          DROP TABLE p03_local_skill_documents;
          DROP TABLE p03_shared_skill_selections;
@@ -137,7 +141,7 @@ fn v2_migration_backfills_actual_current_generation_and_preserves_verified_backu
     let root = temp.workspace();
     let (series, object, bytes) = prepare_v2(&root);
     let opened = SqliteWorkspaceRepository.open(&root).unwrap();
-    assert_eq!(opened.schema_version, 7);
+    assert_eq!(opened.schema_version, 8);
     assert_eq!(opened.current_generation.as_str(), GENERATION);
 
     let db = Connection::open(root.join("series.sqlite3")).unwrap();
@@ -304,7 +308,7 @@ fn concurrent_v2_openers_leave_a_single_complete_schema() {
         "{outcomes:?}"
     );
     let final_open = SqliteWorkspaceRepository.open(&root).unwrap();
-    assert_eq!(final_open.schema_version, 7);
+    assert_eq!(final_open.schema_version, 8);
     assert_eq!(final_open.current_generation.as_str(), GENERATION);
     let db = Connection::open(root.join("series.sqlite3")).unwrap();
     let tables: i64 = db
@@ -314,5 +318,5 @@ fn concurrent_v2_openers_leave_a_single_complete_schema() {
             |row| row.get(0),
         )
         .unwrap();
-    assert_eq!(tables, 25);
+    assert_eq!(tables, 29);
 }
