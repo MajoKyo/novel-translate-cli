@@ -1,6 +1,7 @@
 //! Pure domain rules are introduced when a current phase has a concrete consumer.
 
 pub mod addressing;
+pub mod approval;
 pub mod chapter_map;
 pub mod context_resolver;
 pub mod dependency;

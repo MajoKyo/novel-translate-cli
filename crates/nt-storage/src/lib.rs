@@ -1,3 +1,4 @@
+mod approval_store;
 mod dependency_store;
 mod generation;
 mod immutable_store;
@@ -11,6 +12,7 @@ mod revision_writer;
 mod skill_store;
 mod workspace;
 
+pub use approval_store::SqliteApprovalRepository;
 pub use dependency_store::SqliteDependencyRepository;
 pub use generation::{CurrentGenerationSnapshot, SqliteGenerationReader, SqliteGenerationWriter};
 pub use immutable_store::{FileImportSourceStore, FileObjectStore, PinnedImportSource};

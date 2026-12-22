@@ -1,5 +1,6 @@
 //! Application contracts and use cases are added with their first real consumer.
 
+pub mod approval;
 pub mod chapter_map;
 pub mod context;
 pub mod dependency;

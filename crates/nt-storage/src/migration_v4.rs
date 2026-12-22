@@ -342,6 +342,10 @@ mod recovery_tests {
         database
             .execute_batch(
                 "BEGIN IMMEDIATE;
+             DROP TABLE IF EXISTS p03_approval_intents;
+             DROP TABLE IF EXISTS p03_candidate_versions;
+             DROP TABLE IF EXISTS p03_candidate_occurrences;
+             DROP TABLE IF EXISTS p03_candidates;
              DROP TABLE IF EXISTS p03_local_skill_history;
              DROP TABLE IF EXISTS p03_local_skill_entries;
              DROP TABLE IF EXISTS p03_local_skill_documents;
