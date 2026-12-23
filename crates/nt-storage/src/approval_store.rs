@@ -99,6 +99,30 @@ impl SqliteApprovalRepository {
         }
         Ok((conn, meta))
     }
+
+    /// Reads workspace metadata in strict SQLite read-only mode without WAL changes or migrations.
+    pub fn read_workspace_metadata(
+        &self,
+    ) -> Result<nt_application::workspace::WorkspaceMetadata, ApprovalServiceError> {
+        let (_conn, meta) = self.open_ro()?;
+        Ok(meta)
+    }
+
+    /// Validates `relative_path` against workspace containment, reparse points, and read-only
+    /// shared-library roots before reading the existing local Skill file SHA-256.
+    pub fn read_validated_local_skill_base_sha256(
+        &self,
+        relative_path: &str,
+        shared_library_roots: &[PathBuf],
+    ) -> Result<Option<[u8; 32]>, ApprovalServiceError> {
+        let target =
+            validate_local_skill_target(&self.root, relative_path, shared_library_roots, &[])?;
+        match fs::read(&target) {
+            Ok(bytes) => Ok(Some(sha256_bytes(&bytes))),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(err) => Err(ApprovalServiceError::Io(err.to_string())),
+        }
+    }
 }
 
 impl ApprovalRepository for SqliteApprovalRepository {

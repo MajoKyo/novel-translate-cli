@@ -11,13 +11,17 @@ use std::path::PathBuf;
 mod volume;
 pub(crate) use volume::run as run_volume_command;
 
+#[path = "cli_terms.rs"]
+mod terms;
+pub(crate) use terms::run as run_terms_command;
+
 #[derive(Debug, Parser)]
 #[command(
     name = "novel-translate-cli",
     bin_name = "novel-translate-cli",
     version = env!("CARGO_PKG_VERSION"),
     about = "CLI và TUI nền tảng cho Novel Translate",
-    after_help = "Commands:\n  workspace create <path>\n  workspace open <path>\n  import <epub> --volume <id> --workspace <path>\n  scope set --volume <id> --content all-text|story --workspace <path>"
+    after_help = "Commands:\n  workspace create <path>\n  workspace open <path>\n  import <epub> --volume <id> --workspace <path>\n  scope set --volume <id> --content all-text|story --workspace <path>\n  terms list --workspace <path>\n  terms confirm --file <json> --workspace <path>"
 )]
 struct Arguments {
     /// Yêu cầu kết quả máy đọc cho lệnh.
@@ -36,6 +40,7 @@ pub(crate) enum Decision {
     LaunchTui,
     Workspace(WorkspaceCommand),
     Volume(volume::VolumeCommand),
+    Terms(terms::TermsCommand),
     Failure(CliFailure),
 }
 
@@ -150,6 +155,9 @@ pub(crate) fn parse(args: Vec<OsString>) -> Decision {
         return parse_workspace_command(&tokens, json_requested);
     }
     if let Some(decision) = volume::parse(&tokens, json_requested) {
+        return decision;
+    }
+    if let Some(decision) = terms::parse(&tokens, json_requested) {
         return decision;
     }
     if tokens.iter().any(|token| token.to_str().is_none())
