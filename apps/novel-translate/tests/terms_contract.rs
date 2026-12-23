@@ -258,7 +258,16 @@ fn tc13a_terms_list_returns_valid_envelope_without_writing_or_guessing_cwd() {
         ],
         fx.path(),
     );
-    fs::set_permissions(&db_path, orig_perms).unwrap();
+    // Restore write permissions on the main DB and any SQLite sidecar files. On Linux, SQLite
+    // inherits the 0o444 mode from the main DB when creating `-shm` during a WAL read-only open,
+    // which would otherwise fail subsequent read-write opens with PermissionDenied.
+    fs::set_permissions(&db_path, orig_perms.clone()).unwrap();
+    for suffix in ["series.sqlite3-wal", "series.sqlite3-shm"] {
+        let sidecar = ws.join(suffix);
+        if sidecar.exists() {
+            fs::set_permissions(&sidecar, orig_perms.clone()).unwrap();
+        }
+    }
     assert_eq!(out.status.code(), Some(0));
     let env = parse_single_envelope(&out);
     assert_eq!(env["command"], "terms list");
