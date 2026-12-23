@@ -19,7 +19,7 @@ nt-tui = { path = "../../crates/nt-tui" }
 serde = { version = "=1.0.230", default-features = false, features = ["derive", "std"] }
 serde_json = { version = "=1.0.157", default-features = false, features = ["std"] }
 tracing = { version = "=0.1.44", default-features = false, features = ["std"] }
-tracing-subscriber = { version = "=0.3.23", default-features = false, features = ["env-filter", "fmt"] }
+tracing-subscriber = { version = "=0.3.24", default-features = false, features = ["env-filter", "fmt"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 dbus = { version = "=0.9.12", default-features = false, features = ["vendored"] }
