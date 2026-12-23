@@ -958,8 +958,8 @@ fn real_linux_metadata_resolves_desktop_and_filesystem_adapters() {
     let graph: CargoMetadata = serde_json::from_str(&metadata).unwrap();
     for (owner, name, version) in [
         ("novel-translate", "dbus", "0.9.12"),
-        ("novel-translate", "libc", "0.2.191"),
-        ("nt-storage", "libc", "0.2.191"),
+        ("novel-translate", "libc", "0.2.192"),
+        ("nt-storage", "libc", "0.2.192"),
     ] {
         let package = graph
             .packages
