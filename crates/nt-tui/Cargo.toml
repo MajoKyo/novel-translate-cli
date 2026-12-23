@@ -16,7 +16,7 @@ unicode-segmentation = "=1.13.3"
 serde = { version = "=1.0.230", default-features = false, features = ["derive", "std"] }
 serde_json = { version = "=1.0.157", default-features = false, features = ["std"] }
 
-zune-jpeg = "=0.5.15"
+zune-jpeg = "=0.5.17"
 png = "=0.18.1"
 gif = { version = "=0.14.2", default-features = false, features = ["raii_no_panic", "std"] }
 image-webp = "=0.2.5"
