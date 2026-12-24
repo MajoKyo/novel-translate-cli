@@ -10,6 +10,7 @@ mod revision_codec;
 mod revision_reader;
 mod revision_writer;
 mod skill_store;
+mod source_reuse_store;
 mod workspace;
 
 pub use approval_store::SqliteApprovalRepository;
@@ -25,4 +26,5 @@ pub use revision_reader::{
     read_unit_snapshot_at,
 };
 pub use skill_store::{FileSharedLibraryRegistry, SqliteSeriesSkillRepository};
+pub use source_reuse_store::SqliteSourceReuseRepository;
 pub use workspace::SqliteWorkspaceRepository;

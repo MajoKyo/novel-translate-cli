@@ -19,7 +19,7 @@ const DATABASE_FILE: &str = "series.sqlite3";
 const LEGACY_GO_MARKER: &str = "workspace.yaml";
 const BOOTSTRAP_MARKER: &str = ".nt-bootstrap-incomplete";
 const BOOTSTRAP_MARKER_CONTENT: &[u8] = b"NT-P02-M002-BOOTSTRAP-V1\n";
-pub(super) const SCHEMA_VERSION: u32 = 8;
+pub(super) const SCHEMA_VERSION: u32 = 9;
 pub(super) const APPLICATION_ID: i64 = 0x4E54_5253;
 const BOOTSTRAP_GENERATION: &str = "g0";
 const BUSY_TIMEOUT: Duration = Duration::from_secs(2);
@@ -208,6 +208,9 @@ impl WorkspaceRepository for SqliteWorkspaceRepository {
         }
         if preflight_metadata.schema_version < 8 {
             super::migration::migrate_v7_to_v8(&root, &mut connection)?;
+        }
+        if preflight_metadata.schema_version < 9 {
+            super::migration::migrate_v8_to_v9(&root, &mut connection)?;
         }
         let metadata = validate_database(&connection)?;
         super::import::verify_import_integrity(&root, &connection, &metadata.series.id)?;
@@ -738,6 +741,7 @@ fn bootstrap_v2_with_hook(
     super::migration::apply_m006(&transaction)?;
     super::migration::apply_m007(&transaction)?;
     super::migration::apply_m008(&transaction)?;
+    super::migration::apply_m009(&transaction)?;
     transaction
         .execute_batch(&format!(
             "PRAGMA application_id = {APPLICATION_ID}; PRAGMA user_version = {SCHEMA_VERSION};"
@@ -831,6 +835,7 @@ fn validate_database_inner(
         6 => 19,
         7 => 25,
         8 => 29,
+        9 => 30,
         _ => return Err(WorkspaceError::CorruptWorkspace),
     };
     if table_count != expected_table_count {
@@ -857,6 +862,9 @@ fn validate_database_inner(
     }
     if version >= 8 {
         super::migration::validate_m008(connection)?;
+    }
+    if version >= 9 {
+        super::migration::validate_m009(connection)?;
     }
 
     if !has_foreign_key_group(

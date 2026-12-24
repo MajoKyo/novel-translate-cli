@@ -8,6 +8,7 @@ pub mod generation;
 pub mod object_store;
 pub mod revision;
 pub mod skills;
+pub mod source_reuse;
 pub mod source_scope;
 pub mod volume_import;
 pub mod workspace;

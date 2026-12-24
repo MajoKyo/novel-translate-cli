@@ -273,7 +273,8 @@ mod tests {
         {
             let conn = Connection::open(root.join("series.sqlite3")).unwrap();
             conn.execute_batch(
-                "DROP TABLE p03_approval_intents;
+                "DROP TABLE p03_reuse_provenance;
+                 DROP TABLE p03_approval_intents;
                  DROP TABLE p03_candidate_versions;
                  DROP TABLE p03_candidate_occurrences;
                  DROP TABLE p03_candidates;
@@ -294,7 +295,7 @@ mod tests {
         drop(conn);
 
         let reopened = SqliteWorkspaceRepository.open(&root).unwrap();
-        assert_eq!(reopened.schema_version, 8);
+        assert_eq!(reopened.schema_version, 9);
         let _ = fs::remove_dir_all(&base);
     }
 }

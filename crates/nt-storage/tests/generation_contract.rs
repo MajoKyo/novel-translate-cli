@@ -339,7 +339,7 @@ fn v1_open_migrates_through_staging_and_preserves_workspace_and_objects() {
             .expect("insert existing Volume metadata");
         connection
             .execute_batch(
-                "DROP TABLE p03_approval_intents; DROP TABLE p03_candidate_versions; DROP TABLE p03_candidate_occurrences; DROP TABLE p03_candidates; DROP TABLE p03_local_skill_history; DROP TABLE p03_local_skill_entries; DROP TABLE p03_local_skill_documents; DROP TABLE p03_shared_skill_selections; DROP TABLE p03_occurrences; DROP TABLE p03_dependency_edges; DROP TABLE p03_markdown_outbox; DROP TABLE p03_projection_units; DROP TABLE p03_projections; DROP TABLE p03_state_events; DROP TABLE p03_unit_states; DROP TABLE p03_revisions; DROP TABLE p03_unit_source_ranges; DROP TABLE p03_translation_units; DROP TABLE volume_folders; DROP TABLE cp06_volume_registrations; DROP TABLE cp05_resource_refs; DROP TABLE cp05_volume_versions; DROP TABLE cp05_series_defaults; DROP TABLE generation_operations; DROP TABLE generation_object_refs; PRAGMA user_version = 1;",
+                "DROP TABLE p03_reuse_provenance; DROP TABLE p03_approval_intents; DROP TABLE p03_candidate_versions; DROP TABLE p03_candidate_occurrences; DROP TABLE p03_candidates; DROP TABLE p03_local_skill_history; DROP TABLE p03_local_skill_entries; DROP TABLE p03_local_skill_documents; DROP TABLE p03_shared_skill_selections; DROP TABLE p03_occurrences; DROP TABLE p03_dependency_edges; DROP TABLE p03_markdown_outbox; DROP TABLE p03_projection_units; DROP TABLE p03_projections; DROP TABLE p03_state_events; DROP TABLE p03_unit_states; DROP TABLE p03_revisions; DROP TABLE p03_unit_source_ranges; DROP TABLE p03_translation_units; DROP TABLE volume_folders; DROP TABLE cp06_volume_registrations; DROP TABLE cp05_resource_refs; DROP TABLE cp05_volume_versions; DROP TABLE cp05_series_defaults; DROP TABLE generation_operations; DROP TABLE generation_object_refs; PRAGMA user_version = 1;",
             )
             .expect("restore the published v1 schema for migration fixture");
         connection
@@ -364,7 +364,7 @@ fn v1_open_migrates_through_staging_and_preserves_workspace_and_objects() {
         .expect("migrate and open v1 workspace");
     assert_eq!(opened.series, created.series);
     assert_eq!(opened.current_generation.as_str(), "g0");
-    assert_eq!(opened.schema_version, 8);
+    assert_eq!(opened.schema_version, 9);
     assert_eq!(
         fs::read(&object_path).expect("read preserved object"),
         object_bytes

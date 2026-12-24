@@ -434,7 +434,8 @@ mod tests {
         let connection = Connection::open(root.join("series.sqlite3")).unwrap();
         connection
             .execute_batch(
-                "DROP TABLE IF EXISTS p03_approval_intents;
+                "DROP TABLE IF EXISTS p03_reuse_provenance;
+             DROP TABLE IF EXISTS p03_approval_intents;
              DROP TABLE IF EXISTS p03_candidate_versions;
              DROP TABLE IF EXISTS p03_candidate_occurrences;
              DROP TABLE IF EXISTS p03_candidates;
