@@ -77,7 +77,7 @@ fn unit_id(n: u64) -> TranslationUnitId {
 
 fn init_ws(path: &Path) -> (SeriesId, SqliteApprovalRepository) {
     let meta = create_workspace(&SqliteWorkspaceRepository, path).unwrap();
-    assert_eq!(meta.schema_version, 8);
+    assert_eq!(meta.schema_version, 9);
     (meta.series.id, SqliteApprovalRepository::open(path))
 }
 
@@ -1557,7 +1557,8 @@ fn migration_v7_to_v8_upgrades_existing_workspace_preserving_data() {
     {
         let conn = Connection::open(ws.join("series.sqlite3")).unwrap();
         conn.execute_batch(
-            "DROP TABLE p03_approval_intents;
+            "DROP TABLE p03_reuse_provenance;
+             DROP TABLE p03_approval_intents;
              DROP TABLE p03_candidate_versions;
              DROP TABLE p03_candidate_occurrences;
              DROP TABLE p03_candidates;
@@ -1569,7 +1570,7 @@ fn migration_v7_to_v8_upgrades_existing_workspace_preserving_data() {
 
     // Reopen triggers automatic v7 -> v8 migration preserving existing data.
     let upgraded = SqliteWorkspaceRepository.open(&ws).unwrap();
-    assert_eq!(upgraded.schema_version, 8);
+    assert_eq!(upgraded.schema_version, 9);
     assert_eq!(active_entry_count(&ws), 1);
     assert!(
         SqliteApprovalRepository::open(&ws)

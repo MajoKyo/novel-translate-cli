@@ -13,6 +13,7 @@ mod sha256;
 pub mod skills;
 
 pub mod source_range;
+pub mod source_reuse;
 pub mod source_scope;
 pub mod volume_import;
 pub mod workspace;
