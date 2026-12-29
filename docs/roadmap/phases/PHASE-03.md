@@ -1,10 +1,10 @@
 # PHASE 03 — REVISION, TRẠNG THÁI VÀ NGỮ CẢNH ĐÃ DUYỆT
 
-> Kế hoạch cập nhật ngày 12/12/2026 · [Sáu điểm cần review](#p03-plan-review) · [Mẫu chương](#p03-draft-template) · [Skill chung và riêng](#p03-skill-format) · [Phạm vi công bố](#p03-skill-privacy).
+> Kế hoạch cập nhật ngày 12/12/2026 · [Bối cảnh kế hoạch ban đầu](#p03-plan-review) · [Mẫu chương](#p03-draft-template) · [Skill chung và riêng](#p03-skill-format) · [Phạm vi công bố](#p03-skill-privacy).
 
 > [Task và checkpoint](#p03-schedule) dùng [quy trình triển khai và review](../../workflows/DEVELOPMENT.md). Ghim đầu vào theo revision.
 
-> Áp dụng [quy trình Git](../../workflows/GIT.md). Consumer ngoài phase nhận CP code sau merge và hậu kiểm, hoặc manifest và B review của CP private. Đối chiếu [bảng mốc chính](../ROADMAP.md#phase-status) và [phạm vi đã thực hiện](../ROADMAP.md#current-progress) (cùng `PLAN.md` cục bộ nếu có) khi nhận việc.
+> Áp dụng [quy trình Git](../../workflows/GIT.md). Consumer ngoài phase nhận CP code sau merge và hậu kiểm, hoặc manifest và B review của CP private. Đối chiếu [bảng mốc chính](../ROADMAP.md#phase-status), [phạm vi đã thực hiện](../ROADMAP.md#current-progress) và lịch sử PR/commit trên `rewrite/rust` (cùng `PLAN.md` cục bộ nếu có) khi nhận việc.
 
 > **Đã gộp 8/8 checkpoint (`P03-CP01..CP08`) — chờ Owner nghiệm thu thủ công M3.** Xem [bảng bàn giao M3](../ROADMAP.md#m3-handoff). Đặc tả và ADR đã duyệt là căn cứ cho hành vi Rust.
 >
@@ -16,7 +16,7 @@
 |---|---|
 | ID / milestone | P03 / M3 |
 | Tên | Revision, trạng thái và ngữ cảnh đã duyệt |
-| Trạng thái | Đã gộp đủ 8/8 checkpoint (`P03-T01..T15`) tới `3ef96a37`; chờ Owner xác nhận thủ công `P03-UT01`, `UT02`, `UT04` để chốt đóng M3. |
+| Trạng thái | Đã gộp đủ 8/8 checkpoint (`P03-T01..T15`) tới `3ef96a37`; chờ Owner xác nhận thủ công `P03-UT01`–`P03-UT04` để chốt đóng M3. |
 | Đầu vào | Workspace Rust, snapshot/mapping, BlockID/SourceRange, kho file, migration và writer/CAS từ M2 |
 | Giao diện | UI-04 Editor Nhật–Việt và CLI `terms list/confirm`. UI duyệt nhóm hoàn thiện ở Phase 06. |
 | Phân rã | 5 gói, 15 task, 8 checkpoint |
@@ -27,7 +27,9 @@ Xem [roadmap chung](../ROADMAP.md), [phạm vi Bước 9](../../design/IMPLEMENT
 
 <a id="p03-plan-review"></a>
 
-### 1.1. Sáu điểm cần review trước khi triển khai
+### 1.1. Bối cảnh kế hoạch ban đầu (sáu điểm đã rà trước khi triển khai)
+
+**Căn cứ lịch sử trước triển khai:** Toàn bộ 8/8 checkpoint (`P03-CP01..CP08`) đã triển khai và gộp vào `rewrite/rust` tới `3ef96a37` (xem [bảng bàn giao M3](../ROADMAP.md#m3-handoff)); phần dưới đây giữ nguyên làm căn cứ đối chiếu.
 
 **Đầu vào đã có.** Owner chốt [M2 ngày 12/12/2026](../ROADMAP.md#m2-handoff) tại [#43](https://github.com/MajoKyo/novel-translate-cli/pull/43). Mốc đối chiếu là [`19276d63`](https://github.com/MajoKyo/novel-translate-cli/commit/19276d631c191949e415f3216ec18b8be3960cca) trên `rewrite/rust`. Mã ứng dụng gồm cập nhật thư viện ở [#44](https://github.com/MajoKyo/novel-translate-cli/pull/44). [#24](https://github.com/MajoKyo/novel-translate-cli/pull/24) bổ sung Spec Kit. Dựng bản sao workspace schema v5 bằng dữ liệu mẫu. Kết quả kiểm M2 chỉ xác nhận đầu vào.
 
@@ -100,9 +102,9 @@ Theo dõi [GO-FINAL](../ROADMAP.md#go-retirement-plan) riêng sau M9.
 
 Cổng mở task là danh sách **Đầu vào bắt buộc** ở §11 và [bảng phụ thuộc chung](../PARALLEL_TASKS.json). Các nhắc tới M2–M8 trong giải thích kỹ thuật chỉ nguồn gốc chức năng; không tự thêm điều kiện chờ toàn phase ngoài danh sách này. Điều kiện đóng phase tại §15 và task tích hợp cuối vẫn giữ đầy đủ.
 
-Trước khi triển khai, A xác minh PLAN, phiên bản spec/ADR, hợp đồng, biên nhận và kết quả B của từng đầu vào, kể cả phạm vi miễn do Owner xác nhận tại M2. Ngoại lệ của M2 không áp dụng cho M3. Ghi rõ quyết định §6 còn mở; chốt và review trước consumer. Hợp đồng, fixture và dữ liệu giả chỉ chứng minh phạm vi đã kiểm; ghép với producer thật và chạy lại ca liên quan trước nghiệm thu.
+Trước khi triển khai, A xác minh [tiến độ hiện hành](../ROADMAP.md#current-progress), lịch sử PR/commit đã gộp (cùng `PLAN.md` cục bộ nếu có), phiên bản spec/ADR, hợp đồng và kết quả B của từng đầu vào, kể cả phạm vi miễn do Owner xác nhận tại M2. Ngoại lệ của M2 không áp dụng cho M3. Ghi rõ quyết định §6 còn mở; chốt và review trước consumer. Hợp đồng, fixture và dữ liệu giả chỉ chứng minh phạm vi đã kiểm; ghép với producer thật và chạy lại ca liên quan trước nghiệm thu.
 
-Windows x64 theo M1 là target bắt buộc hiện hành. Linux/WSL có lượt nền tảng riêng theo PLAN; chưa có bằng chứng thì ghi chưa xác minh, không tự suy Windows Đạt thành Linux Đạt. Không gọi model trả phí trong CI.
+Windows x64 theo M1 là target bắt buộc hiện hành. Linux/WSL có lượt nền tảng riêng theo kế hoạch hiện hành; chưa có bằng chứng thì ghi chưa xác minh, không tự suy Windows Đạt thành Linux Đạt. Không gọi model trả phí trong CI.
 
 ## 5. Đặc tả và quy tắc phải giữ
 
@@ -450,7 +452,7 @@ CP04 bàn giao bộ chọn ngữ cảnh cho P04-T01. CP05 cung cấp luồng duy
 
 ### 10.2. Checkpoint công bố sớm
 
-Danh sách sau giữ ID của task và AC. Chọn CP theo dependency và bằng chứng trong PLAN. Chạy các ca bên dưới trên bản ghép, sau đó giao B [review một lượt cho cả CP](../../workflows/DEVELOPMENT.md#review).
+Danh sách sau giữ ID của task và AC. Chọn CP theo dependency và bằng chứng trong [ROADMAP](../ROADMAP.md#current-progress) cùng lịch sử PR/commit đã gộp (và `PLAN.md` cục bộ nếu có). Chạy các ca bên dưới trên bản ghép, sau đó giao B [review một lượt cho cả CP](../../workflows/DEVELOPMENT.md#review).
 
 Công bố ngay từng CP đủ điều kiện theo [Git](../../workflows/GIT.md). Áp dụng [Spec Kit](../../workflows/SPEC_KIT.md) theo cấp độ nhiệm vụ và [cleanup bắt buộc](../../workflows/GIT.md#checkpoint-cleanup) sau mỗi checkpoint. Khi cần đổi ranh giới CP, ghi lại mapping, bảo toàn AC và dependency, cập nhật graph và review trước khi áp dụng.
 
@@ -465,7 +467,7 @@ Công bố ngay từng CP đủ điều kiện theo [Git](../../workflows/GIT.md
 | <a id="p03-cp07"></a>P03-CP07 — Reuse theo nguồn và mapping | [P03-T14](#p03-t14) | [P02-CP06](PHASE-02.md#p02-cp06), [P03-CP01](#p03-cp01), [P03-CP02](#p03-cp02), [P03-CP03](#p03-cp03) | P03-T14: V-10 trong phạm vi AC/TC của task. Kiểm giao tiếp producer/consumer, stale/reopen khi có lưu dữ liệu.  V-00 cho code, B review đúng candidate. | A hoặc O tích hợp, B review. |
 | <a id="p03-cp08"></a>P03-CP08 — Nghiệm thu M3 | [P03-T15](#p03-t15) | [M2 đã chốt](../ROADMAP.md#m2-handoff), [P03-CP01](#p03-cp01), [P03-CP02](#p03-cp02), [P03-CP03](#p03-cp03), [P03-CP04](#p03-cp04), [P03-CP05](#p03-cp05), [P03-CP06](#p03-cp06), [P03-CP07](#p03-cp07) | P03-T15: V-08, V-11, V-00 trong phạm vi AC/TC của task. Kiểm giao tiếp producer/consumer, stale/reopen khi có lưu dữ liệu.  Toàn §12–16, bài tự test và M3; V-00 cho code, B review đúng candidate. | A hoặc O tích hợp, B review. |
 
-Cột kiểm chứng liệt kê V theo từng task: chạy toàn bộ AC/TC bắt buộc của task đó và ca giao tiếp/hồi quy đã có trong candidate. Với V là một suite dùng chung, ghi tên/số ca thực chạy thuộc scope trong handoff; không yêu cầu ca của task tương lai để đóng CP sớm và không ghi các ca chưa có là Đạt. Các manual scope được tách rõ ở hàng liên quan; CP cuối chạy trọn phase. V-00 là bốn kiểm tra Rust trong AGENTS, áp dụng đúng nội dung checkpoint. Ca chưa có consumer phải ghi chưa áp dụng và kiểm lại tại checkpoint nhận consumer; không dùng điều này để bỏ AC bắt buộc của task đang đóng. Vai trò điều phối (A hoặc O) tích hợp tại root và ghi kết quả vào PLAN. Kết quả B của task không tự thay review bản ghép checkpoint hoặc cổng cuối phase.
+Cột kiểm chứng liệt kê V theo từng task: chạy toàn bộ AC/TC bắt buộc của task đó và ca giao tiếp/hồi quy đã có trong candidate. Với V là một suite dùng chung, ghi tên/số ca thực chạy thuộc scope trong handoff; không yêu cầu ca của task tương lai để đóng CP sớm và không ghi các ca chưa có là Đạt. Các manual scope được tách rõ ở hàng liên quan; CP cuối chạy trọn phase. V-00 là bốn kiểm tra Rust trong AGENTS, áp dụng đúng nội dung checkpoint. Ca chưa có consumer phải ghi chưa áp dụng và kiểm lại tại checkpoint nhận consumer; không dùng điều này để bỏ AC bắt buộc của task đang đóng. Vai trò điều phối (A hoặc O) tích hợp tại root và ghi mã CP/task cùng dòng tối giản `B review: Đạt` trên mô tả PR (cùng `PLAN.md` cục bộ nếu có). Kết quả B của task không tự thay review bản ghép checkpoint hoặc cổng cuối phase.
 
 ## 11. Thẻ task cho AI
 
@@ -1089,32 +1091,34 @@ Vai trò điều phối (A hoặc O) công bố và dọn checkpoint khi đủ g
 
 ## 16. Bàn giao và bằng chứng
 
-Mỗi checkpoint dùng một [handoff tích hợp](../../workflows/templates/HANDOFF.md) và một [review B](../../workflows/templates/REVIEW.md) theo revision trong `docs/roadmap/evidence/phase-03/`. Ghi kết quả từng task trong cùng hồ sơ. Giữ manifest, report và ID finding của các lượt trước. Hồ sơ cổng M3 ghi thêm exit gate và kết quả bắt buộc của milestone.
+Mỗi checkpoint dùng một [handoff tích hợp](../../workflows/templates/HANDOFF.md) và một [review B](../../workflows/templates/REVIEW.md) lập cục bộ theo revision (trong phiên hoặc lưu tạm trong `docs/roadmap/evidence/phase-03/`). Ghi kết quả từng task trong cùng hồ sơ. Giữ manifest, report và ID finding của các lượt trước. Hồ sơ cổng M3 ghi thêm exit gate và kết quả bắt buộc của milestone.
 
-PLAN nội bộ ghi trạng thái thực, candidate, report A/B, finding và bước kế tiếp. Giữ các kiểm tra bắt buộc còn thiếu ở trạng thái chờ.
+Tiến độ theo milestone và đợt gom lớn được ghi tại [ROADMAP](../ROADMAP.md#current-progress), còn từng checkpoint lẻ tra từ lịch sử PR/commit trên `rewrite/rust` (`PLAN.md` cục bộ chỉ là nháp tùy chọn tại máy). Giữ các kiểm tra bắt buộc còn thiếu ở trạng thái chờ.
 
-### 16.1. Sổ trạng thái ban đầu
+<a id="p03-m3"></a>
 
-Theo dõi đủ 8 checkpoint của lịch v2: [P03-CP01](#p03-cp01), [P03-CP02](#p03-cp02), [P03-CP03](#p03-cp03), [P03-CP04](#p03-cp04), [P03-CP05](#p03-cp05), [P03-CP06](#p03-cp06), [P03-CP07](#p03-cp07), [P03-CP08](#p03-cp08); xem [§10.2](#p03-checkpoints). Khi thực hiện ghi task/candidate, B review, commit, remote SHA, PR và trạng thái Git theo [sổ checkpoint](../../workflows/GIT.md).
+### 16.1. Sổ trạng thái
 
-| Gói | Task / cổng | Trạng thái | Candidate / báo cáo A–B |
+Đã gộp đủ 8/8 checkpoint của lịch v2 ([P03-CP01](#p03-cp01)–[P03-CP08](#p03-cp08), xem [§10.2](#p03-checkpoints)) tới `3ef96a37`; chờ Owner nghiệm thu thủ công `P03-UT01`–`P03-UT04` để chốt đóng M3.
+
+| Gói | Task / cổng | Phạm vi đã công bố | Bản trên `rewrite/rust` |
 |---|---|---|---|
-| P03-A | [T01](#p03-t01) | Chưa bắt đầu | — |
-| P03-A | [T02](#p03-t02) | Chưa bắt đầu | — |
-| P03-A | [T03](#p03-t03) | Chưa bắt đầu | — |
-| P03-B | [T04](#p03-t04) | Chưa bắt đầu | — |
-| P03-B | [T05](#p03-t05) | Chưa bắt đầu | — |
-| P03-B | [T06](#p03-t06) | Chưa bắt đầu | — |
-| P03-B | [T07](#p03-t07) | Chưa bắt đầu | — |
-| P03-C | [T08](#p03-t08) | Chưa bắt đầu | — |
-| P03-C | [T09](#p03-t09) | Chưa bắt đầu | — |
-| P03-C | [T10](#p03-t10) | Chưa bắt đầu | — |
-| P03-D | [T11](#p03-t11) | Chưa bắt đầu | — |
-| P03-D | [T12](#p03-t12) | Chưa bắt đầu | — |
-| P03-D | [T13](#p03-t13) | Chưa bắt đầu | — |
-| P03-E | [T14](#p03-t14) | Chưa bắt đầu | — |
-| P03-E | [T15](#p03-t15) | Chưa bắt đầu | — |
-| P03-E | M3 | Chờ review kế hoạch, chưa triển khai | [Đầu vào M2](../ROADMAP.md#m2-handoff) · [Nội dung review](#p03-plan-review) |
+| P03-A | [T01](#p03-t01) | [CP01](#p03-cp01) · Lịch sử revision bất biến và ba trục trạng thái | [#45](https://github.com/MajoKyo/novel-translate-cli/pull/45) `b905b6a1` |
+| P03-A | [T02](#p03-t02) | [CP01](#p03-cp01) · Bản thảo Markdown và outbox đồng bộ | [#45](https://github.com/MajoKyo/novel-translate-cli/pull/45) `b905b6a1` |
+| P03-A | [T03](#p03-t03) | [CP02](#p03-cp02) · Đồng bộ Markdown ba chiều và gắn lại đoạn | [#46](https://github.com/MajoKyo/novel-translate-cli/pull/46) `2d74d128` |
+| P03-B | [T04](#p03-t04) | [CP03](#p03-cp03) · Đồ thị phụ thuộc và invalidation | [#56](https://github.com/MajoKyo/novel-translate-cli/pull/56) `12e35f47` |
+| P03-B | [T05](#p03-t05) | [CP03](#p03-cp03) · Nạp và lưu trữ Skill hai tầng | [#56](https://github.com/MajoKyo/novel-translate-cli/pull/56) `12e35f47` |
+| P03-B | [T06](#p03-t06) | [CP04](#p03-cp04) · Xưng hô có hướng theo mốc thời gian | [#57](https://github.com/MajoKyo/novel-translate-cli/pull/57) `a3f7301a` |
+| P03-B | [T07](#p03-t07) | [CP04](#p03-cp04) · Bộ giải ngữ cảnh (context resolver) | [#57](https://github.com/MajoKyo/novel-translate-cli/pull/57) `a3f7301a` |
+| P03-C | [T08](#p03-t08) | [CP05](#p03-cp05) · Gom nhóm ứng viên thuật ngữ | [#59](https://github.com/MajoKyo/novel-translate-cli/pull/59) `a87f3ed8` |
+| P03-C | [T09](#p03-t09) | [CP05](#p03-cp05) · Phê duyệt theo nhóm (approval batch) | [#59](https://github.com/MajoKyo/novel-translate-cli/pull/59) `a87f3ed8` |
+| P03-C | [T10](#p03-t10) | [CP05](#p03-cp05) · Đồng bộ Skill ra tệp ngoài | [#59](https://github.com/MajoKyo/novel-translate-cli/pull/59) `a87f3ed8` |
+| P03-D | [T11](#p03-t11) | [CP02](#p03-cp02) · Màn Editor Nhật–Việt (UI-04) | [#46](https://github.com/MajoKyo/novel-translate-cli/pull/46) `2d74d128` · [#48](https://github.com/MajoKyo/novel-translate-cli/pull/48) `9589d14e` |
+| P03-D | [T12](#p03-t12) | [CP02](#p03-cp02) · Lưu sửa tay, xung đột và gắn lại marker trong Editor | [#46](https://github.com/MajoKyo/novel-translate-cli/pull/46) `2d74d128` · [#48](https://github.com/MajoKyo/novel-translate-cli/pull/48) `9589d14e` |
+| P03-D | [T13](#p03-t13) | [CP06](#p03-cp06) · Hai lệnh CLI `terms list` và `terms confirm` | [#60](https://github.com/MajoKyo/novel-translate-cli/pull/60) `4ff3837f` |
+| P03-E | [T14](#p03-t14) | [CP07](#p03-cp07) · Đánh giá tái dùng bản dịch và lưu provenance | [#66](https://github.com/MajoKyo/novel-translate-cli/pull/66) `dddc0078` |
+| P03-E | [T15](#p03-t15) | [CP08](#p03-cp08) · Bộ kiểm thử nâng cấp M2, phục hồi và tích hợp M3 | [#67](https://github.com/MajoKyo/novel-translate-cli/pull/67) `3ef96a37` |
+| P03-E | **M3** | **Đã gộp 8/8 CP — chờ Owner nghiệm thu thủ công `P03-UT01`–`P03-UT04`** | [#67](https://github.com/MajoKyo/novel-translate-cli/pull/67) · [CI sau merge 4/4](https://github.com/MajoKyo/novel-translate-cli/actions/runs/51687863389) · [Bàn giao M3](../ROADMAP.md#m3-handoff) |
 
 <a id="162-báo-cáo-mỗi-task"></a>
 
@@ -1135,7 +1139,7 @@ Theo dõi đủ 8 checkpoint của lịch v2: [P03-CP01](#p03-cp01), [P03-CP02](
 | [Phase 07](PHASE-07.md) | Revision, các trục trạng thái và phạm vi đang hiệu lực để kiểm sẵn sàng xuất. |
 | [Phase 09](PHASE-09.md) | Regression fixtures, migration M2→M3, evidence và bảng đối chiếu hành vi trước khi gỡ Go. |
 
-Khi PLAN giao triển khai, bắt đầu ở [P03-T01](#p03-t01). Chốt D01/DB-04, kiểm V-01 và phần V-02 của T01. Tiếp tục T02 theo D02, kiểm tích hợp và V-00 rồi giao B review một lượt cho [CP01](#p03-cp01) gồm cả T01 và T02. Đề xuất ưu tiên thử Editor ở CP02 sau khi nhận CP01.
+Khi đã nhận đủ đầu vào M2 và mở triển khai Phase 03, bắt đầu ở [P03-T01](#p03-t01). Chốt D01/DB-04, kiểm V-01 và phần V-02 của T01. Tiếp tục T02 theo D02, kiểm tích hợp và V-00 rồi giao B review một lượt cho [CP01](#p03-cp01) gồm cả T01 và T02. Đề xuất ưu tiên thử Editor ở CP02 sau khi nhận CP01.
 
 <a id="p03-user-test"></a>
 
@@ -1177,7 +1181,7 @@ Lấy bản sao mới của workspace và file Markdown mẫu. Dùng lại file 
 
 ### 16.5. Bàn giao kết quả
 
-Vai trò điều phối (A hoặc O) ghi handoff, cập nhật PLAN (kèm kết quả cleanup checkpoint theo [Git](../../workflows/GIT.md#checkpoint-cleanup)) và liên kết tới receipt; B ghi verdict riêng. Chỉ mở việc tiếp theo khi đủ đầu vào theo §10, §11 và [quy tắc dependency chung](../../workflows/DEVELOPMENT.md#dispatch).
+Vai trò điều phối (A hoặc O) lập handoff cục bộ và B ghi verdict riêng trước khi commit; sau khi merge, bắt buộc ghi tổng kết hậu kiểm và cleanup checkpoint theo [Git](../../workflows/GIT.md#checkpoint-cleanup) lên bình luận PR (có thể ghi thêm vào `PLAN.md` cục bộ nếu có) và cập nhật [ROADMAP](../ROADMAP.md#current-progress) khi tới milestone hoặc đợt gom lớn. Chỉ mở việc tiếp theo khi đủ đầu vào theo §10, §11 và [quy tắc dependency chung](../../workflows/DEVELOPMENT.md#dispatch).
 
 <a id="166-rà-và-bỏ-go-dần"></a>
 
