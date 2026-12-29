@@ -1,14 +1,13 @@
 # ROADMAP — KẾ HOẠCH TRIỂN KHAI RUST
 
-**Cập nhật ngày 12/12/2026.** [Bảng mốc chính](#phase-status) ghi kết quả nghiệm thu. Thẻ phase, AC/TC và cổng xác định phạm vi kiểm tra.
-M0 và M1 đã được B duyệt trong phạm vi Windows. Owner đã chốt [M2](#m2-handoff). [Kế hoạch M3](phases/PHASE-03.md#p03-plan-review) đang chờ review.
+**Cập nhật ngày 29/12/2026.** [Bảng mốc chính](#phase-status) và [phạm vi hiện đã thực hiện](#current-progress) là nguồn sự thật dùng chung trong Git cho tiến độ đã gộp giữa Windows và Linux. Thẻ phase, AC/TC và cổng xác định phạm vi kiểm tra. M0 và M1 đã được B duyệt trong phạm vi Windows. Owner đã chốt [M2](#m2-handoff). [M3](#m3-handoff) đã gộp đủ 8/8 checkpoint vào `rewrite/rust` và đang chờ Owner nghiệm thu thủ công trước khi mở Phase 04.
 **Căn cứ:** [36 quyết định](../spec/DESIGN_DECISIONS_36.md), [thiết kế Bước 9](../design/IMPLEMENTATION_ROADMAP_STEP9.md) và [quy tắc repo](../../AGENTS.md).
 
-Lập kế hoạch từ yêu cầu và thiết kế đã duyệt. Đối chiếu implementation và test để xác minh mức đáp ứng. Tài liệu chia sẻ nằm trong Git. PLAN và evidence được giữ riêng.
+Lập kế hoạch từ yêu cầu và thiết kế đã duyệt. Đối chiếu implementation và test để xác minh mức đáp ứng. Tài liệu chia sẻ và tiến độ các mốc đã gộp nằm trong Git; `PLAN.md` và `docs/roadmap/evidence/` chỉ là vùng nội bộ tùy chọn tại máy cho lượt đang làm dở.
 
 ## 1. Cách dùng bộ kế hoạch
 
-- Bắt đầu ở [bản đồ](../README.md), dòng PLAN nội bộ và [AGENTS](../../AGENTS.md).
+- Bắt đầu ở [bản đồ](../README.md), [bảng tiến độ](#phase-status), [mốc đã thực hiện](#current-progress) và [AGENTS](../../AGENTS.md); chỉ đọc `PLAN.md` khi máy hiện tại có bản nháp lượt đang mở.
 - Mỗi phase có 16 mục: thông tin; mục tiêu/demo; phạm vi; điều kiện bắt đầu; nguồn/bất biến; ADR; thiết kế; dữ liệu/lỗi/recovery; TUI/CLI; gói việc; task; AC; ma trận test; review code; exit gate; bàn giao.
 - Phase 00–01 có 24 task. [Graph Phase 02–09](PARALLEL_TASKS.json) có 128 task và 73 CP, gồm cả CP gỡ Go riêng. Bảng dưới đếm các task chức năng theo phase.
 - Đọc thẻ task, dependency trực tiếp và quyết định còn mở. Kiểm điều kiện nhận đầu vào, phân cấp [Spec Kit](../workflows/SPEC_KIT.md) và chế độ điều phối A/B hoặc O/A/B theo [quy trình thực hiện](../workflows/DEVELOPMENT.md).
@@ -25,7 +24,7 @@ Lập kế hoạch từ yêu cầu và thiết kế đã duyệt. Đối chiếu
 | [00](phases/PHASE-00.md) | Quyết định kiến trúc | M0-01 cho nền tảng; M0-02 cho storage/import | Không có | Contract UI-01 | 10 |
 | [01](phases/PHASE-01.md) | Nền tảng Rust/CLI/TUI | Build/test/lint, boundaries và shell dùng được | M0-01 | UI-01 | 14 |
 | [02](phases/PHASE-02.md) | Workspace và EPUB | [**M2 đã chốt 12/12/2026**](#m2-handoff) · Import, lưu, mở lại đúng nguồn và mapping, TUI v0.4 | M1 + M0-02 | UI-02/03 + TUI v0.4 | 28 |
-| [03](phases/PHASE-03.md) | Revision và context | [**M3 chờ review kế hoạch**](phases/PHASE-03.md#p03-plan-review) · Lưu phiên bản, sửa tay, duyệt ngữ cảnh, tái dùng và phục hồi | M2 | UI-04; terms CLI | 15 |
+| [03](phases/PHASE-03.md) | Revision và context | [**M3 chờ Owner nghiệm thu thủ công**](#m3-handoff) · Đã gộp 8/8 CP (`P03-T01..T15`); chờ `UT01`/`UT02`/`UT04` để đóng phase | M2 | UI-04; terms CLI | 15 |
 | [04](phases/PHASE-04.md) | Dịch–Review giả lập | Nhiều lượt, source-only, chapter gate, checkpoint tối thiểu | M3 | UI-05 | 13 |
 | [05](phases/PHASE-05.md) | Model và Coordinator | Attempt/tiền/quyền chạy/recovery an toàn | M4 + ADR money/IPC | UI-06/07 | 16 |
 | [06](phases/PHASE-06.md) | Workflow đầy đủ | Selected/to-end, Research/Repair/approval/exception | M5 | UI-08/09/10 | 16 |
@@ -242,13 +241,15 @@ Nhờ Research đề xuất phân loại được nối ở P06 sau import; impo
 - Parser/DB/filesystem/IPC/terminal/EPUBCheck cần kiểm adapter thật tại boundary phù hợp; không thay mọi phép kiểm bằng mock.
 - Báo riêng automated, terminal/reader manual và live model evaluation. Cờ offline của Cargo không tự chặn network do test mở; harness/transport phải được cô lập.
 - Bộ Rust bắt buộc theo AGENTS.md chạy trước PR Rust; schema/layout/command/platform thay đổi có migration hoặc README tương ứng.
-- Bằng chứng ở `docs/roadmap/evidence/phase-XX/`, đã redaction. [Bàn giao tích hợp](../workflows/templates/HANDOFF.md) và [review B](../workflows/templates/REVIEW.md) là hai báo cáo riêng theo lượt, gắn baseline/candidate, phiên bản yêu cầu, lệnh/số ca/kết quả, phần chưa chạy và findings. Giữ báo cáo cũ khi có bản sửa.
-- B kiểm độc lập và ghi một verdict Đạt, Cần sửa hoặc Chưa đủ bằng chứng. Vai trò điều phối (A hoặc O) cập nhật PLAN theo đúng kết luận, candidate và kết quả cleanup.
+- [Bàn giao tích hợp](../workflows/templates/HANDOFF.md) và [review B](../workflows/templates/REVIEW.md) được ghi trực tiếp trên mô tả hoặc bình luận GitHub PR của đúng candidate (hoặc giữ tạm cục bộ trong `docs/roadmap/evidence/phase-XX/` khi chưa mở PR hay cần hướng dẫn test tay), gắn baseline/candidate, phiên bản yêu cầu, lệnh/số ca/kết quả, phần chưa chạy và findings. Giữ nguyên lịch sử review khi có bản sửa.
+- B kiểm độc lập và ghi một verdict Đạt, Cần sửa hoặc Chưa đủ bằng chứng. Sau khi merge và hậu kiểm, vai trò điều phối (A hoặc O) cập nhật tiến độ vào [mục §8](#current-progress) của `ROADMAP.md` (và `PLAN.md` cục bộ nếu đang sử dụng).
 - Cuối phase hoặc cổng M0 có [review tích hợp riêng](../workflows/templates/REVIEW.md) của B trên candidate cuối. Kiểm tra bắt buộc chưa đủ giữ chưa xác minh; kết luận trên bản cũ không tự áp dụng cho bản đã thay đổi.
+
+<a id="current-progress"></a>
 
 ## 8. Phạm vi hiện đã thực hiện
 
-Phase 00 và 01 đã được B duyệt trong phạm vi Windows. P09-T02 còn cần người kiểm nghĩa.
+Sau mỗi checkpoint hoặc milestone được gộp vào `rewrite/rust`, vai trò điều phối cập nhật bảng tiến độ tại [mục §2](#phase-status) và mục này để mọi bản checkout Windows và Linux đồng bộ trạng thái trực tiếp qua Git. Phase 00 và 01 đã được B duyệt trong phạm vi Windows; `P09-T02` còn cần người đọc nguyên tác Nhật và biên tập Việt kiểm nghĩa trên corpus.
 
 <a id="m2-handoff"></a>
 
@@ -263,7 +264,27 @@ Owner đã nghiệm thu [28 task và 15 checkpoint chức năng](phases/PHASE-02
 | Bản chốt M2 | [#43](https://github.com/MajoKyo/novel-translate-cli/pull/43) `e40d5127` | Chọn chương mở đúng nội dung, chỉnh kích thước terminal và toàn màn hình, sửa nền sau khi hiển thị ảnh. 779 test Windows đạt, [CI sau merge 4/4](https://github.com/MajoKyo/novel-translate-cli/actions/runs/48970198235). |
 | Đầu vào sau M2 | [#44](https://github.com/MajoKyo/novel-translate-cli/pull/44) `7e6e267e` và [#24](https://github.com/MajoKyo/novel-translate-cli/pull/24) `19276d63` | Cập nhật thư viện, 780 test Windows đạt trên Rust 1.99.1 và 1.88.0, [CI sau merge 4/4](https://github.com/MajoKyo/novel-translate-cli/actions/runs/48971934882). Spec Kit giữ nguyên mã ứng dụng, [CI sau merge 4/4](https://github.com/MajoKyo/novel-translate-cli/actions/runs/48972976250). |
 
-Owner miễn review B cho lượt chốt #43. Phạm vi miễn kết thúc ở lượt này. Kết quả V-10 và UT01–18 chỉ tính theo bằng chứng của từng bản. Xem [kế hoạch Phase 03 và các điểm cần review](phases/PHASE-03.md#p03-plan-review).
+Owner miễn review B cho lượt chốt #43. Phạm vi miễn kết thúc ở lượt này. Kết quả V-10 và UT01–18 chỉ tính theo bằng chứng của từng bản.
+
+<a id="m3-handoff"></a>
+
+### M3 đã gộp 8/8 checkpoint — chờ Owner nghiệm thu thủ công
+
+Toàn bộ [15 task và 8 checkpoint](phases/PHASE-03.md#p03-checkpoints) của Phase 03 (`P03-CP01..CP08`) đã được review B Đạt và gộp vào `rewrite/rust` tới `3ef96a37`.
+
+| Mốc | Bản đã gộp | Kết quả |
+|---|---|---|
+| [CP01](phases/PHASE-03.md#p03-cp01) (`T01`–`T02`) | [#45](https://github.com/MajoKyo/novel-translate-cli/pull/45) `b905b6a1` | Lưu lịch sử revision bất biến, ba trục trạng thái và Markdown outbox. |
+| [CP02](phases/PHASE-03.md#p03-cp02) (`T03`, `T11`–`T12`) | [#46](https://github.com/MajoKyo/novel-translate-cli/pull/46) `2d74d128` · [#48](https://github.com/MajoKyo/novel-translate-cli/pull/48) `9589d14e` | Đồng bộ Markdown ba chiều, Editor Nhật–Việt (UI-04) và bố cục responsive theo cửa sổ terminal. |
+| [CP03](phases/PHASE-03.md#p03-cp03) (`T04`–`T05`) | [#56](https://github.com/MajoKyo/novel-translate-cli/pull/56) `12e35f47` | Đồ thị phụ thuộc/invalidation và nạp lưu trữ Skill hai tầng. |
+| [CP04](phases/PHASE-03.md#p03-cp04) (`T06`–`T07`) | [#57](https://github.com/MajoKyo/novel-translate-cli/pull/57) `a3f7301a` | Xưng hô có hướng theo mốc thời gian và bộ giải ngữ cảnh (context resolver). |
+| [CP05](phases/PHASE-03.md#p03-cp05) (`T08`–`T10`) | [#59](https://github.com/MajoKyo/novel-translate-cli/pull/59) `a87f3ed8` | Gom nhóm candidate, approval batch và đồng bộ Skill ra tệp ngoài. |
+| [CP06](phases/PHASE-03.md#p03-cp06) (`T13`) | [#60](https://github.com/MajoKyo/novel-translate-cli/pull/60) `4ff3837f` | Hai lệnh CLI `terms list` và `terms confirm`. |
+| [CP07](phases/PHASE-03.md#p03-cp07) (`T14`) | [#66](https://github.com/MajoKyo/novel-translate-cli/pull/66) `dddc0078` | Đánh giá tái dùng bản dịch theo nguồn/mapping và lưu provenance. |
+| [CP08](phases/PHASE-03.md#p03-cp08) (`T15`) | [#67](https://github.com/MajoKyo/novel-translate-cli/pull/67) `3ef96a37` | Bộ kiểm thử nâng cấp workspace M2, phục hồi và tích hợp toàn M3; hậu kiểm [Rust CI 4/4](https://github.com/MajoKyo/novel-translate-cli/actions/runs/51687863389). |
+| Quy trình và thư viện phụ trợ | [#47](https://github.com/MajoKyo/novel-translate-cli/pull/47) `34e04eb5` · [#49](https://github.com/MajoKyo/novel-translate-cli/pull/49) `a9bb8c68` · [#58](https://github.com/MajoKyo/novel-translate-cli/pull/58) `707580b2` · [#50](https://github.com/MajoKyo/novel-translate-cli/pull/50)–[#54](https://github.com/MajoKyo/novel-translate-cli/pull/54) · [#65](https://github.com/MajoKyo/novel-translate-cli/pull/65) `d1887c4d` | Chuẩn hóa workflow, Spec Kit, CI kiểm tra chất lượng, quy tắc tiêu đề commit merge và cập nhật dependency. |
+
+**Còn chờ Owner chốt đóng M3:** kiểm tra trực quan `P03-UT01`, `P03-UT02` và `P03-UT04` theo [phạm vi tự kiểm M3](phases/PHASE-03.md#p03-user-test), và xác nhận có cần cập nhật `README.md` hay không. Mốc triển khai kế tiếp sau khi đóng M3 là [Phase 04](phases/PHASE-04.md).
 
 <a id="go-retirement-plan"></a>
 

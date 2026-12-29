@@ -1,10 +1,10 @@
 # Thực hiện, điều phối và review tại root
 
-Quy trình hỗ trợ đồng thời mô hình **A/B** mặc định (Model A triển khai và điều phối; Model B review độc lập) và mô hình **O/A/B** (Orchestrator O lập kế hoạch, chia việc, quản lý `PLAN.md`, Git, candidate, chọn B và cleanup; các Model A được phân công triển khai, viết test và tự kiểm trong lượt viết được cấp; Model B review độc lập). Yêu cầu rõ ràng của Owner về phạm vi (ví dụ chỉ kiểm tra hoặc phân tích) có hiệu lực xuyên suốt và không phát sinh branch, phiếu, commit hay PR.
+Quy trình hỗ trợ đồng thời mô hình **A/B** mặc định (Model A triển khai và điều phối; Model B review độc lập) và mô hình **O/A/B** (Orchestrator O lập kế hoạch, chia việc, quản lý tiến độ trong `ROADMAP.md`, Git, candidate, chọn B và cleanup; các Model A được phân công triển khai, viết test và tự kiểm trong lượt viết được cấp; Model B review độc lập). Yêu cầu rõ ràng của Owner về phạm vi (ví dụ chỉ kiểm tra hoặc phân tích) có hiệu lực xuyên suốt và không phát sinh branch, phiếu, commit hay PR.
 
 ## Mô hình hoạt động và ma trận quyền hạn
 
-Trong mô hình **A/B**, Model A giữ toàn bộ quyền triển khai và điều phối trong phạm vi được giao (lựa chọn task đủ dependency, nghiên cứu song song bằng agent đọc, sửa implementation đã merge khi cần, bổ sung regression test, xử lý lỗi build/test/CI/conflict, tự chọn B khi Owner chưa chỉ định, quản lý Git/PLAN/cleanup). Trong mô hình **O/A/B**, O có thể giao các phần việc phù hợp cho nhiều A (kể cả model thấp hơn cho tác vụ tương ứng) và trực tiếp rà soát đầu ra của từng A trước khi chuyển sang review B; **hoạt động tự kiểm của chính phiên Orchestrator không được tính là review B**.
+Trong mô hình **A/B**, Model A giữ toàn bộ quyền triển khai và điều phối trong phạm vi được giao (lựa chọn task đủ dependency, nghiên cứu song song bằng agent đọc, sửa implementation đã merge khi cần, bổ sung regression test, xử lý lỗi build/test/CI/conflict, tự chọn B khi Owner chưa chỉ định, quản lý Git/tiến độ/cleanup). Trong mô hình **O/A/B**, O có thể giao các phần việc phù hợp cho nhiều A (kể cả model thấp hơn cho tác vụ tương ứng) và trực tiếp rà soát đầu ra của từng A trước khi chuyển sang review B; **hoạt động tự kiểm của chính phiên Orchestrator không được tính là review B**.
 
 | Quyền hạn | O | A khi có O | A thông thường | B |
 |---|:---:|:---:|:---:|:---:|
@@ -13,7 +13,7 @@ Trong mô hình **A/B**, Model A giữ toàn bộ quyền triển khai và đi�
 | Lập kế hoạch tổng thể | ✓ | | ✓ | |
 | Phân công agent | ✓ | | ✓ | |
 | Quản lý dependency | ✓ | | ✓ | |
-| Cập nhật `PLAN.md` | ✓ | | ✓ | |
+| Cập nhật tiến độ (`ROADMAP.md` và `PLAN.md` nếu có) | ✓ | | ✓ | |
 | Triển khai source code | | ✓ | ✓ | |
 | Viết và sửa test | | ✓ | ✓ | |
 | Chạy kiểm thử | ✓ | ✓ | ✓ | ✓ |
@@ -69,9 +69,9 @@ Bắt buộc review độc lập B khi thay đổi ảnh hưởng đến kiến 
 | Checkpoint private | Manifest, verdict B và xác nhận bàn giao |
 | Milestone | Đủ điều kiện nghiệm thu tương ứng |
 
-1. Đọc dòng hiện hành trong `PLAN.md`, [graph](../roadmap/PARALLEL_TASKS.json), thẻ task và dependency trực tiếp; ghim phiên bản đặc tả, ADR, AC/TC và quyết định hiệu lực. Dùng [Spec Kit](SPEC_KIT.md) theo đúng cấp độ.
+1. Đọc [bảng tiến độ](../roadmap/ROADMAP.md#phase-status), [mốc đã thực hiện](../roadmap/ROADMAP.md#current-progress), [graph](../roadmap/PARALLEL_TASKS.json), thẻ task và dependency trực tiếp (cùng `PLAN.md` cục bộ nếu máy hiện tại có bản nháp lượt đang chạy); ghim phiên bản đặc tả, ADR, AC/TC và quyết định hiệu lực. Dùng [Spec Kit](SPEC_KIT.md) theo đúng cấp độ.
 2. Giữ thành viên checkpoint, cạnh dependency và cổng đã duyệt. Mỗi nhóm task trong cùng checkpoint dùng chung đầu ra theo thứ tự dependency và kiểm tích hợp chung trước khi giao B; không chặn nhầm giữa các task cùng checkpoint để chờ commit hay verdict riêng.
-3. Đối chiếu HEAD, index, thay đổi trên đĩa, input local và receipt khi khôi phục hoặc tiếp nhận phiên. Các trường `status` và `parallelExamples` trong graph chỉ là ảnh chụp khi lập kế hoạch.
+3. Đối chiếu HEAD, index, thay đổi trên đĩa, input local và PR đang mở khi khôi phục hoặc tiếp nhận phiên. Các trường `status` và `parallelExamples` trong graph chỉ là ảnh chụp khi lập kế hoạch.
 
 <a id="ownership"></a>
 
@@ -92,13 +92,13 @@ A (hoặc O phân công A) được sửa implementation đã merge trong phạm
 
 <a id="review"></a>
 
-## Quản lý PLAN, candidate và review độc lập
+## Quản lý tiến độ, candidate và review độc lập
 
-`PLAN.md` chỉ cần giữ trạng thái hiện hành: mục tiêu và phạm vi, chế độ A/B hoặc O/A/B, người giữ lượt, task và checkpoint hiện tại, branch và candidate, trạng thái review/blocker/dependency, liên kết bằng chứng, kết quả cleanup và bước tiếp theo. Không cập nhật `PLAN.md` sau từng chỉnh sửa nhỏ; chỉ cập nhật khi thay đổi trạng thái công việc có ý nghĩa. Lịch sử chi tiết lưu ở `PLAN.history.md` hoặc kho `docs/roadmap/evidence/`.
+[ROADMAP.md](../roadmap/ROADMAP.md#current-progress) (mục §2 và §8, theo dõi trong Git) là nguồn sự thật về tiến độ đã gộp và bước tiếp theo để mọi máy Windows và Linux đồng bộ trực tiếp qua `git pull`. File `PLAN.md` cục bộ chỉ là tùy chọn cho ghi chú nháp của lượt đang mở và không bắt buộc hiện diện trên bản clone mới; không cập nhật `PLAN.md` sau từng chỉnh sửa nhỏ.
 
 - **Xác định candidate:** Dùng baseline commit, Git tree (`git write-tree`) và staged diff để xác định candidate; chỉ bổ sung SHA-256 cho đầu vào ngoài Git có ảnh hưởng thực tế; không sao chép toàn bộ repository hay toàn bộ tài liệu sang thư mục snapshot. Cập nhật tiến độ đơn thuần nằm ngoài candidate.
-- **Handoff:** Công việc thông thường miễn B chỉ cần một bản tổng kết (phạm vi, thay đổi, kiểm thử, kết quả, giới hạn). Checkpoint roadmap hoặc thay đổi rủi ro cao dùng một [handoff tích hợp](templates/HANDOFF.md) chung cho cả lượt (kể cả khi nhiều A tham gia cùng checkpoint).
-- **Review và finding:** B đối chiếu candidate lúc đầu và trước verdict, tự chạy kiểm tra cần thiết trên môi trường phù hợp và ghi một [report độc lập](templates/REVIEW.md) với verdict `Đạt`, `Cần sửa` hoặc `Chưa đủ bằng chứng`. Finding `P0–P2` chặn nghiệm thu phần liên quan; `P3` là khuyến nghị tùy chọn. Chỉ B đóng hoặc mở lại finding độc lập. Khi sửa finding, chạy lại phần kiểm bị ảnh hưởng và đường tích hợp liên quan; tái sử dụng kết quả còn hiệu lực khi candidate, đầu vào và phạm vi không đổi; không lặp nhiều lượt review trùng nhau giữa từng task, checkpoint và PR khi cùng một báo cáo hợp lệ đã bao phủ đúng phạm vi.
+- **Handoff:** Công việc thông thường miễn B chỉ cần một bản tổng kết gọn trên mô tả PR (phạm vi, thay đổi, kiểm thử, kết quả, giới hạn). Checkpoint roadmap hoặc thay đổi rủi ro cao ghi một [handoff tích hợp](templates/HANDOFF.md) chung cho cả lượt trực tiếp trên mô tả hoặc bình luận GitHub PR (chỉ lưu tạm trong `docs/roadmap/evidence/` khi chưa mở PR hoặc cần đính kèm hướng dẫn test tay cục bộ).
+- **Review và finding:** B đối chiếu candidate lúc đầu và trước verdict, tự chạy kiểm tra cần thiết trên môi trường phù hợp và ghi một [report độc lập](templates/REVIEW.md) trên bình luận hoặc review GitHub PR (hoặc tạm trong `docs/roadmap/evidence/` khi chưa mở PR) với verdict `Đạt`, `Cần sửa` hoặc `Chưa đủ bằng chứng`. Finding `P0–P2` chặn nghiệm thu phần liên quan; `P3` là khuyến nghị tùy chọn. Chỉ B đóng hoặc mở lại finding độc lập. Khi sửa finding, chạy lại phần kiểm bị ảnh hưởng và đường tích hợp liên quan; tái sử dụng kết quả còn hiệu lực khi candidate, đầu vào và phạm vi không đổi; không lặp nhiều lượt review trùng nhau giữa từng task, checkpoint và PR khi cùng một báo cáo hợp lệ đã bao phủ đúng phạm vi.
 
 <a id="điều-kiện-hoàn-thành"></a>
 

@@ -4,9 +4,9 @@
 
 > [Task và checkpoint](#p03-schedule) dùng [quy trình triển khai và review](../../workflows/DEVELOPMENT.md). Ghim đầu vào theo revision.
 
-> Áp dụng [quy trình Git](../../workflows/GIT.md). Consumer ngoài phase nhận CP code sau merge và hậu kiểm, hoặc manifest và B review của CP private. Đối chiếu [bảng mốc chính](../ROADMAP.md#phase-status) và PLAN nội bộ khi nhận việc.
+> Áp dụng [quy trình Git](../../workflows/GIT.md). Consumer ngoài phase nhận CP code sau merge và hậu kiểm, hoặc manifest và B review của CP private. Đối chiếu [bảng mốc chính](../ROADMAP.md#phase-status) và [phạm vi đã thực hiện](../ROADMAP.md#current-progress) (cùng `PLAN.md` cục bộ nếu có) khi nhận việc.
 
-> **Chờ review kế hoạch.** M2 đã chốt. M3 chưa triển khai. Các ca kiểm trong tài liệu này là yêu cầu dự kiến. Đặc tả và ADR đã duyệt là căn cứ cho hành vi Rust.
+> **Đã gộp 8/8 checkpoint (`P03-CP01..CP08`) — chờ Owner nghiệm thu thủ công M3.** Xem [bảng bàn giao M3](../ROADMAP.md#m3-handoff). Đặc tả và ADR đã duyệt là căn cứ cho hành vi Rust.
 >
 > Giữ yêu cầu Q08 đã bổ sung ở P00-T01-r02 sau finding F03. T12/AC12/TC12 phải kiểm gắn lại đơn vị nguồn khi marker thiếu hoặc trùng, gồm nhiều đích ứng viên, giữ byte sửa tay và tạo revision chờ Review khi xác nhận.
 
@@ -16,7 +16,7 @@
 |---|---|
 | ID / milestone | P03 / M3 |
 | Tên | Revision, trạng thái và ngữ cảnh đã duyệt |
-| Trạng thái | Chờ review kế hoạch sau M2. Chưa triển khai hoặc chạy test M3. |
+| Trạng thái | Đã gộp đủ 8/8 checkpoint (`P03-T01..T15`) tới `3ef96a37`; chờ Owner xác nhận thủ công `P03-UT01`, `UT02`, `UT04` để chốt đóng M3. |
 | Đầu vào | Workspace Rust, snapshot/mapping, BlockID/SourceRange, kho file, migration và writer/CAS từ M2 |
 | Giao diện | UI-04 Editor Nhật–Việt và CLI `terms list/confirm`. UI duyệt nhóm hoàn thiện ở Phase 06. |
 | Phân rã | 5 gói, 15 task, 8 checkpoint |
