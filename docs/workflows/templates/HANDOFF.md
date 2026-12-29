@@ -1,6 +1,6 @@
 # Bàn giao tích hợp của A / O
 
-Ghi một bản cho toàn checkpoint hoặc PR cần review theo revision trong evidence nội bộ; nếu nhiều A cùng tham gia một checkpoint, vẫn gộp vào một handoff tích hợp duy nhất. Công việc thông thường miễn B chỉ cần bản tổng kết gọn gồm phạm vi, thay đổi, kiểm thử, kết quả và giới hạn.
+Ghi một bản cho toàn checkpoint hoặc PR cần review cục bộ (trong phiên hoặc lưu tạm trong `docs/roadmap/evidence/`) trước khi commit; nếu nhiều A cùng tham gia một checkpoint, vẫn gộp vào một handoff tích hợp duy nhất. Khi mở GitHub PR công khai, bắt buộc ghi mã CP/task được phủ và dòng tối giản `B review: Đạt` trên mô tả PR (không đẩy nguyên văn log review nội bộ, tên model hay chi tiết finding lên PR). Công việc thông thường miễn B dùng ngay bản tổng kết gọn trên mô tả PR.
 
 - **Thông tin chung:** ID checkpoint/PR hoặc milestone, revision, các task được thực hiện, chế độ điều phối (`A/B` hoặc `O/A/B`), danh sách các model A đã tham gia triển khai, vai trò bàn giao và mức Spec Kit áp dụng.
 - **Yêu cầu và căn cứ:** Mục tiêu, dependency đã nhận, AC/TC tương ứng, spec, ADR, quyền được cấp và quyết định còn mở.

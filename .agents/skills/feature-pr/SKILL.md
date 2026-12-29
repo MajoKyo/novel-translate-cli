@@ -19,11 +19,11 @@ Repository rules in [AGENTS.md](../../../AGENTS.md), [DEVELOPMENT.md](../../../d
 
 ### Step 1 — Inspect Checkout, Branch, Base, and Working State
 
-Check `git status`, `git branch`, current `HEAD`, and `PLAN.md`. Preserve the user's working, staged, untracked, and ignored changes. Verify base `rewrite/rust` and ensure any new branch follows purpose prefixes (`feat/`, `fix/`, `refactor/`, `docs/`, `test/`, `ci/`), while preserving existing `feature/` branches until their tasks complete.
+Check `git status`, `git branch`, current `HEAD`, [ROADMAP.md](../../../docs/roadmap/ROADMAP.md#current-progress), and merged PRs/commits on `rewrite/rust` (plus local `PLAN.md` only when present for an active turn). Preserve the user's working, staged, untracked, and ignored changes. Verify base `rewrite/rust` and ensure any new branch follows purpose prefixes (`feat/`, `fix/`, `refactor/`, `docs/`, `test/`, `ci/`), while preserving existing `feature/` branches until their tasks complete.
 
 ### Step 2 — Identify Role and Root Turn
 
-Confirm whether the session operates under **A/B** (`A` implements and coordinates; `B` reviews) or **O/A/B** (`O` coordinates, manages `PLAN.md`/Git/candidate/B-selection/cleanup; assigned `A` implements in granted write turns; `B` reviews). Maintain single-writer root ownership and stop background writers/watchers before yielding turns.
+Confirm whether the session operates under **A/B** (`A` implements and coordinates; `B` reviews) or **O/A/B** (`O` coordinates, manages roadmap progress/Git/candidate/B-selection/cleanup; assigned `A` implements in granted write turns; `B` reviews). Maintain single-writer root ownership and stop background writers/watchers before yielding turns.
 
 ### Step 3 — Classify Task Tier and Risk Level
 
@@ -62,22 +62,23 @@ Verify documentation edits with [documentation-editorial](../documentation-edito
 
 ### Step 8 — Freeze Candidate and Hand Off to Independent Model B (When Required)
 
-For roadmap checkpoints and high-risk changes, freeze one integrated candidate (baseline commit, `git write-tree`, staged diff, selective non-Git hashes), complete one integrated [HANDOFF.md](../../../docs/workflows/templates/HANDOFF.md), select a valid Model B (Owner choice first, else A/O choice; fresh session and different model from every implementing A; O self-checks never count as B review), and yield root exclusively to B. Resolve any `P0–P2` findings and let only B close findings independently.
+For roadmap checkpoints and high-risk changes, freeze one integrated candidate (baseline commit, `git write-tree`, staged diff, selective non-Git hashes), complete one integrated local [HANDOFF.md](../../../docs/workflows/templates/HANDOFF.md) (in session or private `docs/roadmap/evidence/`) before committing, select a valid Model B (Owner choice first, else A/O choice; fresh session and different model from every implementing A; O self-checks never count as B review), and yield root exclusively to B. Resolve any `P0–P2` findings and let only B close findings independently.
 
 ### Step 9 — Publish According to Git Authority
 
 Follow [GIT.md](../../../docs/workflows/GIT.md#git-checkpoint):
 
 - Commit coherent checkpoints using English Conventional Commits (`type(scope): summary` + body bullets), never per-edit commits.
+- On the public PR description, record the covered checkpoint/task IDs and minimal `B review: Đạt` line (while keeping branch names and commit/PR/merge titles free of internal roadmap IDs) rather than raw internal review logs.
 - Routine `B`-exempt tasks may auto-publish up to a **draft PR** (never auto-merged).
 - `B`-`Đạt` checkpoints and authorized PRs may be transitioned to ready and merged into `rewrite/rust` only after required Windows/Linux CI passes on the exact head, with semantic conflict checks and branch protection intact (never force-push or bypass protection).
 - Before creating a PR merge commit, [check its subject](../../../docs/workflows/GIT.md#merge-commit-title) against `type(scope): summary`. Reuse the PR title if it meets the rule. Otherwise, write a subject that describes the change. Reject the default `Merge pull request #...`. For direct CLI merges, pass `--subject` and `--match-head-commit` explicitly.
 
 ### Step 10 — Verify Post-Merge and Run Mandatory Checkpoint Cleanup
 
-Confirm merge SHA, ancestry, and post-merge CI before admitting downstream consumers. For a merge commit, compare `git show -s --format=%s <merge-sha>` with the chosen subject and report any mismatch without rewriting published history.
+Confirm merge SHA, ancestry, and post-merge CI before admitting downstream consumers. For a merge commit, compare `git show -s --format=%s <merge-sha>` with the chosen subject and report any mismatch without rewriting published history. Record a concise post-merge verification line on the PR comment; update [ROADMAP.md](../../../docs/roadmap/ROADMAP.md#current-progress) at milestone or batch boundaries rather than opening an extra docs PR after each individual checkpoint.
 
-Stop active build/test/watcher processes, run read-only `python3 -m scripts.quality storage --checkpoint <ID>` (`py -3` on Windows) to inventory checkpoint outputs, verify path ownership and safety (symlinks, junctions, mounts, nested checkouts, locks), remove only eligible build/temp outputs while preserving retained artifacts and unique evidence, re-run inventory to verify, and record one cleanup summary line in `PLAN.md` or receipt.
+Stop active build/test/watcher processes, run read-only `python3 -m scripts.quality storage --checkpoint <ID>` (`py -3` on Windows) to inventory checkpoint outputs, verify path ownership and safety (symlinks, junctions, mounts, nested checkouts, locks), remove only eligible build/temp outputs while preserving retained artifacts and unique evidence, re-run inventory to verify, and post one mandatory cleanup summary line on the PR comment (optionally copying it to local `PLAN.md` if used).
 
 ## Attribution and License
 

@@ -2,7 +2,7 @@
 
 > [Task và checkpoint](#p09-schedule) dùng [quy trình triển khai và review](../../workflows/DEVELOPMENT.md). Ghim đầu vào theo revision.
 
-> Áp dụng [quy trình Git](../../workflows/GIT.md). Consumer ngoài phase nhận CP code sau merge và hậu kiểm, hoặc manifest và B review của CP private. Trạng thái trong kế hoạch phản ánh thời điểm lập. Xem PLAN nội bộ khi nhận việc.
+> Áp dụng [quy trình Git](../../workflows/GIT.md). Consumer ngoài phase nhận CP code sau merge và hậu kiểm, hoặc manifest và B review của CP private. Trạng thái trong kế hoạch phản ánh thời điểm lập. Đối chiếu [bảng mốc chính](../ROADMAP.md#phase-status), [phạm vi đã thực hiện](../ROADMAP.md#current-progress) và lịch sử PR/commit trên `rewrite/rust` (cùng `PLAN.md` cục bộ nếu có) khi nhận việc.
 
 > **Bản thiết kế 0.4 · 09/11/2026.** Lập từ đặc tả và thiết kế theo yêu cầu của người dùng; code hiện tại không là chuẩn thiết kế, đầu vào tái sử dụng hoặc bằng chứng hoàn thành. Lịch thực thi v2 ngày 12/11/2026; thay lịch v0.1 chưa triển khai.
 >
@@ -14,7 +14,7 @@
 |---|---|
 | ID / milestone | P09 / M9 |
 | Tên | Kiểm thử hệ thống, nghiệm thu và chuẩn bị phát hành |
-| Trạng thái | T01/CP01 đã được B duyệt. T02 r04 chờ xác minh của người đọc Nhật và biên tập Việt tại E01. Xem receipt trong PLAN. |
+| Trạng thái | T01/CP01 đã được B duyệt. T02 r04 chờ xác minh của người đọc Nhật và biên tập Việt tại E01 (bằng chứng lịch sử trong hồ sơ nội bộ). |
 | Đầu vào chính | M1–M8 và hồ sơ quyết định/fixture/evidence; release scope xác định |
 | Gói giao diện | Nghiệm thu UI-01–15 trong gói phát hành |
 | Phân rã | 4 gói việc, 12 task |
@@ -46,9 +46,9 @@ P09-T01/T02 chuẩn bị sớm sau M1. Corpus T02 chỉ Đạt khi có người 
 
 Cổng mở task là danh sách **Đầu vào bắt buộc** ở §11 và [bảng phụ thuộc chung](../PARALLEL_TASKS.json). Các nhắc tới M2–M8 trong giải thích kỹ thuật chỉ nguồn gốc chức năng; không tự thêm điều kiện chờ toàn phase ngoài danh sách này. Điều kiện đóng phase tại §15 và task tích hợp cuối vẫn giữ đầy đủ.
 
-Trước khi triển khai, A xác minh PLAN, phiên bản spec/ADR, hợp đồng, receipt và review B của dependency. Ghi rõ quyết định §6 còn mở; chốt và review trước consumer. Hợp đồng, fixture và dữ liệu giả chỉ chứng minh phạm vi đã kiểm; ghép với producer thật và chạy lại ca liên quan trước nghiệm thu.
+Trước khi triển khai, A xác minh [tiến độ hiện hành](../ROADMAP.md#current-progress), lịch sử PR/commit đã gộp (cùng `PLAN.md` cục bộ nếu có), phiên bản spec/ADR, hợp đồng và kết quả B của dependency. Ghi rõ quyết định §6 còn mở; chốt và review trước consumer. Hợp đồng, fixture và dữ liệu giả chỉ chứng minh phạm vi đã kiểm; ghép với producer thật và chạy lại ca liên quan trước nghiệm thu.
 
-Windows x64 theo M1 là target bắt buộc hiện hành. Linux/WSL có lượt nền tảng riêng theo PLAN; chưa có bằng chứng thì ghi chưa xác minh, không tự suy Windows Đạt thành Linux Đạt. Không gọi model trả phí trong CI.
+Windows x64 theo M1 là target bắt buộc hiện hành. Linux/WSL có lượt nền tảng riêng theo kế hoạch hiện hành; chưa có bằng chứng thì ghi chưa xác minh, không tự suy Windows Đạt thành Linux Đạt. Không gọi model trả phí trong CI.
 
 ## 5. Đặc tả và quy tắc phải giữ
 
@@ -154,7 +154,7 @@ P09-T01/T02 chuẩn bị sớm sau M1. Corpus T02 chỉ Đạt khi có người 
 
 ### 10.2. Checkpoint công bố sớm
 
-Danh sách sau giữ ID của task và AC. Chọn CP theo dependency và bằng chứng trong PLAN. Chạy các ca bên dưới trên bản ghép, sau đó giao B [review một lượt cho cả CP](../../workflows/DEVELOPMENT.md#review).
+Danh sách sau giữ ID của task và AC. Chọn CP theo dependency và bằng chứng trong [ROADMAP](../ROADMAP.md#current-progress) cùng lịch sử PR/commit đã gộp (và `PLAN.md` cục bộ nếu có). Chạy các ca bên dưới trên bản ghép, sau đó giao B [review một lượt cho cả CP](../../workflows/DEVELOPMENT.md#review).
 
 Công bố ngay từng CP đủ điều kiện theo [Git](../../workflows/GIT.md). Áp dụng [Spec Kit](../../workflows/SPEC_KIT.md) theo cấp độ nhiệm vụ và [cleanup bắt buộc](../../workflows/GIT.md#checkpoint-cleanup) sau mỗi checkpoint. Khi cần đổi ranh giới CP, ghi lại mapping, bảo toàn AC và dependency, cập nhật graph và review trước khi áp dụng.
 
@@ -170,7 +170,7 @@ Công bố ngay từng CP đủ điều kiện theo [Git](../../workflows/GIT.md
 | <a id="p09-cp08"></a>P09-CP08 — README và parity matrix | [P09-T11](#p09-t11) | [P09-CP03](#p09-cp03), [P09-CP04](#p09-cp04), [P09-CP05](#p09-cp05), [P09-CP06](#p09-cp06) | P09-T11: V-01, V-08 trong phạm vi AC/TC của task. Kiểm giao tiếp producer/consumer, stale/reopen khi có lưu dữ liệu.  V-00 cho code, B review đúng candidate. | A hoặc O tích hợp, B review. |
 | <a id="p09-cp09"></a>P09-CP09 — Kết luận M9 | [P09-T12](#p09-t12) | M8 Đạt, [P09-CP01](#p09-cp01), [P09-CP02](#p09-cp02), [P09-CP03](#p09-cp03), [P09-CP04](#p09-cp04), [P09-CP05](#p09-cp05), [P09-CP06](#p09-cp06), [P09-CP07](#p09-cp07), [P09-CP08](#p09-cp08) | P09-T12: V-01, V-00 trong phạm vi AC/TC của task. Kiểm giao tiếp producer/consumer, stale/reopen khi có lưu dữ liệu.  Toàn §12–16, bài tự test và M9; V-00 cho code, B review đúng candidate. | A hoặc O tích hợp, B review. |
 
-Cột kiểm chứng liệt kê V theo từng task: chạy toàn bộ AC/TC bắt buộc của task đó và ca giao tiếp/hồi quy đã có trong candidate. Với V là một suite dùng chung, ghi tên/số ca thực chạy thuộc scope trong handoff; không yêu cầu ca của task tương lai để đóng CP sớm và không ghi các ca chưa có là Đạt. Các manual scope được tách rõ ở hàng liên quan; CP cuối chạy trọn phase. V-00 là bốn kiểm tra Rust trong AGENTS, áp dụng đúng nội dung checkpoint. Ca chưa có consumer phải ghi chưa áp dụng và kiểm lại tại checkpoint nhận consumer; không dùng điều này để bỏ AC bắt buộc của task đang đóng. Vai trò điều phối (A hoặc O) tích hợp tại root và ghi kết quả vào PLAN. Kết quả B của task không tự thay review bản ghép checkpoint hoặc cổng cuối phase.
+Cột kiểm chứng liệt kê V theo từng task: chạy toàn bộ AC/TC bắt buộc của task đó và ca giao tiếp/hồi quy đã có trong candidate. Với V là một suite dùng chung, ghi tên/số ca thực chạy thuộc scope trong handoff; không yêu cầu ca của task tương lai để đóng CP sớm và không ghi các ca chưa có là Đạt. Các manual scope được tách rõ ở hàng liên quan; CP cuối chạy trọn phase. V-00 là bốn kiểm tra Rust trong AGENTS, áp dụng đúng nội dung checkpoint. Ca chưa có consumer phải ghi chưa áp dụng và kiểm lại tại checkpoint nhận consumer; không dùng điều này để bỏ AC bắt buộc của task đang đóng. Vai trò điều phối (A hoặc O) tích hợp tại root và ghi mã CP/task cùng dòng tối giản `B review: Đạt` trên mô tả PR (cùng `PLAN.md` cục bộ nếu có). Kết quả B của task không tự thay review bản ghép checkpoint hoặc cổng cuối phase.
 
 ## 11. Thẻ task cho AI
 
@@ -680,7 +680,7 @@ Các ca chi tiết dùng nhóm V của TC gốc. Ghi target, OS/filesystem/termi
 
 ## 14. Rà soát chất lượng code
 
-Áp dụng [quy trình điều phối và review](../../workflows/DEVELOPMENT.md) (mô hình A/B hoặc O/A/B): A thực hiện task, kiểm thử và tự kiểm rồi vai trò điều phối (A hoặc O) bàn giao **Chờ review**; B đối chiếu yêu cầu, kiểm bản bàn giao và tự chạy kiểm chứng phù hợp trong phiên riêng. B ghi báo cáo độc lập, không sửa source/test chính thức hoặc trạng thái PLAN. A hoặc O xử lý findings; B kiểm tra lại trên candidate mới. Quy tắc này áp dụng cả task tài liệu/ADR/thử nghiệm của phase.
+Áp dụng [quy trình điều phối và review](../../workflows/DEVELOPMENT.md) (mô hình A/B hoặc O/A/B): A thực hiện task, kiểm thử và tự kiểm rồi vai trò điều phối (A hoặc O) bàn giao **Chờ review**; B đối chiếu yêu cầu, kiểm bản bàn giao và tự chạy kiểm chứng phù hợp trong phiên riêng. B ghi báo cáo độc lập, không sửa source/test chính thức hoặc bảng tiến độ chung. A hoặc O xử lý findings; B kiểm tra lại trên candidate mới. Quy tắc này áp dụng cả task tài liệu/ADR/thử nghiệm của phase.
 
 - Mỗi acceptance claim có evidence cùng candidate/version/platform?
 - Oracle có độc lập và đủ người xác nhận, hay mô hình vừa làm vừa tự chấm?
@@ -706,17 +706,17 @@ Rà thêm diff ngoài phạm vi, API công khai không có consumer, dependency 
 
 ## 16. Bàn giao và bằng chứng
 
-Mỗi checkpoint dùng một [handoff tích hợp](../../workflows/templates/HANDOFF.md) và một [review B](../../workflows/templates/REVIEW.md) theo revision trong `docs/roadmap/evidence/phase-09/`. Ghi kết quả từng task trong cùng hồ sơ. Giữ manifest, report và ID finding của các lượt trước. Hồ sơ cổng M9 ghi thêm exit gate và kết quả bắt buộc của milestone.
+Mỗi checkpoint dùng một [handoff tích hợp](../../workflows/templates/HANDOFF.md) và một [review B](../../workflows/templates/REVIEW.md) lập cục bộ theo revision (trong phiên hoặc lưu tạm trong `docs/roadmap/evidence/phase-09/`). Ghi kết quả từng task trong cùng hồ sơ. Giữ manifest, report và ID finding của các lượt trước. Hồ sơ cổng M9 ghi thêm exit gate và kết quả bắt buộc của milestone.
 
-PLAN nội bộ ghi trạng thái thực, candidate, report A/B, finding và bước kế tiếp. Giữ các kiểm tra bắt buộc còn thiếu ở trạng thái chờ.
+Tiến độ theo milestone và đợt gom lớn được ghi tại [ROADMAP](../ROADMAP.md#current-progress), còn từng checkpoint lẻ tra từ lịch sử PR/commit trên `rewrite/rust` (`PLAN.md` cục bộ chỉ là nháp tùy chọn tại máy). Giữ các kiểm tra bắt buộc còn thiếu ở trạng thái chờ.
 
 ### 16.1. Sổ trạng thái ban đầu
 
-Theo dõi đủ 9 checkpoint của lịch v2: [P09-CP01](#p09-cp01), [P09-CP02](#p09-cp02), [P09-CP03](#p09-cp03), [P09-CP04](#p09-cp04), [P09-CP05](#p09-cp05), [P09-CP06](#p09-cp06), [P09-CP07](#p09-cp07), [P09-CP08](#p09-cp08), [P09-CP09](#p09-cp09); xem [§10.2](#p09-checkpoints). Khi thực hiện ghi task/candidate, B review, commit, remote SHA, PR và trạng thái Git theo [sổ checkpoint](../../workflows/GIT.md).
+Theo dõi đủ 9 checkpoint của lịch v2: [P09-CP01](#p09-cp01), [P09-CP02](#p09-cp02), [P09-CP03](#p09-cp03), [P09-CP04](#p09-cp04), [P09-CP05](#p09-cp05), [P09-CP06](#p09-cp06), [P09-CP07](#p09-cp07), [P09-CP08](#p09-cp08), [P09-CP09](#p09-cp09); xem [§10.2](#p09-checkpoints). Khi thực hiện, ghi mã CP/task và dòng tối giản `B review: Đạt` trên mô tả PR, ghi tổng kết hậu kiểm/cleanup trên bình luận PR theo [quy trình Git](../../workflows/GIT.md#git-checkpoint), và cập nhật [ROADMAP](../ROADMAP.md#current-progress) ở mốc milestone hoặc đợt gom lớn.
 
 | Gói | Task | Trạng thái | Bằng chứng |
 |---|---|---|---|
-| P09-A | T01–T03 | T01/CP01 đã B duyệt. T02 r04 chờ kiểm nghĩa ở E01. T03 theo dependency và ngân sách. | PLAN nội bộ, các review lịch sử của T01 và T02 |
+| P09-A | T01–T03 | T01/CP01 đã B duyệt. T02 r04 chờ kiểm nghĩa ở E01. T03 theo dependency và ngân sách. | Các review lịch sử của T01 và T02 (hồ sơ nội bộ và PR liên quan) |
 | P09-B | T04–T06 | Chưa bắt đầu | Chưa có |
 | P09-C | T07–T09 | Chưa bắt đầu | Chưa có |
 | P09-D | T10–T12 | Chưa bắt đầu | Chưa có |
@@ -735,7 +735,7 @@ Bàn giao candidate/artifact checksums, release notes, support/platform matrix, 
 
 T11/T12 đối chiếu [bảng chuyển dần Go → Rust](PHASE-03.md#p03-go-retirement) với từng chức năng được cam kết thay thế và bằng chứng trên bản Rust dự kiến phát hành. Nếu còn đường Go người dùng cần, ghi rõ chức năng, caller, nền tảng và lý do để xử lý trước.
 
-Khi M9 và phạm vi thay thế đã được B xác nhận Đạt, ghi lượt dọn cuối thành việc riêng trong PLAN. Liệt kê code Go, `go.mod`/`go.sum`, script, Docker, CI, release và hướng dẫn nào đã hết caller. Ghi mốc Go cuối có thể quay lại. Bản dọn cần build/test/chạy/đóng gói Rust trên môi trường sạch không cần Go, kiểm lại dữ liệu và có review riêng trước PR. Giữ lịch sử bản Go và dữ liệu người dùng. Merge vào rewrite/rust theo [quy trình Git](../../workflows/GIT.md) sau đủ cổng; người dùng quyết định chuyển đường phát hành theo R-REPO.
+Khi M9 và phạm vi thay thế đã được B xác nhận Đạt, mở lượt dọn cuối thành công việc riêng theo [GO-FINAL](../ROADMAP.md#go-retirement-plan). Liệt kê code Go, `go.mod`/`go.sum`, script, Docker, CI, release và hướng dẫn nào đã hết caller. Ghi mốc Go cuối có thể quay lại. Bản dọn cần build/test/chạy/đóng gói Rust trên môi trường sạch không cần Go, kiểm lại dữ liệu và có review riêng trước PR. Giữ lịch sử bản Go và dữ liệu người dùng. Merge vào rewrite/rust theo [quy trình Git](../../workflows/GIT.md) sau đủ cổng; người dùng quyết định chuyển đường phát hành theo R-REPO.
 
 Trạng thái kế hoạch không phải trạng thái implementation. Chỉ cập nhật hoàn thành khi có bằng chứng của hành vi thực tế.
 
@@ -780,7 +780,7 @@ Tạo thư mục sạch, giải nén lại đúng gói đã kiểm hash và ché
 
 ### 16.5. Bàn giao kết quả
 
-Vai trò điều phối (A hoặc O) ghi handoff, cập nhật PLAN (kèm kết quả cleanup checkpoint theo [Git](../../workflows/GIT.md#checkpoint-cleanup)) và liên kết tới receipt; B ghi verdict riêng. Chỉ mở việc tiếp theo khi đủ đầu vào theo §10, §11 và [quy tắc dependency chung](../../workflows/DEVELOPMENT.md#dispatch).
+Vai trò điều phối (A hoặc O) lập handoff cục bộ và B ghi verdict riêng trước khi commit; sau khi merge, bắt buộc ghi tổng kết hậu kiểm và cleanup checkpoint theo [Git](../../workflows/GIT.md#checkpoint-cleanup) lên bình luận PR (có thể ghi thêm vào `PLAN.md` cục bộ nếu có) và cập nhật [ROADMAP](../ROADMAP.md#current-progress) khi tới milestone hoặc đợt gom lớn. Chỉ mở việc tiếp theo khi đủ đầu vào theo §10, §11 và [quy tắc dependency chung](../../workflows/DEVELOPMENT.md#dispatch).
 
 ### 16.6. Rà và bỏ Go dần
 

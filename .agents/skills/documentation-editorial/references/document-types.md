@@ -13,9 +13,9 @@ Each maintained document owns a specific slice of project knowledge. Check this 
 | `docs/spec/*.md` | Implementers, reviewers | Approved product behavior, 36 design decisions, domain specifications | Temporary implementation campaigns or spike notes |
 | `docs/decisions/ADR-*.md` | Maintainers, implementers | Effective technical decisions with explicit scope, version, and open follow-ups | General product requirements outside the ADR scope |
 | `docs/design/*.md`, `*.sql` | Architects, implementers | Detailed design proposals and draft SQL schemas (proposals until adopted by ADR/task) | Treating draft SQL or examples as approved production contracts |
-| `docs/roadmap/ROADMAP.md`, `phases/`, `PARALLEL_TASKS.json` | Planners, implementers, B | Phase sequencing, checkpoint graph, task cards, AC/TC, exit gates, GO-FINAL gate | Live runtime status, review logs, or bypassing dependency rules |
+| `docs/roadmap/ROADMAP.md`, `phases/`, `PARALLEL_TASKS.json` | Planners, implementers, B | Phase sequencing, checkpoint graph, task cards, AC/TC, exit gates, GO-FINAL gate, and merged milestone/batch progress (`ROADMAP.md` §2 and §8) | Temporary scratch notes, raw review logs, per-checkpoint docs-only PR churn, or bypassing dependency rules |
 | `.agents/skills/*` | Agents | Operational procedures and checklists aligned with `AGENTS.md` and `docs/workflows/` | Conflicting rules that override `AGENTS.md` or Owner approvals |
-| `PLAN.md`, `PLAN.history.md`, `.docs/`, `docs/roadmap/evidence/` | Private local coordination | Current turn state, historical logs, handoffs, review reports, receipts (never committed/published) | Putting permanent product specifications only inside private notes |
+| `PLAN.md`, `PLAN.history.md`, `.docs/`, `docs/roadmap/evidence/` | Optional private local scratch | In-progress turn scratchpads, temporary Spec Kit tickets, detailed local handoffs/B reviews before commit, and local manual test guides (never committed/published; cross-machine progress lives in `ROADMAP.md` and merged GitHub PRs) | Acting as the sole source of truth for merged project progress or permanent product specifications |
 
 ## One Authoritative Home
 

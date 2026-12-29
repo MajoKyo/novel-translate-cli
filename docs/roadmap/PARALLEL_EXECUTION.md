@@ -19,4 +19,4 @@
 
 <a id="register"></a>
 
-A ghi người giữ lượt và trạng thái vào PLAN nội bộ theo [quy tắc một người thao tác root](../workflows/DEVELOPMENT.md#ownership).
+Vai trò điều phối (A hoặc O) theo dõi tiến độ qua [ROADMAP](ROADMAP.md#current-progress) và lịch sử PR/commit đã gộp (cùng `PLAN.md` cục bộ nếu có) theo [quy tắc một người thao tác root](../workflows/DEVELOPMENT.md#ownership).

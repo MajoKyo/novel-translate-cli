@@ -3,7 +3,7 @@
 <a id="phase03-09"></a>
 <a id="phase02"></a>
 
-Dự án sử dụng Spec Kit theo ba mức độ phù hợp với loại công việc trong [bảng phân loại quy trình](DEVELOPMENT.md#workflow-tiers). Mọi thư mục phiếu luôn đặt trong vùng private bị ignore (ví dụ `docs/roadmap/evidence/phase-XX/speckit/<task-hoac-nhom>/rXX`), không ghi vào thư mục `specs/` được theo dõi trừ khi có chỉ định riêng.
+Dự án sử dụng Spec Kit theo ba mức độ phù hợp với loại công việc trong [bảng phân loại quy trình](DEVELOPMENT.md#workflow-tiers). Mọi thư mục phiếu luôn đặt trong vùng tạm private bị ignore (ví dụ `docs/roadmap/evidence/phase-XX/speckit/<task-hoac-nhom>/rXX`), không ghi vào thư mục `specs/` được theo dõi trừ khi có chỉ định riêng. Thư mục `docs/roadmap/evidence/` là vùng cục bộ tùy chọn cho hồ sơ Spec Kit đang làm, bản handoff và review B chi tiết trước khi commit, và hướng dẫn kiểm thử thủ công; mã CP/task, dòng tối giản `B review: Đạt` và tổng kết hậu kiểm/cleanup lưu trên GitHub PR, còn tiến độ milestone và đợt gom lớn lưu trong [ROADMAP](../roadmap/ROADMAP.md#current-progress).
 
 ## Ba mức sử dụng Spec Kit
 
