@@ -679,6 +679,7 @@ fn overlay_removal_restores_background_and_wide_text() {
             source_len: payload.len(),
             cell_width: 8,
             cell_height: 16,
+            protocol: crate::cover_images::ImageProtocol::Sixel,
         },
         payload,
     };
@@ -713,6 +714,7 @@ fn centered_sixel_emits_at_draw_offset_and_clears_full_viewport() {
             source_len: payload.len(),
             cell_width: 8,
             cell_height: 16,
+            protocol: crate::cover_images::ImageProtocol::Sixel,
         },
         payload,
     };
@@ -737,4 +739,45 @@ fn centered_sixel_emits_at_draw_offset_and_clears_full_viewport() {
             "expected full 10-col clear at 1-based row {row}, col 3"
         );
     }
+}
+
+#[test]
+fn kitty_overlay_emits_delete_apc_on_clear_and_removal() {
+    let mut renderer = FrameRenderer::default();
+    let buffer = Buffer::empty(Rect::new(0, 0, 20, 10));
+    let payload = b"\x1b_Ga=T,t=d,f=100,i=1,C=1,q=2;AAAA\x1b\\";
+    let overlay = SixelOverlay {
+        meta: SixelOverlayMeta {
+            x: 2,
+            y: 1,
+            width: 8,
+            height: 4,
+            draw_x: 3,
+            draw_y: 2,
+            serial: 9,
+            source_sha256: [9; 32],
+            source_len: payload.len(),
+            cell_width: 10,
+            cell_height: 20,
+            protocol: crate::cover_images::ImageProtocol::Kitty,
+        },
+        payload,
+    };
+
+    let mut out = Capture::default();
+    renderer
+        .draw_with_cursor_and_sixel(&mut out, &buffer, None, Some(overlay))
+        .expect("draw kitty overlay");
+    let emitted = String::from_utf8_lossy(&out.bytes);
+    assert!(emitted.contains("\x1b[3;4H\x1b_Ga=T,t=d,f=100,i=1,C=1,q=2;AAAA\x1b\\"));
+
+    let mut removed = Capture::default();
+    renderer
+        .draw_with_cursor_and_sixel(&mut removed, &buffer, None, None)
+        .expect("remove kitty overlay");
+    let removed_str = String::from_utf8_lossy(&removed.bytes);
+    assert!(
+        removed_str.contains("\x1b_Ga=d,d=i,i=1,q=2\x1b\\"),
+        "expected Kitty delete command on overlay removal, got {removed_str:?}"
+    );
 }

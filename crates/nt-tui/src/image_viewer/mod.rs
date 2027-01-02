@@ -373,7 +373,7 @@ impl ViewerFrame {
         if let Some(vp) = viewport(area) {
             let rect = Rect::new(vp.x(), vp.y(), vp.width(), vp.height());
             let reason = self.resource.unavailable.as_deref().unwrap_or(&self.status);
-            if !reason.contains("Đang hiển thị (Sixel)") {
+            if !reason.contains("Đang hiển thị (") {
                 Paragraph::new(reason)
                     .wrap(Wrap { trim: false })
                     .render(rect, buffer);
@@ -704,7 +704,7 @@ impl ViewerFrame {
         // Right Sixel / Fallback Stage (clean borderless canvas centered cleanly)
         if layout.viewport.is_some() {
             let reason = self.resource.unavailable.as_deref().unwrap_or(&self.status);
-            if !reason.contains("Đang hiển thị (Sixel)") {
+            if !reason.contains("Đang hiển thị (") {
                 let clean_reason = if symbols.ascii {
                     reason
                         .replace('·', "|")

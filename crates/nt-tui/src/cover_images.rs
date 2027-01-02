@@ -6,11 +6,18 @@ mod decoder;
 mod encoder;
 mod worker;
 
-#[cfg(windows)]
+#[allow(unused_imports)]
 pub(crate) use capability::ReplyOutcome;
-#[cfg(any(windows, test))]
+pub(crate) use capability::{UnixProbeOutcome, has_complete_da1_reply, parse_unix_probe_bytes};
 use std::time::Duration;
 use std::time::Instant;
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) enum ImageProtocol {
+    #[default]
+    Sixel,
+    Kitty,
+}
 
 use crate::book_reading::{BookImageId, BookImageUseId, BookReadContext};
 
@@ -28,7 +35,6 @@ pub(crate) const MAX_RGBA_BYTES: usize = 4 * MIB;
 pub(crate) const MAX_SIXEL_BYTES: usize = 8 * MIB;
 pub(crate) const MAX_QUANTIZER_PIXELS: usize = MIB;
 pub(crate) const HISTOGRAM_ENTRIES: usize = 32_768;
-#[cfg(any(windows, test))]
 pub(crate) const CAPABILITY_DEADLINE: Duration = Duration::from_millis(500);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -224,38 +230,11 @@ impl CoverSource {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum CapabilityStatus {
-    #[cfg_attr(
-        not(any(windows, test)),
-        expect(
-            dead_code,
-            reason = "Sixel negotiation is currently available on Windows"
-        )
-    )]
     Pending,
-    #[cfg_attr(
-        not(any(windows, test)),
-        expect(
-            dead_code,
-            reason = "Sixel negotiation is currently available on Windows"
-        )
-    )]
     SixelSupported,
-    #[cfg_attr(
-        not(any(windows, test)),
-        expect(
-            dead_code,
-            reason = "Sixel negotiation is currently available on Windows"
-        )
-    )]
+    KittySupported,
     Unsupported,
     TimedOut,
-    #[cfg_attr(
-        not(windows),
-        expect(
-            dead_code,
-            reason = "Sixel negotiation error is currently produced on Windows"
-        )
-    )]
     QueryError,
 }
 
@@ -266,7 +245,6 @@ pub(crate) struct CellPixelSize {
 }
 
 impl CellPixelSize {
-    #[cfg(any(windows, test))]
     pub(crate) const fn new(width: u16, height: u16) -> Option<Self> {
         if width == 0 || height == 0 {
             None
@@ -296,7 +274,6 @@ pub(crate) struct CapabilityState {
 }
 
 impl CapabilityState {
-    #[cfg(any(windows, test))]
     pub(crate) fn pending(query_started_at: Instant) -> Option<Self> {
         let deadline = query_started_at.checked_add(CAPABILITY_DEADLINE)?;
         Some(Self {
@@ -501,6 +478,7 @@ pub(crate) struct SixelFrame {
     pub(crate) encoded_sixel: Vec<u8>,
     pub(crate) quantizer_storage: QuantizerStorage,
     pub(crate) cache_weight: usize,
+    pub(crate) protocol: ImageProtocol,
     rgba_capacity: usize,
 }
 
@@ -512,6 +490,26 @@ impl SixelFrame {
         encoded_sixel: Vec<u8>,
         rgba_capacity: usize,
         quantizer_storage: QuantizerStorage,
+    ) -> Result<Self, SixelFrameError> {
+        Self::with_protocol(
+            request_key,
+            viewport_rectangle,
+            output_dimensions,
+            encoded_sixel,
+            rgba_capacity,
+            quantizer_storage,
+            ImageProtocol::Sixel,
+        )
+    }
+
+    pub(crate) fn with_protocol(
+        request_key: CoverRequestKey,
+        viewport_rectangle: ViewportRect,
+        output_dimensions: CoverDimensions,
+        encoded_sixel: Vec<u8>,
+        rgba_capacity: usize,
+        quantizer_storage: QuantizerStorage,
+        protocol: ImageProtocol,
     ) -> Result<Self, SixelFrameError> {
         if encoded_sixel.capacity() > MAX_SIXEL_BYTES {
             return Err(SixelFrameError::EncodedLimit);
@@ -534,6 +532,7 @@ impl SixelFrame {
             encoded_sixel,
             quantizer_storage,
             cache_weight,
+            protocol,
             rgba_capacity,
         })
     }
@@ -564,6 +563,7 @@ impl SixelFrame {
             source_len: self.request_key.source_len,
             cell_width: cell_w,
             cell_height: cell_h,
+            protocol: self.protocol,
         }
     }
 
@@ -797,7 +797,6 @@ enum CoverResolutionRecord {
 pub(crate) struct CoverController {
     commands: Option<std::sync::Arc<dyn crate::VolumeCommands>>,
     capability: Option<CapabilityState>,
-    #[cfg(windows)]
     probe_sent: bool,
     cache: cache::CoverCache,
     ledger: MemoryLedger,
@@ -813,7 +812,6 @@ impl CoverController {
         Self {
             commands,
             capability: None,
-            #[cfg(windows)]
             probe_sent: false,
             cache: cache::CoverCache::new(),
             ledger: MemoryLedger::new(),
@@ -829,7 +827,6 @@ impl CoverController {
         self.matte_rgb = matte_rgb;
     }
 
-    #[cfg(windows)]
     pub(crate) fn should_send_probe(&mut self) -> bool {
         if self.probe_sent {
             false
@@ -839,7 +836,6 @@ impl CoverController {
         }
     }
 
-    #[cfg(windows)]
     pub(crate) fn cell_pixel_size(&self) -> Option<CellPixelSize> {
         let capability = self
             .capability
@@ -848,12 +844,38 @@ impl CoverController {
         capability.cell_pixel_size
     }
 
+    pub(crate) fn active_protocol(&self) -> Option<ImageProtocol> {
+        self.capability
+            .as_ref()
+            .and_then(capability::active_protocol)
+    }
+
     #[cfg(any(windows, test))]
     pub(crate) fn begin_probe(&mut self, started_at: Instant) {
         self.capability = CapabilityState::pending(started_at);
     }
 
-    #[cfg(any(windows, test))]
+    #[cfg_attr(windows, allow(dead_code))]
+    pub(crate) fn apply_unix_probe(&mut self, outcome: UnixProbeOutcome, now: Instant) {
+        let Some(mut cap) = CapabilityState::pending(now) else {
+            self.mark_probe_error();
+            return;
+        };
+        cap.cell_pixel_size = outcome.cell_pixel_size;
+        cap.state = match (outcome.protocol, outcome.cell_pixel_size) {
+            (Some(ImageProtocol::Kitty), Some(_)) => CapabilityStatus::KittySupported,
+            (Some(ImageProtocol::Sixel), Some(_)) => CapabilityStatus::SixelSupported,
+            (Some(_), None) | (None, _) => {
+                if outcome.saw_da1 || outcome.protocol.is_some() {
+                    CapabilityStatus::Unsupported
+                } else {
+                    CapabilityStatus::TimedOut
+                }
+            }
+        };
+        self.capability = Some(cap);
+    }
+
     pub(crate) fn mark_probe_unsupported(&mut self) {
         let now = Instant::now();
         let mut cap = CapabilityState::pending(now).unwrap_or(CapabilityState {
@@ -869,7 +891,6 @@ impl CoverController {
         self.capability = Some(cap);
     }
 
-    #[cfg(windows)]
     pub(crate) fn mark_probe_error(&mut self) {
         let now = Instant::now();
         let mut cap = CapabilityState::pending(now).unwrap_or(CapabilityState {
@@ -954,7 +975,9 @@ impl CoverController {
         if !capability::is_ready(cap)
             && matches!(
                 cap.state,
-                CapabilityStatus::Pending | CapabilityStatus::SixelSupported
+                CapabilityStatus::Pending
+                    | CapabilityStatus::SixelSupported
+                    | CapabilityStatus::KittySupported
             )
             && now >= cap.deadline
         {
@@ -1080,6 +1103,7 @@ impl CoverController {
                 let Some(cell_pixel_size) = cap.cell_pixel_size else {
                     return deadline_changed;
                 };
+                let protocol = capability::active_protocol(cap).unwrap_or(ImageProtocol::Sixel);
                 let Some(sha256) = decl.object_sha256 else {
                     self.status_override = Some(localized_unavailable_reason(
                         CoverUnavailableReason::InvalidSource,
@@ -1187,7 +1211,7 @@ impl CoverController {
                     .is_ok()
                 {
                     if let Some(worker) = &self.worker {
-                        worker.submit(target_key, max_output);
+                        worker.submit_with_protocol(target_key, max_output, protocol);
                     }
                     self.status_override = None;
                     return true;
@@ -1232,7 +1256,10 @@ impl CoverController {
         match &self.display {
             CoverDisplayState::Empty { .. } => String::new(),
             CoverDisplayState::Loading { .. } => "Bìa: Đang chuẩn bị ảnh bìa…".to_owned(),
-            CoverDisplayState::Ready { .. } => "Bìa: Đang hiển thị (Sixel)".to_owned(),
+            CoverDisplayState::Ready { frame } => match frame.protocol {
+                ImageProtocol::Sixel => "Bìa: Đang hiển thị (Sixel)".to_owned(),
+                ImageProtocol::Kitty => "Bìa: Đang hiển thị (Kitty)".to_owned(),
+            },
             CoverDisplayState::Unavailable { reason, .. } => {
                 localized_unavailable_reason(*reason).to_owned()
             }
@@ -1262,8 +1289,7 @@ impl CoverController {
 }
 
 /// Asynchronously prepares the built-in Welcome WebP through the same bounded
-/// decoder and Sixel worker used for EPUB cover images.
-#[cfg(any(windows, test))]
+/// decoder and image worker used for EPUB cover images.
 pub(crate) struct WelcomeArtwork {
     worker: Option<worker::CoverWorker>,
     key: Option<CoverRequestKey>,
@@ -1274,7 +1300,6 @@ pub(crate) struct WelcomeArtwork {
     next_serial: u64,
 }
 
-#[cfg(any(windows, test))]
 impl WelcomeArtwork {
     pub(crate) fn new() -> Self {
         Self {
@@ -1288,10 +1313,21 @@ impl WelcomeArtwork {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn sync(
         &mut self,
         viewport: Option<ViewportRect>,
         cell_pixel_size: Option<CellPixelSize>,
+        matte_rgb: (u8, u8, u8),
+    ) -> bool {
+        self.sync_with_protocol(viewport, cell_pixel_size, ImageProtocol::Sixel, matte_rgb)
+    }
+
+    pub(crate) fn sync_with_protocol(
+        &mut self,
+        viewport: Option<ViewportRect>,
+        cell_pixel_size: Option<CellPixelSize>,
+        protocol: ImageProtocol,
         matte_rgb: (u8, u8, u8),
     ) -> bool {
         let (Some(viewport), Some(cell_pixel_size)) = (viewport, cell_pixel_size) else {
@@ -1335,9 +1371,10 @@ impl WelcomeArtwork {
             }
         }
         if let Some(worker) = &self.worker {
-            worker.submit(
+            worker.submit_with_protocol(
                 key.clone(),
                 aspect_fit_max_output(viewport, cell_pixel_size),
+                protocol,
             );
         }
         true
@@ -1414,14 +1451,12 @@ impl WelcomeArtwork {
     }
 }
 
-#[cfg(any(windows, test))]
 impl Drop for WelcomeArtwork {
     fn drop(&mut self) {
         self.clear();
     }
 }
 
-#[cfg(any(windows, test))]
 fn welcome_request_key(
     viewport: ViewportRect,
     cell_pixel_size: CellPixelSize,
@@ -1457,10 +1492,8 @@ fn welcome_request_key(
     })
 }
 
-#[cfg(any(windows, test))]
 struct WelcomeArtworkProvider;
 
-#[cfg(any(windows, test))]
 impl worker::CoverSourceProvider for WelcomeArtworkProvider {
     fn load_cover(&mut self, key: &CoverRequestKey) -> Result<CoverSource, CoverUnavailableReason> {
         CoverSource::new(
@@ -1543,5 +1576,52 @@ mod welcome_artwork_tests {
         assert_eq!(fitted.height % 6, 0);
         assert!(fitted.width <= 200);
         assert!(fitted.height <= 220);
+    }
+
+    #[test]
+    fn builtin_webp_encodes_with_kitty_graphics_protocol() {
+        let viewport = ViewportRect::new(4, 5, 16, 8).expect("non-empty viewport");
+        let pixels = CellPixelSize::new(10, 20).expect("non-zero cell size");
+        let mut artwork = WelcomeArtwork::new();
+        assert!(artwork.sync_with_protocol(
+            Some(viewport),
+            Some(pixels),
+            super::ImageProtocol::Kitty,
+            (20, 19, 33),
+        ));
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline && artwork.active_sixel(viewport).is_none() {
+            artwork.poll();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+
+        let overlay = artwork
+            .active_sixel(viewport)
+            .expect("built-in WebP should encode as Kitty PNG");
+        assert_eq!(overlay.meta.protocol, super::ImageProtocol::Kitty);
+        assert!(
+            overlay
+                .payload
+                .starts_with(b"\x1b_Ga=T,t=d,f=100,i=1,C=1,q=2")
+        );
+        artwork.clear();
+        assert_eq!(artwork.ledger.cache_capacity, 0);
+    }
+
+    #[test]
+    fn cover_controller_applies_unix_kitty_probe_cleanly() {
+        let mut ctrl = super::CoverController::new(None);
+        let now = Instant::now();
+        ctrl.apply_unix_probe(
+            super::UnixProbeOutcome {
+                protocol: Some(super::ImageProtocol::Kitty),
+                cell_pixel_size: CellPixelSize::new(10, 20),
+                saw_da1: true,
+            },
+            now,
+        );
+        assert_eq!(ctrl.active_protocol(), Some(super::ImageProtocol::Kitty));
+        assert_eq!(ctrl.cell_pixel_size(), CellPixelSize::new(10, 20));
     }
 }

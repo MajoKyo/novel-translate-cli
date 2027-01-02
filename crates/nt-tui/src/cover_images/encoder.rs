@@ -8,8 +8,9 @@
 
 use super::{
     CoverDimensions, CoverRequestKey, CoverUnavailableReason, DecodedCover, DecodedCoverError,
-    DimensionError, HISTOGRAM_ENTRIES, MAX_SIXEL_BYTES, MemoryLedger, QuantizerStorage,
-    ResourceLimitError, SixelFrame, SixelFrameError, ViewportRect, WORKER_CAPACITY_LIMIT,
+    DimensionError, HISTOGRAM_ENTRIES, ImageProtocol, MAX_SIXEL_BYTES, MemoryLedger,
+    QuantizerStorage, ResourceLimitError, SixelFrame, SixelFrameError, ViewportRect,
+    WORKER_CAPACITY_LIMIT,
 };
 
 const MAX_SIXEL_COLORS: usize = 256;
@@ -175,6 +176,187 @@ pub(crate) fn encoder_bound_bytes(
     dimensions: CoverDimensions,
 ) -> Result<EncoderBound, EncodeError> {
     encoder_bound_bytes_within(dimensions, WORKER_CAPACITY_LIMIT)
+}
+
+/// Encodes `decoded` as a bounded PNG payload wrapped in Kitty Graphics Protocol
+/// APC chunks (`a=T,t=d,f=100,i=1,C=1,q=2`) for Kitty, Ghostty, and WezTerm.
+pub(crate) fn encode_kitty_frame(
+    request_key: CoverRequestKey,
+    viewport_rectangle: ViewportRect,
+    decoded: &DecodedCover,
+    ledger: &mut MemoryLedger,
+) -> Result<EncodeOutcome, EncodeError> {
+    decoded
+        .validate()
+        .map_err(EncodeError::InvalidDecodedCover)?;
+    let quantizer_storage = QuantizerStorage::for_dimensions(decoded.output_dimensions)
+        .map_err(EncodeError::Dimensions)?;
+    let remaining = WORKER_CAPACITY_LIMIT.saturating_sub(ledger.worker_reserved);
+    // Reserve worst-case PNG budget (max raw RGBA + small header) capped by MAX_SIXEL_BYTES.
+    let max_png_bytes = (MAX_SIXEL_BYTES * 3 / 4).saturating_sub(4096);
+    let mut png_writer = BoundedVecWriter::new(max_png_bytes.min(remaining));
+    {
+        let mut encoder = png::Encoder::new(
+            &mut png_writer,
+            decoded.output_dimensions.width,
+            decoded.output_dimensions.height,
+        );
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.set_compression(png::Compression::Fast);
+        let mut writer = encoder
+            .write_header()
+            .map_err(|_| EncodeError::EncodeLimit)?;
+        writer
+            .write_image_data(&decoded.rgba)
+            .map_err(|_| EncodeError::EncodeLimit)?;
+        writer.finish().map_err(|_| EncodeError::EncodeLimit)?;
+    }
+    let png_bytes = png_writer.into_inner();
+    let encoded = build_kitty_graphics_chunks(&png_bytes)?;
+    drop(png_bytes);
+
+    let cap = encoded.capacity();
+    if cap > MAX_SIXEL_BYTES {
+        return Err(EncodeError::EncodeLimit);
+    }
+    match ledger.reserve_worker(cap) {
+        Ok(()) => {}
+        Err(ResourceLimitError::Overflow) => return Err(EncodeError::BudgetOverflow),
+        Err(ResourceLimitError::Exceeded | ResourceLimitError::Underflow) => {
+            return Err(EncodeError::WorkerBudgetExceeded {
+                required: cap,
+                remaining,
+            });
+        }
+    }
+
+    let rgba_cap = decoded.rgba.capacity();
+    match SixelFrame::with_protocol(
+        request_key,
+        viewport_rectangle,
+        decoded.output_dimensions,
+        encoded,
+        rgba_cap,
+        quantizer_storage,
+        ImageProtocol::Kitty,
+    ) {
+        Ok(frame) => Ok(EncodeOutcome {
+            frame,
+            worker_reservation: cap,
+        }),
+        Err(err) => {
+            let _ = ledger.release_worker(cap);
+            Err(EncodeError::FrameValidation(err))
+        }
+    }
+}
+
+struct BoundedVecWriter {
+    buf: Vec<u8>,
+    limit: usize,
+}
+
+impl BoundedVecWriter {
+    fn new(limit: usize) -> Self {
+        Self {
+            buf: Vec::new(),
+            limit,
+        }
+    }
+
+    fn into_inner(self) -> Vec<u8> {
+        self.buf
+    }
+}
+
+impl std::io::Write for BoundedVecWriter {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        if self.buf.len().saturating_add(data.len()) > self.limit {
+            return Err(std::io::Error::other("kitty PNG buffer limit exceeded"));
+        }
+        self.buf.extend_from_slice(data);
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+fn build_kitty_graphics_chunks(png_bytes: &[u8]) -> Result<Vec<u8>, EncodeError> {
+    const CHUNK_LEN: usize = 4096;
+    const HEADER_FIRST: &[u8] = b"\x1b_Ga=T,t=d,f=100,i=1,C=1,q=2";
+    let b64 = encode_base64(png_bytes);
+    let chunk_count = b64.len().div_ceil(CHUNK_LEN).max(1);
+    let est = b64
+        .len()
+        .checked_add(chunk_count.saturating_mul(48))
+        .ok_or(EncodeError::BudgetOverflow)?;
+    if est > MAX_SIXEL_BYTES {
+        return Err(EncodeError::EncodeLimit);
+    }
+
+    let mut out = Vec::new();
+    out.try_reserve_exact(est)
+        .map_err(|_| EncodeError::AllocationFailed)?;
+
+    if b64.len() <= CHUNK_LEN {
+        out.extend_from_slice(HEADER_FIRST);
+        out.push(b';');
+        out.extend_from_slice(&b64);
+        out.extend_from_slice(b"\x1b\\");
+    } else {
+        for (idx, chunk) in b64.chunks(CHUNK_LEN).enumerate() {
+            let is_last = idx + 1 == chunk_count;
+            if idx == 0 {
+                out.extend_from_slice(HEADER_FIRST);
+                out.extend_from_slice(b",m=1;");
+            } else if is_last {
+                out.extend_from_slice(b"\x1b_Gm=0;");
+            } else {
+                out.extend_from_slice(b"\x1b_Gm=1;");
+            }
+            out.extend_from_slice(chunk);
+            out.extend_from_slice(b"\x1b\\");
+        }
+    }
+
+    if out.capacity() > MAX_SIXEL_BYTES {
+        return Err(EncodeError::EncodeLimit);
+    }
+    Ok(out)
+}
+
+fn encode_base64(input: &[u8]) -> Vec<u8> {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = Vec::with_capacity(input.len().div_ceil(3) * 4);
+    let (chunks, remainder) = input.as_chunks::<3>();
+    for chunk in chunks {
+        let n = (u32::from(chunk[0]) << 16) | (u32::from(chunk[1]) << 8) | u32::from(chunk[2]);
+        out.push(TABLE[((n >> 18) & 0x3f) as usize]);
+        out.push(TABLE[((n >> 12) & 0x3f) as usize]);
+        out.push(TABLE[((n >> 6) & 0x3f) as usize]);
+        out.push(TABLE[(n & 0x3f) as usize]);
+    }
+    match remainder {
+        [a] => {
+            let n = u32::from(*a) << 16;
+            out.push(TABLE[((n >> 18) & 0x3f) as usize]);
+            out.push(TABLE[((n >> 12) & 0x3f) as usize]);
+            out.push(b'=');
+            out.push(b'=');
+        }
+        [a, b] => {
+            let n = (u32::from(*a) << 16) | (u32::from(*b) << 8);
+            out.push(TABLE[((n >> 18) & 0x3f) as usize]);
+            out.push(TABLE[((n >> 12) & 0x3f) as usize]);
+            out.push(TABLE[((n >> 6) & 0x3f) as usize]);
+            out.push(b'=');
+        }
+        _ => {}
+    }
+    out
 }
 
 /// Quantizes `decoded` to `<= 256` colors (adapting down dynamically under size/budget ceilings)
@@ -1112,5 +1294,104 @@ mod tests {
         assert_eq!(bound.quantizer_storage.histogram_bytes(), Some(131_072));
         assert_eq!(bound.quantizer_storage.pixel_index_capacity, 1_048_576);
         assert!(bound.total_additional_bytes <= 8 * 1024 * 1024);
+    }
+
+    #[test]
+    fn kitty_encoder_emits_valid_chunked_png_apc_and_tracks_ledger() {
+        let width = 64u32;
+        let height = 48u32;
+        let mut rgba = Vec::with_capacity((width * height * 4) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                rgba.extend_from_slice(&[
+                    ((x * 4) & 0xff) as u8,
+                    ((y * 5) & 0xff) as u8,
+                    (((x ^ y) * 7) & 0xff) as u8,
+                    if (x + y) % 11 == 0 { 128 } else { 255 },
+                ]);
+            }
+        }
+        let worker_reservation = rgba.capacity();
+        let decoded = DecodedCover {
+            source_dimensions: CoverDimensions::new(width, height),
+            output_dimensions: CoverDimensions::new(width, height),
+            rgba,
+            worker_reservation,
+        };
+        let (key, viewport) = sample_request();
+        let mut ledger = MemoryLedger::new();
+        ledger
+            .reserve_worker(decoded.worker_reservation)
+            .expect("reserve rgba");
+        let outcome =
+            encode_kitty_frame(key, viewport, &decoded, &mut ledger).expect("encode kitty PNG");
+        assert_eq!(outcome.frame.protocol, ImageProtocol::Kitty);
+        assert_eq!(
+            ledger.worker_reserved,
+            decoded.worker_reservation + outcome.worker_reservation
+        );
+        assert_eq!(
+            outcome.worker_reservation,
+            outcome.frame.encoded_sixel.capacity()
+        );
+
+        let payload = std::str::from_utf8(&outcome.frame.encoded_sixel).expect("ASCII Kitty APC");
+        assert!(payload.starts_with("\x1b_Ga=T,t=d,f=100,i=1,C=1,q=2"));
+        assert!(payload.ends_with("\x1b\\"));
+
+        // Reassemble base64 chunks and verify decoded PNG matches original RGBA pixels.
+        let mut b64 = String::new();
+        for chunk in payload.split("\x1b\\").filter(|s| !s.is_empty()) {
+            let (_, data) = chunk
+                .split_once(';')
+                .expect("every Kitty APC chunk has header;data");
+            b64.push_str(data);
+        }
+        let png_bytes = decode_test_base64(b64.as_bytes());
+        let decoder = png::Decoder::new(std::io::Cursor::new(png_bytes));
+        let mut reader = decoder.read_info().expect("valid PNG header");
+        let mut roundtrip = vec![0u8; reader.output_buffer_size().expect("PNG buffer size")];
+        let info = reader.next_frame(&mut roundtrip).expect("decode PNG frame");
+        assert_eq!(info.width, width);
+        assert_eq!(info.height, height);
+        assert_eq!(&roundtrip[..info.buffer_size()], decoded.rgba.as_slice());
+
+        outcome
+            .release_worker_reservation(&mut ledger)
+            .expect("release reservation");
+        ledger
+            .release_worker(decoded.worker_reservation)
+            .expect("release rgba");
+        assert_eq!(ledger.worker_reserved, 0);
+    }
+
+    fn decode_test_base64(input: &[u8]) -> Vec<u8> {
+        let val = |b: u8| -> u8 {
+            match b {
+                b'A'..=b'Z' => b - b'A',
+                b'a'..=b'z' => b - b'a' + 26,
+                b'0'..=b'9' => b - b'0' + 52,
+                b'+' => 62,
+                b'/' => 63,
+                _ => panic!("invalid base64 byte {b}"),
+            }
+        };
+        let mut out = Vec::new();
+        let (quads, rem) = input.as_chunks::<4>();
+        assert!(rem.is_empty());
+        for quad in quads {
+            let a = val(quad[0]);
+            let b = val(quad[1]);
+            out.push((a << 2) | (b >> 4));
+            if quad[2] != b'=' {
+                let c = val(quad[2]);
+                out.push((b << 4) | (c >> 2));
+                if quad[3] != b'=' {
+                    let d = val(quad[3]);
+                    out.push((c << 6) | d);
+                }
+            }
+        }
+        out
     }
 }

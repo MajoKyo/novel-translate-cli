@@ -3,10 +3,10 @@
 
 use super::cache::CoverCache;
 use super::decoder::decode_cover_source;
-use super::encoder::encode_sixel_frame;
+use super::encoder::{encode_kitty_frame, encode_sixel_frame};
 use super::{
-    CoverDimensions, CoverRequestKey, CoverSource, CoverUnavailableReason, MemoryLedger,
-    SOURCE_CAPACITY_LIMIT, SixelFrame,
+    CoverDimensions, CoverRequestKey, CoverSource, CoverUnavailableReason, ImageProtocol,
+    MemoryLedger, SOURCE_CAPACITY_LIMIT, SixelFrame,
 };
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
@@ -42,6 +42,7 @@ impl WorkerResult {
 struct PendingRequest {
     key: CoverRequestKey,
     max_output: CoverDimensions,
+    protocol: ImageProtocol,
 }
 
 struct WorkerShared {
@@ -103,10 +104,23 @@ impl CoverWorker {
     /// Replaces any unstarted pending identity and marks `key` as the sole current target.
     #[allow(dead_code)]
     pub(crate) fn submit(&self, key: CoverRequestKey, max_output: CoverDimensions) {
+        self.submit_with_protocol(key, max_output, ImageProtocol::Sixel);
+    }
+
+    pub(crate) fn submit_with_protocol(
+        &self,
+        key: CoverRequestKey,
+        max_output: CoverDimensions,
+        protocol: ImageProtocol,
+    ) {
         let (lock, cvar) = &*self.shared;
         let mut guard = lock.lock().unwrap_or_else(|e| e.into_inner());
         guard.latest_key = Some(key.clone());
-        guard.pending = Some(PendingRequest { key, max_output });
+        guard.pending = Some(PendingRequest {
+            key,
+            max_output,
+            protocol,
+        });
         guard.discard_completed();
         cvar.notify_one();
     }
@@ -214,10 +228,15 @@ fn worker_loop<P: CoverSourceProvider>(shared: &(Mutex<WorkerShared>, Condvar), 
             guard.pending.take()
         };
 
-        let Some(PendingRequest { key, max_output }) = job else {
+        let Some(PendingRequest {
+            key,
+            max_output,
+            protocol,
+        }) = job
+        else {
             continue;
         };
-        process_job(shared, provider, key, max_output);
+        process_job(shared, provider, key, max_output, protocol);
     }
 }
 
@@ -250,6 +269,7 @@ fn process_job<P: CoverSourceProvider>(
     provider: &mut P,
     key: CoverRequestKey,
     max_output: CoverDimensions,
+    protocol: ImageProtocol,
 ) {
     let mut local_ledger = MemoryLedger::new();
     {
@@ -327,7 +347,14 @@ fn process_job<P: CoverSourceProvider>(
         return;
     }
 
-    let encode_res = encode_sixel_frame(key.clone(), key.viewport, &decoded, &mut local_ledger);
+    let encode_res = match protocol {
+        ImageProtocol::Sixel => {
+            encode_sixel_frame(key.clone(), key.viewport, &decoded, &mut local_ledger)
+        }
+        ImageProtocol::Kitty => {
+            encode_kitty_frame(key.clone(), key.viewport, &decoded, &mut local_ledger)
+        }
+    };
     drop(decoded);
     let _ = local_ledger.release_worker(rgba_cap);
 

@@ -1401,7 +1401,7 @@ impl BrowserFrame {
             };
 
             let sixel_drawing = self.has_cover
-                && self.cover_status.contains("Đang hiển thị (Sixel)")
+                && self.cover_status.contains("Đang hiển thị (")
                 && shell_cover_viewport_with(
                     main_area,
                     self.ready,

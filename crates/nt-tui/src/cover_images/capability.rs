@@ -1,23 +1,27 @@
-use super::{CapabilityState, CapabilityStatus};
-#[cfg(any(windows, test))]
-use super::{CellPixelSize, PROTOCOL_CAPACITY};
-#[cfg(any(windows, test))]
+use super::{CapabilityState, CapabilityStatus, CellPixelSize, ImageProtocol, PROTOCOL_CAPACITY};
 use std::time::Instant;
 
-#[cfg(any(windows, test))]
+#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum CapabilityReply {
     PrimaryDeviceAttributes { sixel_supported: bool },
     CellPixelSize(CellPixelSize),
 }
 
-#[cfg(any(windows, test))]
+#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ReplyOutcome {
     Applied(CapabilityReply),
     Late(CapabilityReply),
     Ignored(CapabilityReply),
     Rejected,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct UnixProbeOutcome {
+    pub(crate) protocol: Option<ImageProtocol>,
+    pub(crate) cell_pixel_size: Option<CellPixelSize>,
+    pub(crate) saw_da1: bool,
 }
 
 #[cfg(test)]
@@ -38,7 +42,7 @@ pub(crate) fn apply_reply(
     apply_buffered_reply(state, received_at)
 }
 
-#[cfg(any(windows, test))]
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
 pub(crate) fn apply_buffered_reply(
     state: &mut CapabilityState,
     received_at: Instant,
@@ -57,7 +61,9 @@ pub(crate) fn apply_buffered_reply(
         if !is_ready(state)
             && matches!(
                 state.state,
-                CapabilityStatus::Pending | CapabilityStatus::SixelSupported
+                CapabilityStatus::Pending
+                    | CapabilityStatus::SixelSupported
+                    | CapabilityStatus::KittySupported
             )
         {
             state.state = CapabilityStatus::TimedOut;
@@ -89,10 +95,133 @@ pub(crate) fn apply_buffered_reply(
 }
 
 pub(crate) const fn is_ready(state: &CapabilityState) -> bool {
-    matches!(state.state, CapabilityStatus::SixelSupported) && state.cell_pixel_size.is_some()
+    matches!(
+        state.state,
+        CapabilityStatus::SixelSupported | CapabilityStatus::KittySupported
+    ) && state.cell_pixel_size.is_some()
 }
 
-#[cfg(any(windows, test))]
+pub(crate) const fn active_protocol(state: &CapabilityState) -> Option<ImageProtocol> {
+    if !is_ready(state) {
+        return None;
+    }
+    match state.state {
+        CapabilityStatus::KittySupported => Some(ImageProtocol::Kitty),
+        CapabilityStatus::SixelSupported => Some(ImageProtocol::Sixel),
+        _ => None,
+    }
+}
+
+#[cfg_attr(windows, allow(dead_code))]
+pub(crate) fn has_complete_da1_reply(bytes: &[u8]) -> bool {
+    let mut i = 0;
+    while i + 3 < bytes.len() {
+        if bytes[i] == 0x1b && bytes[i + 1] == b'[' && bytes[i + 2] == b'?' {
+            let mut j = i + 3;
+            while j < bytes.len() && (bytes[j].is_ascii_digit() || bytes[j] == b';') {
+                j += 1;
+            }
+            if j < bytes.len() && bytes[j] == b'c' && j > i + 3 {
+                return true;
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
+#[cfg_attr(windows, allow(dead_code))]
+pub(crate) fn parse_unix_probe_bytes(
+    bytes: &[u8],
+    fallback_cell: Option<CellPixelSize>,
+) -> UnixProbeOutcome {
+    let mut kitty_supported = false;
+    let mut sixel_supported = false;
+    let mut saw_da1 = false;
+    let mut cell_pixel_size = None;
+
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] != 0x1b || i + 1 >= bytes.len() {
+            i += 1;
+            continue;
+        }
+        match bytes[i + 1] {
+            b'_' if bytes.get(i + 2) == Some(&b'G') => {
+                // Kitty Graphics APC reply: ESC _ G <params> ; <status> ESC \
+                let body_start = i + 3;
+                let mut end = body_start;
+                let mut terminated = false;
+                while end + 1 < bytes.len() {
+                    if bytes[end] == 0x1b && bytes[end + 1] == b'\\' {
+                        terminated = true;
+                        break;
+                    }
+                    end += 1;
+                }
+                if terminated {
+                    if parse_kitty_graphics_ok(&bytes[body_start..end]) {
+                        kitty_supported = true;
+                    }
+                    i = end + 2;
+                    continue;
+                }
+            }
+            b'[' => {
+                let mut end = i + 2;
+                while end < bytes.len() && !(0x40..=0x7e).contains(&bytes[end]) {
+                    end += 1;
+                }
+                if end < bytes.len() {
+                    let seq = &bytes[i..=end];
+                    if let Some(reply) = parse_reply(seq) {
+                        match reply {
+                            CapabilityReply::PrimaryDeviceAttributes { sixel_supported: s } => {
+                                saw_da1 = true;
+                                sixel_supported |= s;
+                            }
+                            CapabilityReply::CellPixelSize(size) => {
+                                cell_pixel_size = Some(size);
+                            }
+                        }
+                    }
+                    i = end + 1;
+                    continue;
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+
+    let protocol = if kitty_supported {
+        Some(ImageProtocol::Kitty)
+    } else if sixel_supported {
+        Some(ImageProtocol::Sixel)
+    } else {
+        None
+    };
+
+    UnixProbeOutcome {
+        protocol,
+        cell_pixel_size: cell_pixel_size.or(fallback_cell),
+        saw_da1,
+    }
+}
+
+#[cfg_attr(windows, allow(dead_code))]
+fn parse_kitty_graphics_ok(body: &[u8]) -> bool {
+    let Some(semi) = body.iter().position(|&b| b == b';') else {
+        return false;
+    };
+    let params = &body[..semi];
+    let status = &body[semi + 1..];
+    if status != b"OK" {
+        return false;
+    }
+    params.split(|&b| b == b',').any(|kv| kv == b"i=31")
+}
+
 fn parse_reply(candidate: &[u8]) -> Option<CapabilityReply> {
     if candidate.starts_with(b"\x1b[?") {
         parse_primary_device_attributes(candidate)
@@ -101,7 +230,6 @@ fn parse_reply(candidate: &[u8]) -> Option<CapabilityReply> {
     }
 }
 
-#[cfg(any(windows, test))]
 fn parse_primary_device_attributes(candidate: &[u8]) -> Option<CapabilityReply> {
     let parameters = candidate.strip_prefix(b"\x1b[?")?.strip_suffix(b"c")?;
     if parameters.is_empty() {
@@ -118,7 +246,6 @@ fn parse_primary_device_attributes(candidate: &[u8]) -> Option<CapabilityReply> 
     Some(CapabilityReply::PrimaryDeviceAttributes { sixel_supported })
 }
 
-#[cfg(any(windows, test))]
 fn parse_cell_pixel_size(candidate: &[u8]) -> Option<CapabilityReply> {
     let parameters = candidate.strip_prefix(b"\x1b[")?.strip_suffix(b"t")?;
     let mut fields = parameters.split(|byte| *byte == b';');
@@ -138,7 +265,6 @@ fn parse_cell_pixel_size(candidate: &[u8]) -> Option<CapabilityReply> {
     )?))
 }
 
-#[cfg(any(windows, test))]
 fn parse_decimal_u16(digits: &[u8]) -> Option<u16> {
     if digits.is_empty() {
         return None;
@@ -407,5 +533,43 @@ mod tests {
             .checked_add(from_nanos(low - half_second))
             .expect("near-limit start");
         assert!(CapabilityState::pending(near_limit).is_none());
+    }
+
+    #[test]
+    fn unix_probe_parses_kitty_and_cell_size_for_kitty_and_ghostty() {
+        let reply = b"\x1b_Gi=31;OK\x1b\\\x1b[6;22;11t\x1b[?62;22c";
+        assert!(has_complete_da1_reply(reply));
+        let parsed = parse_unix_probe_bytes(reply, CellPixelSize::new(8, 16));
+        assert_eq!(parsed.protocol, Some(ImageProtocol::Kitty));
+        assert_eq!(parsed.cell_pixel_size, CellPixelSize::new(11, 22));
+        assert!(parsed.saw_da1);
+    }
+
+    #[test]
+    fn unix_probe_prefers_kitty_when_both_kitty_and_sixel_are_reported() {
+        let reply = b"\x1b_Gi=31;OK\x1b\\\x1b[?62;4;22c";
+        let fallback = CellPixelSize::new(9, 18);
+        let parsed = parse_unix_probe_bytes(reply, fallback);
+        assert_eq!(parsed.protocol, Some(ImageProtocol::Kitty));
+        assert_eq!(parsed.cell_pixel_size, fallback);
+        assert!(parsed.saw_da1);
+    }
+
+    #[test]
+    fn unix_probe_selects_sixel_and_uses_window_size_fallback_without_16t() {
+        let reply = b"\x1b[?62;4;15;22c";
+        let fallback = CellPixelSize::new(10, 20);
+        let parsed = parse_unix_probe_bytes(reply, fallback);
+        assert_eq!(parsed.protocol, Some(ImageProtocol::Sixel));
+        assert_eq!(parsed.cell_pixel_size, fallback);
+        assert!(parsed.saw_da1);
+    }
+
+    #[test]
+    fn unix_probe_reports_unsupported_for_plain_vt_and_rejects_partial_da1() {
+        assert!(!has_complete_da1_reply(b"\x1b[?62;4"));
+        let parsed = parse_unix_probe_bytes(b"\x1b[?62;22c", CellPixelSize::new(8, 16));
+        assert_eq!(parsed.protocol, None);
+        assert!(parsed.saw_da1);
     }
 }
