@@ -8,7 +8,18 @@ mod worker;
 
 #[allow(unused_imports)]
 pub(crate) use capability::ReplyOutcome;
-pub(crate) use capability::{UnixProbeOutcome, has_complete_da1_reply, parse_unix_probe_bytes};
+pub(crate) use capability::UnixProbeOutcome;
+#[cfg(all(
+    target_os = "linux",
+    any(
+        target_arch = "x86_64",
+        target_arch = "aarch64",
+        target_arch = "x86",
+        target_arch = "arm",
+        target_arch = "riscv64"
+    )
+))]
+pub(crate) use capability::{has_complete_da1_reply, parse_unix_probe_bytes};
 use std::time::Duration;
 use std::time::Instant;
 
@@ -876,6 +887,7 @@ impl CoverController {
         self.capability = Some(cap);
     }
 
+    #[cfg(any(not(windows), test))]
     pub(crate) fn mark_probe_unsupported(&mut self) {
         let now = Instant::now();
         let mut cap = CapabilityState::pending(now).unwrap_or(CapabilityState {
@@ -1523,7 +1535,6 @@ mod viewer_pipeline_tests;
 #[cfg(test)]
 mod welcome_artwork_tests {
     use super::{CellPixelSize, ViewportRect, WelcomeArtwork};
-    #[cfg(any(windows, test))]
     use std::time::Duration;
     use std::time::Instant;
 

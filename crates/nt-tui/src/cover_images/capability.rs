@@ -112,7 +112,7 @@ pub(crate) const fn active_protocol(state: &CapabilityState) -> Option<ImageProt
     }
 }
 
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) fn has_complete_da1_reply(bytes: &[u8]) -> bool {
     let mut i = 0;
     while i + 3 < bytes.len() {
@@ -130,7 +130,7 @@ pub(crate) fn has_complete_da1_reply(bytes: &[u8]) -> bool {
     false
 }
 
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) fn parse_unix_probe_bytes(
     bytes: &[u8],
     fallback_cell: Option<CellPixelSize>,
@@ -209,7 +209,7 @@ pub(crate) fn parse_unix_probe_bytes(
     }
 }
 
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn parse_kitty_graphics_ok(body: &[u8]) -> bool {
     let Some(semi) = body.iter().position(|&b| b == b';') else {
         return false;
