@@ -9,7 +9,6 @@ use ratatui::widgets::{Block, Padding, Paragraph, Widget, Wrap};
 use crate::screens::WorkspaceFormSnapshot;
 use crate::theme::{ImageSizePreset, SymbolSet, ThemeTokens};
 
-#[cfg(any(windows, test))]
 pub(crate) const ARTWORK_BYTES: &[u8] = include_bytes!("../../assets/welcome-art.webp");
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -79,7 +78,6 @@ pub(crate) fn welcome_layout_with(
     }
 }
 
-#[cfg(any(windows, test))]
 pub(crate) fn artwork_area_with(
     area: Rect,
     image_size: ImageSizePreset,
@@ -318,7 +316,6 @@ pub(crate) fn workspace_form_inner(panel: Rect) -> Rect {
     Block::bordered().padding(Padding::uniform(1)).inner(panel)
 }
 
-#[cfg(any(windows, test))]
 pub(crate) fn artwork_bytes() -> &'static [u8] {
     ARTWORK_BYTES
 }

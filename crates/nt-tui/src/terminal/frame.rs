@@ -22,6 +22,7 @@ pub(crate) struct SixelOverlayMeta {
     pub(crate) source_len: usize,
     pub(crate) cell_width: u16,
     pub(crate) cell_height: u16,
+    pub(crate) protocol: crate::cover_images::ImageProtocol,
 }
 
 #[derive(Clone, Copy)]
@@ -54,7 +55,10 @@ impl FrameRenderer {
         };
         let mut output = String::new();
         if self.abort_partial_sixel {
-            output.push('\x18');
+            match prev.protocol {
+                crate::cover_images::ImageProtocol::Sixel => output.push('\x18'),
+                crate::cover_images::ImageProtocol::Kitty => output.push_str("\x1b\\"),
+            }
         }
         clear_sixel_rect(&mut output, prev, None)?;
         self.previous = None;
@@ -148,8 +152,16 @@ impl FrameRenderer {
 
         let mut output = String::new();
         if self.abort_partial_sixel {
-            // CAN terminates an interrupted Sixel DCS before repaint commands.
-            output.push('\x18');
+            match previous_sixel.map(|p| p.protocol) {
+                Some(crate::cover_images::ImageProtocol::Kitty) => {
+                    // Terminate an interrupted Kitty APC and delete its image placement.
+                    output.push_str("\x1b\\\x1b_Ga=d,d=i,i=1,q=2\x1b\\");
+                }
+                _ => {
+                    // CAN terminates an interrupted Sixel DCS before repaint commands.
+                    output.push('\x18');
+                }
+            }
         }
         if let Some(prev) = clear_prev_sixel {
             clear_sixel_rect(&mut output, prev, Some(next.area))?;
@@ -262,6 +274,9 @@ fn clear_sixel_rect(
     rect: SixelOverlayMeta,
     bounds: Option<ratatui::layout::Rect>,
 ) -> io::Result<()> {
+    if rect.protocol == crate::cover_images::ImageProtocol::Kitty {
+        output.push_str("\x1b_Ga=d,d=i,i=1,q=2\x1b\\");
+    }
     let max_x = bounds.map_or(u16::MAX, |b| b.right());
     let max_y = bounds.map_or(u16::MAX, |b| b.bottom());
     let cols = rect.width.min(max_x.saturating_sub(rect.x));
@@ -344,6 +359,7 @@ mod recovery_tests {
                 source_len: payload.len(),
                 cell_width: 3,
                 cell_height: 2,
+                protocol: crate::cover_images::ImageProtocol::Sixel,
             },
             payload,
         }

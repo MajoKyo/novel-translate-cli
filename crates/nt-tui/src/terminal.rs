@@ -33,9 +33,12 @@ pub(crate) use frame::{SixelOverlay, SixelOverlayMeta};
 const INPUT_POLL_INTERVAL: Duration = Duration::from_millis(100);
 
 trait TerminalDriver {
-    #[cfg(windows)]
-    fn query_cover_capability(&mut self) -> io::Result<bool> {
-        Ok(false)
+    fn probe_cover_capability(
+        &mut self,
+        controller: &mut crate::cover_images::CoverController,
+        now: std::time::Instant,
+    ) {
+        let _ = (controller, now);
     }
     fn terminal_area(&self) -> io::Result<Rect>;
     fn enable_raw_mode(&mut self) -> io::Result<()>;
@@ -337,7 +340,6 @@ fn run_shell_loop_with_editor<D: TerminalDriver>(
             .map_or(0, |record| record.sequence);
         workspace_form.sync_history(&preferences);
         let mut opened_workspace_epoch = workspace_form.opened().map(|(epoch, _, _)| epoch);
-        #[cfg(windows)]
         let mut welcome_artwork = crate::cover_images::WelcomeArtwork::new();
         let mut rendered_area = None;
         let mut redraw_needed = true;
@@ -486,13 +488,11 @@ fn run_shell_loop_with_editor<D: TerminalDriver>(
             imports.set_controls_focused(controls_focused);
             let overlay_blocking = state.help_open() || state.overlays().top().is_some();
             let sixel_blocked = overlay_blocking || !state.terminal_size_supported();
-            #[cfg(windows)]
             if imports.should_probe_sixel() {
-                match driver.query_cover_capability() {
-                    Ok(true) => imports.begin_cover_probe(std::time::Instant::now()),
-                    Ok(false) => imports.mark_cover_probe_unsupported(),
-                    Err(_) => imports.mark_cover_probe_error(),
-                }
+                driver.probe_cover_capability(
+                    imports.cover_controller_mut(),
+                    std::time::Instant::now(),
+                );
             }
             let active_tokens = crate::theme::ThemeTokens::for_theme(state.theme());
             let bg_rgb = crate::theme::ThemeTokens::color_rgb(active_tokens.bg);
@@ -509,9 +509,9 @@ fn run_shell_loop_with_editor<D: TerminalDriver>(
                 sidebar_full,
                 std::time::Instant::now(),
             );
-            #[cfg(windows)]
             let welcome_art_changed = {
                 let cell = imports.cover_controller_mut().cell_pixel_size();
+                let protocol = imports.cover_controller_mut().active_protocol();
                 let target = if screen == crate::navigation::Screen::Welcome && !sixel_blocked {
                     let art = crate::screens::welcome_artwork_area_with(
                         shell.main,
@@ -522,7 +522,15 @@ fn run_shell_loop_with_editor<D: TerminalDriver>(
                 } else {
                     None
                 };
-                welcome_artwork.sync(target, cell, bg_rgb)
+                match protocol {
+                    Some(proto) => welcome_artwork.sync_with_protocol(target, cell, proto, bg_rgb),
+                    None => welcome_artwork.sync_with_protocol(
+                        None,
+                        None,
+                        crate::cover_images::ImageProtocol::Sixel,
+                        bg_rgb,
+                    ),
+                }
             };
             let report_stats = imports.report_stats();
             let sidebar_catalog = workspace_open.then(|| imports.sidebar_catalog());
@@ -543,19 +551,9 @@ fn run_shell_loop_with_editor<D: TerminalDriver>(
                 || import_state_changed
                 || editor_changed
                 || cover_changed
-                || {
-                    #[cfg(windows)]
-                    {
-                        welcome_art_changed
-                    }
-                    #[cfg(not(windows))]
-                    {
-                        false
-                    }
-                }
+                || welcome_art_changed
             {
                 refresh_scroll_layout(&mut state, area, body);
-                #[cfg(windows)]
                 let welcome_cell = imports.cover_controller_mut().cell_pixel_size();
                 let sixel_overlay =
                     if should_draw_cover_overlay(terminal_focused, browser_frame.is_some()) {
@@ -563,7 +561,6 @@ fn run_shell_loop_with_editor<D: TerminalDriver>(
                     } else {
                         None
                     };
-                #[cfg(windows)]
                 let sixel_overlay = sixel_overlay.or_else(|| {
                     if screen == crate::navigation::Screen::Welcome && !sixel_blocked {
                         let art = crate::screens::welcome_artwork_area_with(
@@ -1727,24 +1724,27 @@ struct CrosstermTerminal {
     frame: FrameRenderer,
     #[cfg(windows)]
     windows_input: WindowsInputReader,
-    #[cfg(windows)]
     capture_volume_clicks: bool,
+    #[cfg(not(windows))]
+    mouse_captured: bool,
 }
 
 impl CrosstermTerminal {
-    fn new(_capture_volume_clicks: bool) -> io::Result<Self> {
+    fn new(capture_volume_clicks: bool) -> io::Result<Self> {
         #[cfg(windows)]
         {
             Ok(Self {
                 frame: FrameRenderer::default(),
                 windows_input: WindowsInputReader::new()?,
-                capture_volume_clicks: _capture_volume_clicks,
+                capture_volume_clicks,
             })
         }
         #[cfg(not(windows))]
         {
             Ok(Self {
                 frame: FrameRenderer::default(),
+                capture_volume_clicks,
+                mouse_captured: false,
             })
         }
     }
@@ -1849,12 +1849,26 @@ impl TerminalDriver for CrosstermTerminal {
         )
     }
 
-    #[cfg(windows)]
-    fn query_cover_capability(&mut self) -> io::Result<bool> {
-        let mut stdout = io::stdout();
-        stdout.write_all(b"\x1b[c\x1b[16t")?;
-        stdout.flush()?;
-        Ok(true)
+    fn probe_cover_capability(
+        &mut self,
+        controller: &mut crate::cover_images::CoverController,
+        now: std::time::Instant,
+    ) {
+        #[cfg(windows)]
+        {
+            let mut stdout = io::stdout();
+            match stdout
+                .write_all(b"\x1b[c\x1b[16t")
+                .and_then(|()| stdout.flush())
+            {
+                Ok(()) => controller.begin_probe(now),
+                Err(_) => controller.mark_probe_error(),
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            probe_unix_cover_capability(controller, now);
+        }
     }
 
     fn terminal_area(&self) -> io::Result<Rect> {
@@ -1868,6 +1882,11 @@ impl TerminalDriver for CrosstermTerminal {
         if self.capture_volume_clicks {
             // The native input reader restores the full mode during cleanup.
             let _ = self.windows_input.enable_mouse_input();
+        }
+        #[cfg(not(windows))]
+        if self.capture_volume_clicks {
+            self.mouse_captured = true;
+            let _ = execute!(io::stdout(), event::EnableMouseCapture);
         }
         Ok(())
     }
@@ -1896,6 +1915,13 @@ impl TerminalDriver for CrosstermTerminal {
     }
 
     fn disable_raw_mode(&mut self) -> io::Result<()> {
+        #[cfg(not(windows))]
+        let mouse_restored = if self.mouse_captured {
+            self.mouse_captured = false;
+            execute!(io::stdout(), event::DisableMouseCapture)
+        } else {
+            Ok(())
+        };
         let result = terminal::disable_raw_mode();
         #[cfg(windows)]
         {
@@ -1904,7 +1930,7 @@ impl TerminalDriver for CrosstermTerminal {
         }
         #[cfg(not(windows))]
         {
-            result
+            mouse_restored.and(result)
         }
     }
 
@@ -2058,6 +2084,120 @@ impl TerminalDriver for CrosstermTerminal {
             self.poll_event(timeout)
         }
     }
+}
+
+#[cfg(not(windows))]
+fn probe_unix_cover_capability(
+    controller: &mut crate::cover_images::CoverController,
+    now: std::time::Instant,
+) {
+    let fallback_cell = unix_window_cell_pixel_size();
+    match run_unix_tty_probe(fallback_cell) {
+        Ok(outcome) => controller.apply_unix_probe(outcome, now),
+        Err(_) => controller.mark_probe_unsupported(),
+    }
+}
+
+#[cfg(not(windows))]
+fn unix_window_cell_pixel_size() -> Option<crate::cover_images::CellPixelSize> {
+    let ws = terminal::window_size().ok()?;
+    if ws.columns == 0 || ws.rows == 0 || ws.width == 0 || ws.height == 0 {
+        return None;
+    }
+    let cell_w = ws.width / ws.columns;
+    let cell_h = ws.height / ws.rows;
+    crate::cover_images::CellPixelSize::new(cell_w, cell_h)
+}
+
+#[cfg(all(
+    target_os = "linux",
+    any(
+        target_arch = "x86_64",
+        target_arch = "aarch64",
+        target_arch = "x86",
+        target_arch = "arm",
+        target_arch = "riscv64"
+    )
+))]
+fn run_unix_tty_probe(
+    fallback_cell: Option<crate::cover_images::CellPixelSize>,
+) -> io::Result<crate::cover_images::UnixProbeOutcome> {
+    use std::fs::OpenOptions;
+    use std::io::Read;
+    use std::os::unix::fs::OpenOptionsExt;
+
+    // Linux asm-generic O_NONBLOCK = 0o4000 (0x800). Opening /dev/tty with
+    // O_NONBLOCK creates an independent open file description so stdin/stdout
+    // flags remain untouched and reads never block on non-responding terminals.
+    const LINUX_O_NONBLOCK: i32 = 0o4000;
+    const PROBE_BYTES: &[u8] = b"\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\\x1b[16t\x1b[c";
+    const MAX_REPLY_BYTES: usize = 512;
+
+    let mut tty = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .custom_flags(LINUX_O_NONBLOCK)
+        .open("/dev/tty")?;
+    tty.write_all(PROBE_BYTES)?;
+    tty.flush()?;
+
+    let mut buf = [0u8; MAX_REPLY_BYTES];
+    let mut len = 0usize;
+    let deadline = std::time::Instant::now() + crate::cover_images::CAPABILITY_DEADLINE;
+    while len < MAX_REPLY_BYTES && std::time::Instant::now() < deadline {
+        match tty.read(&mut buf[len..]) {
+            Ok(0) => break,
+            Ok(n) => {
+                len += n;
+                if crate::cover_images::has_complete_da1_reply(&buf[..len]) {
+                    // Drain any immediately queued bytes without waiting further.
+                    while len < MAX_REPLY_BYTES {
+                        match tty.read(&mut buf[len..]) {
+                            Ok(0) => break,
+                            Ok(extra) => len += extra,
+                            Err(err) if err.kind() == io::ErrorKind::WouldBlock => break,
+                            Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
+                            Err(_) => break,
+                        }
+                    }
+                    break;
+                }
+            }
+            Err(err) if err.kind() == io::ErrorKind::WouldBlock => {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
+            Err(err) => return Err(err),
+        }
+    }
+
+    Ok(crate::cover_images::parse_unix_probe_bytes(
+        &buf[..len],
+        fallback_cell,
+    ))
+}
+
+#[cfg(all(
+    not(windows),
+    not(all(
+        target_os = "linux",
+        any(
+            target_arch = "x86_64",
+            target_arch = "aarch64",
+            target_arch = "x86",
+            target_arch = "arm",
+            target_arch = "riscv64"
+        )
+    ))
+))]
+fn run_unix_tty_probe(
+    fallback_cell: Option<crate::cover_images::CellPixelSize>,
+) -> io::Result<crate::cover_images::UnixProbeOutcome> {
+    let _ = fallback_cell;
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "non-Linux Unix probe unavailable",
+    ))
 }
 
 fn draw_shell_to<W: Write>(
